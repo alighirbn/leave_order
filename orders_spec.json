@@ -1,0 +1,918 @@
+{
+  "_help": "كل شيء هنا بيانات. [مذكر/مؤنث] تُحسم بالجنس. <<...>> مقطع اختياري يسقط إذا نقص أحد حقوله. {حقل} يُملأ من الإجابات.",
+  "basis": {
+    "letter": "بناءً على كتاب {letter_from} المرقم ({letter_ref})<< المتضمن ({letter_content})>>",
+    "law": "استناداً للصلاحيات المخولين بها بموجب قانون محو الأمية رقم (23) لسنة 2011",
+    "admin_order": "الامر الإداري المرقم ({admin_ref}) المتضمن صلاحيات",
+    "ministerial": "الامر الوزاري المرقم ({min_ref}) المتضمن صلاحيات اقسام محو الامية",
+    "prev_order": "بناءً على الامر الإداري المرقم ({prev_ref}) المتضمن {prev_content}",
+    "attach_prev": "الحاقاً بأمرنا الإداري المرقم ({prev_ref}) المتضمن {prev_content} {who_named}",
+    "statement": "بناءً على {st_text} المرقم ({st_ref})",
+    "free_basis": "{free_basis}",
+    "request": "بناءً على الطلب المقدم من قبل {who_named}",
+    "request_other": "بناءً على الطلب المقدم من قبل {requester}",
+    "supervisor_note": "بناءً على مذكرة المشرف المتابع",
+    "request_margin": "هامش المشرف المتابع ومدير قسم محو الامية على اصل الطلب",
+    "health": "بناءً على ما جاء بكتاب دائرة صحة النجف الأشرف ({hospital}) المرقم ({letter_ref})",
+    "moe_letter": "كتاب وزارة التربية/ المديرية العامة للتعليم العام المرقم (ث/11324 في 22/9/2013)",
+    "min_cut": "بناءً على الامر الوزاري المرقم ({letter_ref}) المتضمن قطع إجازة (خمس سنوات) {who_for}"
+  },
+  "basis_order": [
+    "min_cut",
+    "health",
+    "letter",
+    "law",
+    "admin_order",
+    "ministerial",
+    "moe_letter",
+    "prev_order",
+    "attach_prev",
+    "statement",
+    "free_basis",
+    "request",
+    "request_other",
+    "supervisor_note",
+    "request_margin"
+  ],
+  "followup_preamble": "بناءً على الأمر الإداري المرقم ({prev_ref}) المتضمن {prev_content} {who_prev} :-",
+  "exec": {
+    "from_start": "ينفذ الأمر من تاريخ المباشرة.",
+    "from_release": "ينفذ الأمر من تاريخ الانفكاك والمباشرة.",
+    "from_date": "ينفذ الأمر من تاريخه أعلاه.",
+    "none": ""
+  },
+  "exec_rank": [
+    "none",
+    "from_date",
+    "from_start",
+    "from_release"
+  ],
+  "signers": {
+    "dept": {
+      "title": "مدير القسم",
+      "name": "DEPT_BY_DATE"
+    },
+    "dg": {
+      "title": "المدير العام",
+      "name": "DG_BY_DATE"
+    },
+    "dg_acting": {
+      "title": "ء. المدير العام",
+      "name": null
+    }
+  },
+  "copies": {
+    "exec_body": "الجهاز التنفيذي لمحو الامية /المديرية العامة للشؤون الإدارية والمالية والقانونية /قسم الموارد البشرية للعلم مع التقدير.",
+    "dg_office": "مكتب المدير العام للعلم .... مع التقدير.",
+    "general_edu": "قسم التعليم العام والملاك للعلم مع التقدير.",
+    "contracts": "قسم التعليم العام والملاك / العقود .. للعلم مع التقدير.",
+    "hr_finance": "قسم التعليم العام والملاك / قسم الموارد البشرية / قسم الشؤون المالية .... للعلم مع التقدير.",
+    "staff": "AUTO_STAFF",
+    "literacy": "قسم محــو الأمية والتعليم المسرع /شعبة الشؤون الإدارية والمالية والقانونية للعلم ...مع التقدير.",
+    "literacy_ref": "قسم محو الامية والتعليم المسرع شعبة الشؤون الادارية والمالية والقانونية مع الاوليات.",
+    "admins": "AUTO_ADMINS",
+    "file": "الملفة الشخصية / الحفظ.",
+    "literacy_action": "قسم محــو الأميــة/ شعبة الشؤون الادارية والمالية والقانونية لاتخاذ ما يلزم مع التقدير."
+  },
+  "copies_order": [
+    "exec_body",
+    "dg_office",
+    "general_edu",
+    "contracts",
+    "hr_finance",
+    "staff",
+    "literacy",
+    "literacy_ref",
+    "literacy_action",
+    "admins",
+    "file"
+  ],
+  "fields": {
+    "person": {
+      "ask": "اسم الشخص؟",
+      "type": "name"
+    },
+    "job_desc": {
+      "ask": "وصفه الوظيفي؟ مثال: معلم على ملاك مدرسة (...)",
+      "type": "text"
+    },
+    "specialty": {
+      "ask": "الاختصاص؟",
+      "type": "list"
+    },
+    "to_place": {
+      "ask": "إلى أي مدرسة أو مركز؟",
+      "type": "place"
+    },
+    "from_place": {
+      "ask": "من أي مدرسة أو مركز؟",
+      "type": "place"
+    },
+    "keep_place": {
+      "ask": "أين يبقى نصابه؟",
+      "type": "place"
+    },
+    "home_place": {
+      "ask": "أين دوامه الأصلي؟",
+      "type": "place"
+    },
+    "days": {
+      "ask": "كم يوم في الأسبوع؟",
+      "type": "days"
+    },
+    "which_days": {
+      "ask": "أي الأيام؟",
+      "type": "text"
+    },
+    "prev_ref": {
+      "ask": "رقم الأمر السابق وتاريخه (بالكتابة)",
+      "type": "ref"
+    },
+    "prev_content": {
+      "ask": "ماذا تضمن الأمر السابق؟",
+      "type": "text"
+    },
+    "letter_from": {
+      "ask": "جهة الكتاب؟",
+      "type": "text"
+    },
+    "letter_ref": {
+      "ask": "رقم الكتاب وتاريخه (بالكتابة)",
+      "type": "ref"
+    },
+    "role": {
+      "ask": "المهمة؟ (مدير / معاون)",
+      "type": "text"
+    },
+    "rel_date": {
+      "ask": "تاريخ الانفكاك؟",
+      "type": "date"
+    },
+    "start_date": {
+      "ask": "تاريخ المباشرة؟",
+      "type": "date"
+    },
+    "requester": {
+      "ask": "من مقدم الطلب (الاسم والوصف)؟",
+      "type": "text"
+    },
+    "staff": {
+      "ask": "جهة الملاك؟ (قسم محو الامية / المديرية العامة / عقد)",
+      "type": "choice"
+    },
+    "hospital": {
+      "ask": "اسم المستشفى؟",
+      "type": "text"
+    },
+    "work_place": {
+      "ask": "مكان الدوام (مدرسة/مركز)؟",
+      "type": "place"
+    },
+    "leave_days": {
+      "ask": "مدة الإجازة بالأيام؟",
+      "type": "days"
+    },
+    "from_date": {
+      "ask": "تاريخ بدء الإجازة؟",
+      "type": "date"
+    },
+    "leave_type": {
+      "ask": "نوع الإجازة المقطوعة؟",
+      "type": "choice"
+    },
+    "after": {
+      "ask": "الانفكاك والمباشرة بعد ماذا؟",
+      "type": "choice"
+    }
+  },
+  "clauses": {
+    "assign": {
+      "title": "تكليف",
+      "kind": "order",
+      "aliases": [
+        "تكليف",
+        "كلف"
+      ],
+      "basis": [
+        "law",
+        "admin_order",
+        "request"
+      ],
+      "exec": "from_release",
+      "signer": "dg_acting",
+      "copies": [
+        "dg_office",
+        "literacy",
+        "admins",
+        "file"
+      ],
+      "defaults": {
+        "to_prep": "الى"
+      },
+      "text": "تكليف {who}<< {to_prep} {to_place}>><< بواقع {days_text} في الأسبوع>><< ({which_days})>><< مع بقاء نصاب[ه/ها] في {keep_place}>><< {note}>> .",
+      "ask": [
+        "to_place"
+      ],
+      "ask_opt": [
+        "days",
+        "which_days",
+        "keep_place",
+        "note"
+      ]
+    },
+    "assign_manager": {
+      "title": "تكليف بالوكالة المؤقتة",
+      "kind": "order",
+      "aliases": [
+        "تكليف مدير",
+        "بالوكاله",
+        "وكاله مؤقته"
+      ],
+      "basis": [
+        "law",
+        "free_basis"
+      ],
+      "exec": "from_release",
+      "signer": "dg",
+      "copies": [
+        "exec_body",
+        "dg_office",
+        "literacy",
+        "admins",
+        "file"
+      ],
+      "text": "تكليف {who} بمهام إدارة {to_place} (بالوكالة المؤقتة)<< بواقع {days_text} في الأسبوع>><< ({which_days})>><< مع بقائ[ه/ها] في {keep_place}>><< {note}>> .",
+      "ask": [
+        "to_place"
+      ],
+      "ask_opt": [
+        "days",
+        "which_days",
+        "keep_place"
+      ]
+    },
+    "confirm_assign": {
+      "title": "تثبيت تكليف",
+      "kind": "order",
+      "aliases": [
+        "تثبيت",
+        "تثبيت تكليف"
+      ],
+      "basis": [
+        "letter"
+      ],
+      "exec": "none",
+      "signer": "dg_acting",
+      "copies": [
+        "exec_body",
+        "dg_office",
+        "literacy",
+        "admins",
+        "file"
+      ],
+      "text": "تثبيت تكليف {who} بمهام {role} {to_place}<< {note}>> .",
+      "ask": [],
+      "ask_opt": [
+        "letter_content"
+      ]
+    },
+    "complete_quota": {
+      "title": "اكمال نصاب",
+      "kind": "order",
+      "aliases": [
+        "اكمال نصاب",
+        "نصاب"
+      ],
+      "basis": [
+        "law",
+        "admin_order"
+      ],
+      "exec": "from_start",
+      "signer": "dept",
+      "copies": [
+        "literacy",
+        "admins",
+        "file"
+      ],
+      "text": "اكمال {who_nisab}<< في {to_place}>><< بواقع {days_text} في الأسبوع>><< ({which_days})>><< {note}>> .",
+      "ask": [
+        "to_place",
+        "days"
+      ],
+      "ask_opt": [
+        "specialty",
+        "which_days"
+      ]
+    },
+    "change_place": {
+      "title": "تغيير جهة تكليف",
+      "kind": "order",
+      "aliases": [
+        "تغيير جهه",
+        "تغيير جهه تكليف"
+      ],
+      "basis": [
+        "law",
+        "admin_order",
+        "supervisor_note"
+      ],
+      "exec": "from_release",
+      "signer": "dept",
+      "copies": [
+        "literacy",
+        "admins",
+        "file"
+      ],
+      "text": "تغيير جهة تكليف<< {what}>> {who}<< من {from_place}>> الى {to_place}<< بواقع {days_text} في الأسبوع>><< {note}>> .",
+      "ask": [
+        "from_place",
+        "to_place"
+      ],
+      "ask_opt": [
+        "days",
+        "note"
+      ]
+    },
+    "relieve_acting": {
+      "title": "اعفاء",
+      "kind": "order",
+      "aliases": [
+        "اعفاء",
+        "اعفي"
+      ],
+      "basis": [
+        "law",
+        "statement",
+        "request"
+      ],
+      "exec": "from_release",
+      "signer": "dg",
+      "copies": [
+        "general_edu",
+        "literacy",
+        "admins",
+        "file"
+      ],
+      "text": "اعفاء {who} من إدارة {from_place} بالوكالة المؤقتة<< {note}>> .",
+      "ask": [],
+      "ask_opt": [
+        "note"
+      ]
+    },
+    "transfer": {
+      "title": "نقل",
+      "kind": "order",
+      "aliases": [
+        "نقل",
+        "انقل"
+      ],
+      "basis": [
+        "law",
+        "admin_order"
+      ],
+      "exec": "from_release",
+      "signer": "dg_acting",
+      "copies": [
+        "dg_office",
+        "literacy",
+        "admins",
+        "file"
+      ],
+      "defaults": {
+        "to_prep": "الى"
+      },
+      "text": "نقل {who}<< من {from_place}>> {to_prep} {to_place}<< {note}>> .",
+      "ask": [
+        "to_place"
+      ],
+      "ask_opt": [
+        "specialty",
+        "from_place",
+        "note"
+      ]
+    },
+    "contract_post": {
+      "title": "تنسيب بصفة عقد",
+      "kind": "order",
+      "aliases": [
+        "تنسيب",
+        "عقد"
+      ],
+      "basis": [
+        "law",
+        "admin_order",
+        "prev_order"
+      ],
+      "exec": "from_release",
+      "signer": "dg_acting",
+      "copies": [
+        "dg_office",
+        "contracts",
+        "literacy",
+        "admins",
+        "file"
+      ],
+      "text": "- تنسيب {who} في {to_place} بواقع {days_text} في الأسبوع<< {note}>> .",
+      "ask": [
+        "to_place",
+        "days"
+      ],
+      "ask_opt": [
+        "specialty",
+        "note"
+      ]
+    },
+    "cancel_assign": {
+      "title": "الغاء امر تكليف",
+      "kind": "order",
+      "aliases": [
+        "الغاء",
+        "الغاء تكليف",
+        "الغاء امر"
+      ],
+      "basis": [
+        "law",
+        "admin_order",
+        "attach_prev",
+        "request_other"
+      ],
+      "exec": "none",
+      "signer": "dg_acting",
+      "copies": [
+        "dg_office",
+        "literacy",
+        "admins",
+        "file"
+      ],
+      "text": "الغاء امرنا الإداري أعلاه وبقاء[ه/ها] بنفس مركز[ه/ها]<< {note}>> .",
+      "ask": [],
+      "ask_opt": []
+    },
+    "release": {
+      "title": "انفكاك",
+      "kind": "followup",
+      "aliases": [
+        "انفكاك",
+        "انفك"
+      ],
+      "exec": "none",
+      "signer": "dept",
+      "copies": [
+        "staff",
+        "literacy_ref",
+        "admins",
+        "file"
+      ],
+      "text": "انفك[/ت] الموما [اليه/اليها] أعلاه<< من {from_place}>> يوم {rel_date_day} الموافق ({rel_date}) .<< علماً ان دوام[ه/ها] بنصاب كامل في {home_place} .>>",
+      "ask": [
+        "staff",
+        "rel_date"
+      ],
+      "ask_opt": [
+        "from_place",
+        "home_place"
+      ]
+    },
+    "start": {
+      "title": "مباشرة",
+      "kind": "followup",
+      "aliases": [
+        "مباشره",
+        "مباشر",
+        "باشر"
+      ],
+      "exec": "none",
+      "signer": "dept",
+      "copies": [
+        "staff",
+        "literacy_ref",
+        "admins",
+        "file"
+      ],
+      "text": "باشر[/ت]<< في {to_place}>> يوم {start_date_day} الموافق ({start_date}) .",
+      "ask": [
+        "staff",
+        "start_date"
+      ],
+      "ask_opt": [
+        "to_place"
+      ]
+    },
+    "appoint": {
+      "aliases": [
+        "تعيين"
+      ],
+      "title": "تعيين",
+      "kind": "order",
+      "signer": "dg",
+      "basis": [
+        "law",
+        "admin_order",
+        "request"
+      ],
+      "ask": [
+        "to_place"
+      ],
+      "ask_opt": [
+        "role",
+        "note"
+      ],
+      "defaults": {
+        "to_prep": "في"
+      },
+      "exec": "from_start",
+      "text": "يعين {who}<< في {to_place}>><< بصفة {role}>><< {note}>> .",
+      "copies": [
+        "dg_office",
+        "literacy",
+        "admins",
+        "file"
+      ]
+    },
+    "secondment": {
+      "aliases": [
+        "ندب"
+      ],
+      "title": "ندب",
+      "kind": "order",
+      "signer": "dg_acting",
+      "basis": [
+        "law",
+        "admin_order",
+        "request"
+      ],
+      "ask": [
+        "to_place"
+      ],
+      "ask_opt": [
+        "days",
+        "which_days",
+        "from_place",
+        "note"
+      ],
+      "defaults": {
+        "to_prep": "الى"
+      },
+      "exec": "from_start",
+      "text": "يندب {who}<< من {from_place}>><< الى {to_place}>><< بواقع {days_text} في الأسبوع>><< ({which_days})>><< {note}>> .",
+      "copies": [
+        "dg_office",
+        "literacy",
+        "admins",
+        "file"
+      ]
+    },
+    "loan": {
+      "aliases": [
+        "اعارة"
+      ],
+      "title": "اعارة",
+      "kind": "order",
+      "signer": "dg_acting",
+      "basis": [
+        "law",
+        "admin_order",
+        "request"
+      ],
+      "ask": [
+        "to_place"
+      ],
+      "ask_opt": [
+        "days",
+        "which_days",
+        "from_place",
+        "note"
+      ],
+      "defaults": {
+        "to_prep": "الى"
+      },
+      "exec": "from_start",
+      "text": "يعار {who}<< من {from_place}>><< الى {to_place}>><< بواقع {days_text} في الأسبوع>><< ({which_days})>><< {note}>> .",
+      "copies": [
+        "dg_office",
+        "literacy",
+        "admins",
+        "file"
+      ]
+    },
+    "extend_assign": {
+      "aliases": [
+        "تمديد"
+      ],
+      "title": "تمديد تكليف",
+      "kind": "order",
+      "signer": "dg_acting",
+      "basis": [
+        "law",
+        "admin_order",
+        "request"
+      ],
+      "ask": [
+        "to_place"
+      ],
+      "ask_opt": [
+        "days",
+        "which_days",
+        "note"
+      ],
+      "defaults": {
+        "to_prep": "الى"
+      },
+      "exec": "from_start",
+      "text": "يمدد تكليف {who}<< الى {to_place}>><< بواقع {days_text} في الأسبوع>><< ({which_days})>><< {note}>> .",
+      "copies": [
+        "dg_office",
+        "literacy",
+        "admins",
+        "file"
+      ]
+    },
+    "sick_leave": {
+      "title": "إجازة مرضية",
+      "kind": "order",
+      "solo": true,
+      "aliases": [
+        "اجازه مرضيه",
+        "مرضيه"
+      ],
+      "basis": [
+        "health"
+      ],
+      "exec": "none",
+      "signer": "dg",
+      "copies": [
+        "staff",
+        "literacy_action",
+        "admins",
+        "file"
+      ],
+      "text": "منح {who} اجازة مرضية مدتها {leave_days_text} ابتداءً من يوم {from_date_day} الموافق {from_date} .",
+      "ask": [
+        "staff",
+        "leave_days",
+        "from_date"
+      ],
+      "ask_opt": [
+        "work_place"
+      ],
+      "signer_by_days": {
+        "field": "leave_days",
+        "max": 5,
+        "upto": "dept",
+        "above": "dg"
+      }
+    },
+    "cut_leave": {
+      "title": "قطع إجازة",
+      "subject": "قطع {variant_title}",
+      "kind": "order",
+      "solo": true,
+      "aliases": [
+        "قطع اجازه",
+        "قطع الاجازه",
+        "قطع اجازه اعتياديه",
+        "قطع اجازه مرضيه",
+        "قطع اجازه امومه",
+        "قطع اجازه عده"
+      ],
+      "basis": [
+        "law",
+        "request"
+      ],
+      "exec": "none",
+      "signer": "dg",
+      "copies": [
+        "staff",
+        "literacy_action",
+        "admins",
+        "file"
+      ],
+      "text": "قطع {variant_phrase}<< البالغة {leave_days_text}>> الممنوحة [له/لها] بموجب الامر الاداري المرقم ({prev_ref}) وابتداءً من تاريخ المباشرة<< ({start_date})>> .",
+      "ask": [
+        "staff",
+        "leave_type",
+        "prev_ref"
+      ],
+      "ask_opt": [
+        "leave_days",
+        "start_date",
+        "work_place"
+      ],
+      "variant_field": "leave_type",
+      "variants": {
+        "regular": {
+          "label": "اعتيادية",
+          "title": "إجازة اعتيادية",
+          "phrase": "الاجازة الاعتيادية",
+          "basis": [
+            "law",
+            "ministerial",
+            "request"
+          ],
+          "signer": "dept"
+        },
+        "sick": {
+          "label": "مرضية",
+          "title": "إجازة مرضية",
+          "phrase": "الاجازة المرضية",
+          "basis": [
+            "law",
+            "request"
+          ],
+          "signer": "dept"
+        },
+        "maternity": {
+          "label": "أمومة",
+          "title": "إجازة أمومة",
+          "phrase": "اجازة الامومة",
+          "basis": [
+            "law",
+            "moe_letter",
+            "request"
+          ],
+          "signer": "dg",
+          "copies_extra": [
+            "dg_office"
+          ],
+          "admins_start": true
+        },
+        "iddah": {
+          "label": "عدة",
+          "title": "إجازة عدة",
+          "phrase": "اجازة العدة",
+          "basis": [
+            "law",
+            "moe_letter",
+            "request"
+          ],
+          "signer": "dg",
+          "copies_extra": [
+            "dg_office"
+          ],
+          "admins_start": true
+        },
+        "five_years": {
+          "label": "خمس سنوات",
+          "title": "إجازة (خمس سنوات)",
+          "phrase": "الاجازة (خمس سنوات)",
+          "basis": [
+            "min_cut"
+          ],
+          "signer": "dept",
+          "copies_extra": [
+            "dg_office"
+          ],
+          "text": "قطع الاجازة الممنوحة [له/لها] بموجب الامر الإداري المرقم ({prev_ref}) على ان تكون المباشرة في بداية العام الدراسي<< {note}>> .",
+          "ask_opt": [
+            "work_place",
+            "note"
+          ],
+          "questions": {
+            "letter_ref": "اكتب رقم الأمر الوزاري (قطع الإجازة) وتاريخه على لوحة المفاتيح."
+          }
+        },
+        "unpaid_year": {
+          "label": "سنة بدون راتب",
+          "title": "إجازة سنة بدون راتب",
+          "phrase": "اجازة السنة بدون راتب",
+          "basis": [
+            "law",
+            "request"
+          ],
+          "signer": "dg",
+          "copies_extra": [
+            "dg_office"
+          ]
+        }
+      }
+    },
+    "release_start": {
+      "title": "انفكاك ومباشرة",
+      "kind": "followup",
+      "solo": true,
+      "aliases": [
+        "انفكاك مباشره",
+        "انفكاك ومباشره"
+      ],
+      "exec": "none",
+      "signer": "dept",
+      "copies": [
+        "staff",
+        "literacy_action",
+        "admins",
+        "file"
+      ],
+      "text": [
+        "انفك[/ت] الموما [اليه/اليها] أعلاه من {from_place} يوم {rel_date_day} الموافق ({rel_date}) .",
+        "باشر[/ت] في {to_place} يوم {start_date_day} الموافق ({start_date}) ."
+      ],
+      "ask": [
+        "staff",
+        "after",
+        "prev_ref",
+        "rel_date",
+        "start_date"
+      ],
+      "ask_opt": [],
+      "variant_field": "after",
+      "variants": {
+        "assign": {
+          "label": "بعد التكليف",
+          "preamble": "بناءً على الامر الاداري المرقم ({prev_ref}) المتضمن ({prev_content}) {who_named} :-",
+          "text": [
+            "انفك[/ت] الموما [اليه/اليها] أعلاه من {from_place} يوم {rel_date_day} الموافق ({rel_date}) .",
+            "باشر[/ت] في {to_place} يوم {start_date_day} الموافق ({start_date}) ."
+          ],
+          "copies": [
+            "staff",
+            "literacy_action",
+            "admins",
+            "file"
+          ],
+          "staff_copies": {
+            "general": "قسم التعليم العام والملاك ... للعلم مع التقدير."
+          },
+          "ask_opt": [
+            "specialty"
+          ],
+          "moves_to": "to_place",
+          "defaults": {
+            "prev_content": "تكليف"
+          }
+        },
+        "change_place": {
+          "label": "بعد تغيير جهة التكليف",
+          "preamble": "بناءً على الامر الاداري المرقم ({prev_ref}) المتضمن ({prev_content}) {who_named} :-",
+          "text": [
+            "انفك[/ت] الموما [اليه/اليها] أعلاه من {from_place} يوم {rel_date_day} الموافق ({rel_date}) .",
+            "باشر[/ت] في {to_place} يوم {start_date_day} الموافق ({start_date}) ."
+          ],
+          "copies": [
+            "staff",
+            "literacy_action",
+            "admins",
+            "file"
+          ],
+          "staff_copies": {
+            "general": "قسم التعليم العام والملاك ... للعلم مع التقدير."
+          },
+          "ask_opt": [
+            "specialty"
+          ],
+          "moves_to": "to_place",
+          "defaults": {
+            "prev_content": "تغيير جهة تكليف"
+          }
+        },
+        "end_assign": {
+          "label": "بعد إنهاء تكليف",
+          "preamble": "بناءً على الامر الاداري المرقم ({prev_ref}) المتضمن ({prev_content}) {who_named} :-",
+          "text": [
+            "انفك[/ت] الموما [اليه/اليها] أعلاه من {from_place} يوم {rel_date_day} الموافق ({rel_date}) .",
+            "باشر[/ت] في {to_place} يوم {start_date_day} الموافق ({start_date}) ."
+          ],
+          "copies": [
+            "staff",
+            "literacy_action",
+            "admins",
+            "file"
+          ],
+          "staff_copies": {
+            "general": "قسم التعليم العام والملاك ... للعلم مع التقدير."
+          },
+          "ask_opt": [
+            "specialty"
+          ],
+          "moves_to": "to_place",
+          "defaults": {
+            "prev_content": "انهاء تكليف"
+          }
+        },
+        "sick": {
+          "label": "بعد إجازة مرضية",
+          "preamble": "بناءً على الامر الإداري المرقم ({prev_ref}) المتضمن (إجازة مرضية)<< مدتها {leave_days_text}>> {who_for} :",
+          "text": [
+            "انفك[/ت] الموما [اليه/اليها] أعلاه يوم {rel_date_day} الموافق ({rel_date}) .",
+            "باشر[/ت] يوم {start_date_day} الموافق ({start_date}) ."
+          ],
+          "copies": [
+            "staff",
+            "literacy_ref",
+            "admins",
+            "file"
+          ],
+          "ask_opt": [
+            "leave_days",
+            "work_place"
+          ]
+        }
+      }
+    }
+  },
+  "staff_copies": {
+    "_help": "نسخة «الملاك» حسب جهة ملاك الموظف (حقل staff)",
+    "contract": "قسم التعليم العام والملاك / العقود .. للعلم مع التقدير.",
+    "general": "قسم الموارد البشرية ... للعلم مع التقدير.",
+    "literacy": null
+  }
+}

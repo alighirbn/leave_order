@@ -1,0 +1,12 @@
+faster-whisper
+sounddevice
+numpy
+rapidfuzz
+python-docx
+docxtpl
+arabic-reshaper
+python-bidi
+pyttsx3
+piper-tts
+text2tashkeel
+onnxruntime

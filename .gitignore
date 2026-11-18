@@ -1,0 +1,22 @@
+# بايثون
+__pycache__/
+*.pyc
+
+# مخرجات ونسخ تتولد تلقائياً
+orders/
+backups/
+
+# بيانات الموظفين (شخصية وتتغير مع كل أمر؛ نسخها في backups/)
+data.json
+*.xlsx
+
+# ملفات كبيرة أو مرجعية
+samples/
+models/
+
+# ملفات Word المؤقتة
+~$*
+~WRL*.tmp
+
+# إعدادات محلية لـ Claude Code
+.claude/settings.local.json

@@ -1,0 +1,263 @@
+# -*- coding: utf-8 -*-
+"""محلّلات الإجابات (قواعد وقوائم مغلقة، بدون ذكاء صناعي).
+كل محلّل يرجع Parsed بحالة: ok (قبول) | choose (اختر من قائمة) | confirm (تأكيد) | retry (أعد)."""
+import re
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+import calendar
+from rapidfuzz import fuzz
+
+from core.leave import CATEGORIES, day_name, fmt_date
+
+_DIG = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+
+def norm(s: str) -> str:
+    s = s.translate(_DIG)
+    s = re.sub(r"[\u064B-\u065F\u0640]", "", s)
+    s = re.sub("[إأآٱ]", "ا", s)
+    s = s.replace("ى", "ي").replace("ة", "ه")
+    s = re.sub(r"[^\w\s/]", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+@dataclass
+class Parsed:
+    status: str
+    value: object = None
+    display: str = ""
+    message: str = ""
+    candidates: list = field(default_factory=list)   # [(display, value)]
+    fallback: object = None                          # إدخال جديد يُعتمد إذا رفض المستخدم المطابقة
+
+def retry(msg): return Parsed("retry", message=msg)
+
+# ---------------- أوامر التحكم ----------------
+COMMANDS = {
+    "yes":     ["نعم", "نام", "ايوه", "اي", "صح", "صحيح", "تمام", "اكيد"],
+    "no":      ["لا", "كلا", "لاء", "غلط"],
+    "repeat":  ["اعاده", "اعاد", "كرر", "عيد", "اعد"],
+    "back":    ["رجوع", "ارجع", "الرجوع", "رجعه", "للخلف"],
+    "skip":    ["تخطي", "تجاوز", "اهمل"],
+    "approve": ["اعتماد", "اعتمد", "اعتمده"],
+    "cancel":  ["الغاء", "الغا", "الغي", "الغ"],
+}
+
+def parse_command(text, allowed):
+    """يتعرف على أمر تحكم فقط من المسموح في هذه الخطوة (حتى لا يتحول اسم مثل «نعيم» إلى «نعم»)."""
+    n = norm(text)
+    if not n or len(n.split()) > 2:
+        return None
+    for cmd in allowed:
+        if n in COMMANDS[cmd]:
+            return cmd
+    best, best_cmd = 0, None
+    for cmd in allowed:
+        for v in COMMANDS[cmd]:
+            if len(v) <= 2:      # الكلمات القصيرة جداً: مطابقة تامة فقط
+                continue
+            r = fuzz.ratio(n, v)
+            if r > best: best, best_cmd = r, cmd
+    # 90 لا 85: الكلمات القصيرة بفرق حرف واحد كانت تُفهم أوامر («الاء» ← إلغاء، «كرار»/«سعيد» ← إعادة)
+    return best_cmd if best >= 90 else None
+
+def loose_command(text, allowed):
+    """يلتقط أمر التحكم من داخل جملة (مثل «اعتماد للحفظ») ويتسامح مع أخطاء النطق البسيطة."""
+    best, best_cmd = 0, None
+    for tok in norm(text).split():
+        for cmd in allowed:
+            for v in COMMANDS[cmd]:
+                r = (100 if tok == v else 0) if len(v) <= 2 else fuzz.ratio(tok, v)
+                if r > best: best, best_cmd = r, cmd
+    return best_cmd if best >= 75 else None
+
+# ---------------- الأرقام ----------------
+UNITS = {"صفر": 0, "واحد": 1, "واحده": 1, "احد": 1, "اثنين": 2, "اثنان": 2, "اثنتين": 2, "اثنا": 2, "اثني": 2,
+         "ثلاثه": 3, "ثلاث": 3, "اربعه": 4, "اربع": 4, "خمسه": 5, "خمس": 5, "سته": 6, "ست": 6,
+         "سبعه": 7, "سبع": 7, "ثمانيه": 8, "ثماني": 8, "ثمان": 8, "تسعه": 9, "تسع": 9, "عشره": 10, "عشر": 10}
+TENS = {"عشرون": 20, "عشرين": 20, "ثلاثون": 30, "ثلاثين": 30, "اربعون": 40, "اربعين": 40, "خمسون": 50,
+        "خمسين": 50, "ستون": 60, "ستين": 60, "سبعون": 70, "سبعين": 70, "ثمانون": 80, "ثمانين": 80,
+        "تسعون": 90, "تسعين": 90}
+HUNDREDS = {"مئه": 100, "مائه": 100, "ميه": 100, "مئتين": 200, "مائتين": 200, "مئتان": 200}
+for _p, _v in {"ثلاث": 3, "اربع": 4, "خمس": 5, "ست": 6, "سبع": 7, "ثماني": 8, "ثمان": 8, "تسع": 9}.items():
+    HUNDREDS[_p + "مئه"] = HUNDREDS[_p + "مائه"] = _v * 100
+ALLNUM = {**UNITS, **TENS, **HUNDREDS}
+ORDINALS = {"اول": 1, "الاول": 1, "ثاني": 2, "الثاني": 2, "ثالث": 3, "الثالث": 3, "رابع": 4, "الرابع": 4,
+            "خامس": 5, "الخامس": 5, "سادس": 6, "السادس": 6, "سابع": 7, "السابع": 7, "ثامن": 8, "الثامن": 8,
+            "تاسع": 9, "التاسع": 9, "عاشر": 10, "العاشر": 10}
+
+def words_to_int(text):
+    """'خمسة وعشرين' ← 25 ، 'ثمانية عشر' ← 18 ، '٢٣' ← 23. يرجع None إذا فيه كلمة غير مفهومة."""
+    n = norm(text)
+    if not n: return None
+    if re.fullmatch(r"\d+", n): return int(n)
+    toks, i, total = n.split(), 0, 0
+    while i < len(toks):
+        t = toks[i]
+        cands = [t] + ([t[1:]] if t.startswith("و") and len(t) > 2 else [])
+        c = next((c for c in cands if c in ALLNUM), None)
+        if c is None: return None
+        nxt = toks[i + 1] if i + 1 < len(toks) else None
+        if c in UNITS and UNITS[c] < 10 and nxt in ("عشر", "عشره"):      # 11..19
+            total += 10 + UNITS[c]; i += 2
+        elif c in ("احد", "اثنا", "اثني") and nxt in ("عشر", "عشره"):
+            total += 10 + UNITS[c]; i += 2
+        else:
+            total += ALLNUM[c]; i += 1
+    return total
+
+# ---------------- المدة ----------------
+def parse_days(text):
+    n = norm(text)
+    if n in ("يومين", "يومان"): v = 2
+    else:
+        toks = [t for t in n.split() if t not in ("ايام", "يوم", "يوما", "لمده", "مده")]
+        if not toks and "يوم" in n: v = 1
+        else: v = words_to_int(" ".join(toks))
+    if v is None or not 1 <= v <= 90:
+        return retry("ما فهمت المدة. قل مثلاً: يومين، ثلاثة أيام، خمسة أيام.")
+    return Parsed("ok", v, f"{v}")
+
+# ---------------- التاريخ ----------------
+MONTHS = {1: ["كانون الثاني", "يناير"], 2: ["شباط", "فبراير"], 3: ["اذار", "مارس"], 4: ["نيسان", "ابريل"],
+          5: ["ايار", "مايو"], 6: ["حزيران", "يونيو"], 7: ["تموز", "يوليو"], 8: ["اب", "اغسطس"],
+          9: ["ايلول", "سبتمبر"], 10: ["تشرين الاول", "اكتوبر"], 11: ["تشرين الثاني", "نوفمبر"],
+          12: ["كانون الاول", "ديسمبر"]}
+_ALIASES = [(num, norm(a)) for num, al in MONTHS.items() for a in al]
+
+def find_month(toks):
+    best = (0, None, None)
+    for size in (2, 1):
+        for i in range(len(toks) - size + 1):
+            w = " ".join(toks[i:i + size])
+            for num, alias in _ALIASES:
+                if (size == 2) != (" " in alias): continue
+                score = (100 if w == alias else 0) if len(alias) <= 2 else fuzz.ratio(w, alias)
+                if score > best[0]: best = (score, num, (i, i + size))
+    return best if best[0] >= 78 else None
+
+def parse_date(text, today):
+    n = norm(text)
+    if not n: return retry("ما سمعت التاريخ.")
+    d = None
+    if n in ("اليوم",): d = today
+    elif n in ("غدا", "بكره", "باجر", "غدا"): d = today + timedelta(days=1)
+    elif n in ("بعد غد", "بعد بكره", "بعد باجر"): d = today + timedelta(days=2)
+    if d is None:
+        m = re.fullmatch(r"(\d{1,2})\s*/\s*(\d{1,2})(?:\s*/\s*(\d{2,4}))?", n) \
+            or re.fullmatch(r"(\d{1,2}) (\d{1,2})(?: (\d{4}))?", n)
+        last = False
+        if m:
+            day, mon, yr = int(m[1]), int(m[2]), m[3]
+            year = (int(yr) + (2000 if len(yr) == 2 else 0)) if yr else None
+        else:
+            toks = n.split()
+            yr = next((t for t in toks if re.fullmatch(r"20\d\d", t)), None)
+            if yr: toks.remove(yr)
+            fm = find_month(toks)
+            mon = None
+            if fm:
+                _, mon, (a, b) = fm
+                toks = toks[:a] + toks[b:]
+            toks = [t for t in toks if t not in ("من", "شهر", "الشهر", "يوم", "في")]
+            has_month_word = "الشهر" in n.split() or "شهر" in n.split()
+            if mon is None and (has_month_word or toks):
+                mon = today.month
+            year = int(yr) if yr else None
+            if toks == ["اخر"]:
+                day = 31          # آخر الشهر: يُحسب بعد اختيار السنة (شباط الكبيسة)
+            elif len(toks) == 1 and toks[0] in ORDINALS:
+                day = ORDINALS[toks[0]]
+            else:
+                day = words_to_int(" ".join(toks)) if toks else None
+            last = toks == ["اخر"]
+        if day is None or mon is None or not 1 <= day <= 31 or not 1 <= mon <= 12:
+            return retry("ما فهمت التاريخ. قل مثلاً: ثلاثة وعشرين أيلول، أو أول الشهر.")
+        if year is None:
+            # السنة تُختار أولاً (الأقرب ±6 أشهر) ثم يُتحقق من اليوم، حتى يُقبل 29 شباط للسنة الكبيسة القادمة
+            year = today.year
+            probe = date(year, mon, min(day, calendar.monthrange(year, mon)[1]))
+            if probe < today - timedelta(days=180): year += 1
+            elif probe > today + timedelta(days=185): year -= 1
+        if last:
+            day = calendar.monthrange(year, mon)[1]
+        try:
+            d = date(year, mon, day)
+        except ValueError:
+            return retry("هذا التاريخ غير صحيح (اليوم غير موجود في الشهر). أعد التاريخ.")
+    return Parsed("ok", d, f"{day_name(d)} {fmt_date(d)}")
+
+# ---------------- القوائم المغلقة: الفئة والجنس ----------------
+_STEMS = [("employee", "موظف"), ("principal", "مدير"), ("assigned", "مكلف"), ("teacher", "معلم"), ("teacher", "مدرس")]
+_PRIORITY = ["employee", "principal", "assigned", "teacher"]
+
+def parse_category(text):
+    found = set()
+    for t in norm(text).split():
+        if len(t) < 3: continue
+        # الجذر الموجود حرفياً في الكلمة أولاً، والتشابه فقط إن لم يوجد (كانت «مدرس» ← مدير لأن تشابهما 75)
+        exact = {cat for cat, stem in _STEMS if stem in t}
+        found |= exact or {cat for cat, stem in _STEMS if fuzz.ratio(t, stem) >= 75}
+    for cat in _PRIORITY:
+        if cat in found:
+            return Parsed("ok", cat, CATEGORIES[cat]["label"])
+    return retry("ما فهمت الفئة. قل: معلم، معلم مكلف، مدير مدرسة، أو موظف في المديرية.")
+
+_GENDER = {False: ["ذكر", "رجل", "مذكر", "ولد"], True: ["انثي", "امراه", "مؤنث", "بنت", "سيده"]}
+
+def parse_gender(text):
+    n, best, val = norm(text), 0, None
+    for female, al in _GENDER.items():
+        for a in al:
+            r = 100 if n == a else fuzz.ratio(n, a)
+            if r > best: best, val = r, female
+    if best < 75: return retry("ما فهمت. قل: ذكر أو أنثى.")
+    return Parsed("ok", val, "أنثى" if val else "ذكر")
+
+# ---------------- الأسماء (مطابقة مع القاعدة) ----------------
+class NameIndex:
+    def __init__(self, rows):
+        self.rows = rows                       # [{"name":..., "gender": "m"/"f"/""}]
+        self.norms = [norm(r["name"]) for r in rows]
+
+    def names(self): return [r["name"] for r in self.rows]
+
+    def new_entry(self, raw):
+        """صف جديد بالاسم المكتوب، مع بقاء الحقول الأخرى فارغة ليُسأل عنها لاحقاً."""
+        keys = list(self.rows[0].keys()) if self.rows else ["name"]
+        row = {k: "" for k in keys}
+        row["name"] = raw
+        row.setdefault("gender", "")
+        return row
+
+    def match(self, text):
+        raw = text.strip()
+        n = norm(raw)
+        if not n: return retry("ما سمعت الاسم.")
+        scores = sorted(((fuzz.WRatio(n, nm), i) for i, nm in enumerate(self.norms)), reverse=True)
+        if not scores or scores[0][0] < 60:
+            row = self.new_entry(raw)
+            row["kind"] = ""
+            return Parsed("confirm", row, raw,
+                          f"«{raw}» غير موجود في القاعدة. أعتمده كإدخال جديد؟ (نعم / لا)")
+        best = scores[0][0]
+        near = [(s, i) for s, i in scores[:3] if s >= best - 12 and s >= 60]
+        # المطابقة الحرفية فقط تُقبل بصمت. أي تشابه آخر يُعرض على المستخدم
+        # حتى يستطيع اعتماد اسم جديد يشبه اسماً محفوظاً (مثل اسمين لنفس العائلة).
+        if n == self.norms[scores[0][1]]:
+            r = self.rows[scores[0][1]]
+            return Parsed("ok", r, r["name"])
+        # عند الرفض (لا) نعرض على المستخدم اعتماد ما كتبه كإدخال جديد
+        fallback = Parsed("ok", self.new_entry(raw), raw)
+        if isinstance(fallback.value, dict):
+            fallback.value["kind"] = ""
+        if len(near) == 1:
+            r = self.rows[near[0][1]]
+            return Parsed("confirm", r, r["name"], f"تقصد «{r['name']}»؟ (نعم / لا)",
+                          fallback=fallback)
+        return Parsed("choose", candidates=[(self.rows[i]["name"], self.rows[i]) for _, i in near],
+                      fallback=fallback)
+
+def parse_choice(text, n):
+    """'الثاني' ← 1 (فهرس)، يرجع None إذا ما فهم."""
+    t = norm(text).replace("ال", "", 1) if norm(text).startswith("ال") else norm(text)
+    v = ORDINALS.get(t) or ORDINALS.get(norm(text)) or words_to_int(text)
+    return v - 1 if v and 1 <= v <= n else None

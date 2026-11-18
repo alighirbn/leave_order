@@ -1,0 +1,693 @@
+# -*- coding: utf-8 -*-
+"""واجهة ويب محلية لنظام الأوامر والإجازات (بدون أي مكتبات إضافية).
+
+التشغيل:
+    python webapp.py
+    python webapp.py --port 8080 --no-browser
+
+الفكرة: نفس محرّك الحوار يعمل في خيط منفصل، وواجهة الويب تتواصل معه عبر
+say / listen / typed فقط. لذلك كل قواعد الفهم والتحقق وتوليد ملف الوورد
+تبقى كما هي، بلا تكرار.
+"""
+import argparse, io, json, mimetypes, os, queue, re, sys, threading, time, traceback, webbrowser
+from datetime import date, datetime
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+from urllib.parse import quote, unquote, urlparse, parse_qs
+
+from core.choices import pick_num
+from core.leave import CATEGORIES, build_body, cat_label, duration_words, signer_for
+from core.dialog import STAFF_LABEL
+from core.assistant import Assistant, spoken_date
+from core.data import load_data
+from core.constants import BACK, CANCEL
+from core.parsers import loose_command, parse_command
+import core.admin_orders as O
+from core.paths import WEB, OUTPUT as ORDERS
+
+MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+
+_OPT_RE = re.compile(r"(\d+)\)\s*(.*?)(?=\s+\d+\)|\s*$)")
+_NOISE_RE = re.compile(r"^\s*(سمعت:|←|الملف:|\(|⌨|🔊|🎤)")
+_NAME_RE = re.compile(r"^(\d{8})_(\d{6})_(.+)$")
+
+
+class SessionClosed(Exception):
+    pass
+
+
+class Transcriber:
+    """تحويل الصوت لنص محلياً بـ faster-whisper (بدون إنترنت). المتصفح يسجّل ويرسل الملف إلى /api/transcribe."""
+
+    def __init__(self, model_path):
+        self.path, self.model, self.error = model_path, None, None
+        self.ready = threading.Event()
+        self.lock = threading.Lock()
+
+    def load_async(self):
+        def run():
+            try:
+                from faster_whisper import WhisperModel
+                self.model = WhisperModel(self.path, device="cpu", compute_type="int8",
+                                          cpu_threads=min(6, os.cpu_count() or 4))
+                print("  [voice] whisper جاهز", flush=True)
+            except Exception as e:
+                self.error = f"تعذر تحميل موديل الصوت ({self.path}): {e}"
+                print("  [voice] " + self.error, flush=True)
+            finally:
+                self.ready.set()
+        threading.Thread(target=run, name="whisper-load", daemon=True).start()
+
+    def status(self):
+        return {"ready": self.model is not None, "loading": not self.ready.is_set(), "error": self.error}
+
+    def transcribe(self, data, hint=""):
+        self.ready.wait(180)
+        if self.model is None:
+            raise RuntimeError(self.error or "موديل الصوت غير جاهز")
+        audio = decode_audio(data)
+        if len(audio) < 16000 * 0.3:
+            return ""
+        with self.lock:                              # موديل واحد: طلب واحد في كل مرة
+            for vad in (True, False):
+                # beam_size=1 + بدون توقيتات: أسرع بنفس الدقة للإجابات القصيرة (قيس: الأسماء 1.8 ث بدل 3.1 ث)
+                segs, _ = self.model.transcribe(audio, language="ar", initial_prompt=hint or None,
+                                                beam_size=1, vad_filter=vad, without_timestamps=True,
+                                                condition_on_previous_text=False)
+                text = " ".join(s.text.strip() for s in segs).strip()
+                if text:
+                    return text
+        return ""
+
+
+def decode_audio(data, sr=16000):
+    """webm/ogg/wav ← مصفوفة float32 أحادية 16kHz. (decode_audio في faster-whisper لا يتوافق مع av 19)"""
+    import av, numpy as np
+    out = []
+    with av.open(io.BytesIO(data)) as c:
+        res = av.AudioResampler(format="s16", layout="mono", rate=sr)
+        for frame in c.decode(audio=0):
+            for f in res.resample(frame):
+                out.append(f.to_ndarray().ravel())
+        for f in res.resample(None):
+            out.append(f.to_ndarray().ravel())
+    if not out:
+        return np.zeros(0, np.float32)
+    return np.concatenate(out).astype(np.float32) / 32768.0
+
+
+TRANSCRIBER = None
+
+
+# التقسيم بعد ؟ ! أو نقطة تنهي كلمة كاملة (حرفان فأكثر) — حتى «م.م.» ما تتقطع
+_SENT_SPLIT = re.compile(r"(?<=[؟?!:])\s+|(?<=[^\s.]{2}\.)\s+")      # و«:» حتى «وصفها المحفوظ:» تُقرأ فوراً
+
+
+def split_sentences(text):
+    """جمل للقراءة جملة جملة (الأولى تبدأ فوراً والباقي يتولّد أثناءها). نفس التقسيم في web/app.js."""
+    return [p.strip() for p in _SENT_SPLIT.split(text or "") if re.search(r"[^\W\d_]", p)]
+
+
+class Narrator:
+    """قراءة النص بصوت Piper العربي (محلي) مع تشكيل تلقائي؛ يرجع ملف WAV للمتصفح. نفس Speaker في voice.py."""
+
+    def __init__(self):
+        self.sp, self.error = None, None
+        self.ready = threading.Event()
+        self._first = threading.Event()        # الصوت جاهز للقراءة الفورية (بعد التسخين وأول سؤالين)
+
+    def on_first_ready(self, fn):
+        """ينفّذ fn لما يجهز الصوت للقراءة (أو يفشل) — لفتح المتصفح وتحميل whisper بعده."""
+        def run():
+            self._first.wait(90); fn()
+        threading.Thread(target=run, daemon=True).start()
+
+    def load_async(self):
+        def run():
+            try:
+                from core.voice import Speaker, FIXED_PROMPTS
+                sp = Speaker(True)
+                if not sp.voice:
+                    raise RuntimeError("Piper غير متاح: " + sp.name)
+                self.sp = sp
+                # تسخين + أول ما يُقال عند فتح الصفحة، قبل أي شي ثاني
+                for t in FIXED_PROMPTS[:2]:
+                    for x in split_sentences(t):
+                        sp._synth(x)
+                print(f"  [tts] {sp.name} جاهز" + ("" if sp.tashkeel else " (بدون تشكيل)"), flush=True)
+                self._first.set()
+                # الأسئلة الثابتة تُجهَّز مسبقاً جملةً جملة (المتصفح يطلب الصوت بالجمل) فتُقرأ فوراً
+                lead = [f"{a}:" for a in ("وصفه المحفوظ", "وصفها المحفوظ", "اختصاصه المحفوظ", "اختصاصها المحفوظ",
+                        "مكان دوامه المحفوظ", "مكان دوامها المحفوظ", "مدرسته المحفوظة", "مدرستها المحفوظة", "جهة الملاك",
+                        "فئته حسب وصفه المحفوظ", "فئتها حسب وصفها المحفوظ", "المعاينة", "الملف")]   # بدايات الأسئلة المتغيرة
+                sents = list(dict.fromkeys(lead + [x for t in FIXED_PROMPTS for x in split_sentences(t)]))
+                sp.prewarm(sents, on_done=lambda n, dt: print(f"  [tts] تجهّزت {n} جملة ثابتة مسبقاً ({dt:.0f} ث)", flush=True))
+            except Exception as e:
+                self.error = str(e)
+                print("  [tts] " + self.error, flush=True)
+            finally:
+                self.ready.set()
+                self._first.set()
+        threading.Thread(target=run, name="piper-load", daemon=True).start()
+
+    def wav(self, text):
+        self.ready.wait(120)
+        if self.sp is None:
+            raise RuntimeError(self.error or "صوت القراءة غير جاهز")
+        import wave
+        self.sp.live += 1                       # يوقف التجهيز المسبق مؤقتاً
+        try:
+            data, sr = self.sp._synth(text)
+        finally:
+            self.sp.live -= 1
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+            w.writeframes(data.astype("<i2").tobytes())
+        return buf.getvalue()
+
+
+NARRATOR = None
+
+
+def parse_options(line):
+    """«1) نعم    2) لا» ← [{'value': '1', 'label': 'نعم'}, …]"""
+    out = []
+    for num, label in _OPT_RE.findall(line or ""):
+        label = re.sub(r"\s+", " ", label).strip()
+        if label:
+            out.append({"value": num, "label": label})
+    return out
+
+
+def pretty_file(name):
+    """اسم ملف ← (عنوان مقروء، اسم الشخص، وقت الحفظ)."""
+    stem = name[:-5] if name.lower().endswith(".docx") else name
+    m = _NAME_RE.match(stem)
+    when = ""
+    if m:
+        try:
+            when = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S").strftime("%Y-%m-%d %H:%M")
+        except ValueError:
+            when = ""
+        rest = m.group(3)
+    else:
+        rest = stem
+
+    kind, person = "إجازة اعتيادية", rest
+    head, sep, tail = rest.partition("_")
+    ids = head.split("+")
+    if sep and ids and all(i in O.SPEC["clauses"] for i in ids):
+        kind = " و".join(O.SPEC["clauses"][i]["title"] for i in ids)
+        person = tail
+    else:
+        # معرّفات الأوامر قد تحتوي شرطة سفلية (مثل relieve_acting)
+        for cid in sorted(O.SPEC["clauses"], key=len, reverse=True):
+            prefix = cid + "_"
+            if rest.startswith(prefix):
+                kind = O.SPEC["clauses"][cid]["title"]
+                person = rest[len(prefix):]
+                break
+    person = (person or rest).replace("_", " ").strip() or rest
+    return kind, person, when
+
+
+class Session:
+    """جلسة حوار واحدة: خيط المحادثة + طابور الأحداث + طابور الإدخال."""
+
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.events = []
+        self.seq = 0
+        self.trace_lines = []
+        self.inbox = queue.Queue()
+        self.awaiting = False
+        self.closed = False
+        self.hint = ""                      # تلميح السؤال الحالي (يُمرَّر لـ whisper)
+        self.started = time.time()
+        self.thread = threading.Thread(target=self._run, name="assistant", daemon=True)
+        self.thread.start()
+
+    # ---- التواصل مع المتصفح ----
+    def push(self, type_, **data):
+        with self.cond:
+            if self.closed and type_ != "end":
+                return None
+            self.seq += 1
+            ev = {"seq": self.seq, "type": type_}
+            ev.update(data)
+            self.events.append(ev)
+            self.cond.notify_all()
+            return ev
+
+    def wait_events(self, since, timeout=20.0):
+        with self.cond:
+            if since > self.seq:          # مؤشر من جلسة قديمة (أُعيد تشغيل الخادم)
+                return [], self.awaiting, self.closed
+            if self.seq <= since and not self.closed:
+                self.cond.wait_for(lambda: self.seq > since or self.closed, timeout)
+            start = max(0, since)
+            return self.events[start:], self.awaiting, self.closed
+
+    def send(self, text):
+        with self.cond:
+            if self.closed:
+                return False
+            self.awaiting = False
+            self.cond.notify_all()
+        self.inbox.put(str(text))
+        return True
+
+    def close(self):
+        with self.cond:
+            if self.closed:
+                return
+            self.closed = True
+            self.cond.notify_all()
+        self.inbox.put(None)
+
+    # ---- تُستدعى من خيط الحوار ----
+    def ask(self, prompt="", hint="", options=None, typed=False):
+        options = options or []
+        if prompt:
+            self.push("say", text=prompt, options=options, mode="typed" if typed else "normal")
+        with self.cond:
+            self.awaiting = True
+            self.hint = hint or ""
+            self.cond.notify_all()
+        self.push("await", hint=hint, typed=typed)
+        text = self.inbox.get()
+        if text is None:
+            raise SessionClosed()
+        with self.cond:
+            self.awaiting = False
+        return text
+
+    def trace(self, text):
+        text = (text or "").rstrip()
+        if not text.strip() or _NOISE_RE.match(text):
+            return
+        with self.cond:
+            self.trace_lines.append(text)
+
+    def take_trace(self):
+        with self.cond:
+            lines, self.trace_lines = self.trace_lines, []
+        options, details, seen = [], [], set()
+        for line in lines:
+            found = parse_options(line)
+            if found:
+                for o in found:
+                    if o["value"] not in seen:
+                        seen.add(o["value"])
+                        options.append(o)
+            elif line.strip():
+                details.append(line.strip())
+        return options, details
+
+    def _run(self):
+        try:
+            WebAssistant(self).run()
+        except SessionClosed:
+            pass
+        except Exception:
+            traceback.print_exc()
+            self.push("error", text="حدث خطأ غير متوقع في المحادثة. راجع نافذة التشغيل.")
+        finally:
+            self.push("end")
+
+
+def _opt(label, value):
+    return {"label": label, "value": str(value)}
+
+
+class WebAssistant(Assistant):
+    """نسخة الويب: تُبدل الإدخال/الإخراج فقط، وكل منطق الحوار يبقى في Assistant."""
+
+    def __init__(self, session):
+        super().__init__(load_data())
+        self.session = session
+
+    # ---- إخراج ----
+    def say(self, text):
+        options, details = self.session.take_trace()
+        self.session.push("say", text=text, options=options, details=details)
+
+    def emit_trace(self, text=""):
+        self.session.trace(text)
+
+    # ---- إدخال ----
+    def listen(self, hint=None, silence=1.0):
+        return self.session.ask(hint=hint or "")
+
+    def typed(self, prompt):
+        return self.session.ask(hint=prompt or "", typed=True)
+
+    def open_file(self, path):
+        return False          # الويب يعرض زر «فتح في Word» بدل الفتح التلقائي
+
+    # ---- تأكيد نعم/لا ----
+    def confirm(self, q):
+        opts = [_opt("نعم", "نعم"), _opt("لا", "لا"), _opt("إلغاء", "إلغاء")]
+        for _ in range(3):
+            t = self.session.ask(q, "نعم أو لا", options=opts)
+            k = pick_num(t or "", 2)
+            if k:
+                return "yes" if k == 1 else "no"
+            cmd = parse_command(t or "", ["yes", "no", "back", "cancel", "repeat"])
+            if cmd == "repeat":
+                continue
+            if cmd:
+                return cmd
+            self.say("قل نعم أو لا.")
+        return "no"
+
+    # ---- المعاينة ----
+    def _preview_choice(self):
+        opts = [_opt("اعتماد وحفظ", 1), _opt("رجوع للتعديل", 2), _opt("إلغاء", 3)]
+        for _ in range(8):
+            t = self.session.ask("هل نعتمد هذا الأمر ونحفظه؟", "اعتماد، رجوع، أو إلغاء", options=opts)
+            k = pick_num(t or "", 3)
+            if k:
+                return {1: "approve", 2: BACK, 3: CANCEL}[k]
+            cmd = loose_command(t or "", ["approve", "yes", "back", "cancel", "repeat"])
+            if cmd in ("approve", "yes"):
+                return "approve"
+            if cmd in (BACK, CANCEL):
+                return cmd
+            self.say("اختر: اعتماد للحفظ، أو رجوع للتعديل، أو إلغاء.")
+        return BACK
+
+    def preview(self, A):
+        try:
+            kw = self.build_kwargs(A)
+            body = build_body(**{k: v for k, v in kw.items() if k != "staff"})
+        except ValueError as e:
+            self.say(f"لا يمكن إكمال الأمر: {e}")
+            return BACK
+        c = CATEGORIES[kw["category"]]
+        meta = [f"الاسم: {kw['name']}", f"الصفة: {cat_label(kw['category'], kw['female'])}"]
+        if "place" in kw:
+            meta.append(f"المكان: {kw['place']}")
+        meta += [f"الملاك: {STAFF_LABEL[kw['staff']]}", f"المدة: {duration_words(kw['days'])}",
+                 f"تبدأ: {spoken_date(kw['start'])}", f"التوقيع: {signer_for(kw['days'], date.today())[1]}"]
+        if "deputy_name" in kw:
+            meta.append(f"المعاون: {kw['deputy_name']}")
+        self.session.push("preview", title="معاينة أمر الإجازة الاعتيادية", body=body,
+                          meta=meta, kind="leave")
+        return self._preview_choice()
+
+    def preview_o(self, ids, A):
+        ans, sg = self.build_ans(A)
+        try:
+            ctx = O.build_order(ids, ans, signer=sg, issue_date=date.today())
+        except (KeyError, ValueError) as e:
+            self.say(f"لا يمكن إكمال الأمر: {e}")
+            return BACK
+        body = "\n\n".join(x for x in [ctx["preamble"], *ctx["paras"], ctx["exec"]] if x)
+        signer = f"{ctx['signer_name']}  {ctx['signer_title']}".strip()
+        meta = [f"النوع: {ctx['subject']}", f"المعني: {ans['person']['name']}", f"التوقيع: {signer}"]
+        self.session.push("preview", title="معاينة الأمر", body=body, meta=meta,
+                          kind="orders", signer=signer)
+        return self._preview_choice()
+
+    # ---- الحفظ ----
+    def save(self, A):
+        path = super().save(A)
+        kind, person, _ = pretty_file(path.name)
+        self._announce(path, kind, person)
+        return path
+
+    def save_o(self, ids, A):
+        path = super().save_o(ids, A)
+        kind, person, _ = pretty_file(path.name)
+        self._announce(path, kind, person)
+        return path
+
+    def _announce(self, path, kind, person):
+        self.session.push("file", name=path.name, url="/api/file/" + quote(path.name),
+                          kind=kind, person=person,
+                          size=path.stat().st_size if path.exists() else 0)
+
+
+class Manager:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.session = None
+
+    def current(self):
+        with self.lock:
+            if self.session is None or self.session.closed:
+                self.session = Session()
+            return self.session
+
+    def reset(self):
+        with self.lock:
+            old, self.session = self.session, Session()
+            if old:
+                old.close()
+            return self.session
+
+
+MANAGER = Manager()
+
+
+PRINT_LOCK = threading.Lock()
+
+
+def print_docx(target):
+    """يطبع بـ Word على الطابعة الافتراضية؛ ملفات النسختين تُطبع «صفحتان لكل ورقة». يرجع (json, code)."""
+    import subprocess
+    from core.docx_tools import is_two_copies
+    two = is_two_copies(target)
+    script = Path(__file__).with_name("print_word.ps1")
+    cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-Path", str(target)]
+    if two:
+        cmd.append("-TwoUp")
+    with PRINT_LOCK:                              # طباعة واحدة في كل مرة
+        try:
+            r = subprocess.run(cmd, capture_output=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "error": "انتهت مهلة الطباعة. تأكد أن Word غير معلّق برسالة."}, 500
+    out = (r.stdout or b"").decode("utf-8", "ignore").strip().splitlines()
+    last = out[-1] if out else ""
+    if r.returncode != 0 or not last.startswith("OK|"):
+        err = last[4:] if last.startswith("ERR|") else (r.stderr or b"").decode("utf-8", "ignore")[-300:]
+        sys.stderr.write(f"[print] فشل: {err}\n")
+        return {"ok": False, "error": "تعذرت الطباعة: " + (err or "خطأ غير معروف")}, 500
+    _, pages, printer = (last.split("|", 2) + ["", ""])[:3]
+    sys.stderr.write(f"[print] {target.name} ← {printer} ({'صفحتان لكل ورقة' if two else 'عادي'})\n")
+    return {"ok": True, "two_up": two, "pages": pages, "printer": printer.split(" on ")[0]}, 200
+
+
+def list_history(limit=40):
+    if not ORDERS.exists():
+        return []
+    files = [p for p in ORDERS.glob("*.docx") if p.is_file()]
+    files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    out = []
+    for p in files[:limit]:
+        kind, person, when = pretty_file(p.name)
+        stamp = when or datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+        out.append({"name": p.name, "kind": kind, "person": person, "when": stamp,
+                    "url": "/api/file/" + quote(p.name)})
+    return out
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "LeaveOrderWeb/1.0"
+
+    # ---- أدوات ----
+    def _send(self, code, body=b"", ctype="application/json; charset=utf-8", headers=None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if body:
+            try:
+                self.wfile.write(body)
+            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+                pass          # المتصفح أغلق الاتصال (تحديث الصفحة أو إغلاقها)
+
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+
+    def _body(self):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            return json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+        except Exception:
+            return {}
+
+    def _static(self, rel):
+        rel = rel.lstrip("/")
+        target = (WEB / rel).resolve()
+        if WEB not in target.parents and target != WEB:
+            return self._send(404, b"not found", "text/plain; charset=utf-8")
+        if not target.is_file():
+            return self._send(404, b"not found", "text/plain; charset=utf-8")
+        data = target.read_bytes()
+        ctype = MIME.get(target.suffix.lower()) or mimetypes.guess_type(str(target))[0] or "application/octet-stream"
+        self._send(200, data, ctype)
+
+    # ---- GET ----
+    def do_GET(self):
+        u = urlparse(self.path)
+        path = unquote(u.path)
+        if path in ("/", "/index.html"):
+            return self._static("index.html")
+        if path.startswith("/static/"):
+            return self._static(path[len("/static/"):])
+        if path == "/api/events":
+            since = int((parse_qs(u.query).get("since") or ["0"])[0] or 0)
+            session = MANAGER.current()
+            events, awaiting, closed = session.wait_events(since)
+            return self._json({"events": events, "next": since + len(events),
+                               "awaiting": awaiting, "closed": closed,
+                               "started": session.started,
+                               "server_time": datetime.now().strftime("%H:%M")})
+        if path == "/api/history":
+            return self._json({"items": list_history()})
+        if path == "/api/voice":
+            return self._json(TRANSCRIBER.status() if TRANSCRIBER else {"ready": False, "loading": False, "error": "معطّل"})
+        if path.startswith("/api/file/"):
+            name = path[len("/api/file/"):]
+            if "/" in name or "\\" in name or not name.lower().endswith(".docx"):
+                return self._send(400, b"bad name", "text/plain; charset=utf-8")
+            target = ORDERS / name
+            if not target.is_file():
+                return self._send(404, b"not found", "text/plain; charset=utf-8")
+            data = target.read_bytes()
+            disp = "attachment; filename*=UTF-8''" + quote(name)
+            return self._send(200, data, MIME[".docx"], {"Content-Disposition": disp})
+        return self._send(404, b"not found", "text/plain; charset=utf-8")
+
+    # ---- POST ----
+    def do_POST(self):
+        u = urlparse(self.path)
+        path = unquote(u.path)
+        if path == "/api/transcribe":                # جسم الطلب ملف صوت (ليس JSON)
+            return self._transcribe()
+        data = self._body()
+        if path == "/api/tts":
+            text = str(data.get("text") or "").strip()[:600]
+            if not text or NARRATOR is None:
+                return self._json({"ok": False, "error": "القراءة الصوتية غير متاحة"}, 503)
+            try:
+                t0 = time.time(); cached = NARRATOR.sp is not None and text in NARRATOR.sp.cache
+                wav = NARRATOR.wav(text)
+                sys.stderr.write(f"[tts] {time.time() - t0:.2f}s {'(جاهز)' if cached else ''} «{text[:40]}»\n")
+                return self._send(200, wav, "audio/wav")
+            except Exception as e:
+                return self._json({"ok": False, "error": str(e)}, 503)
+        if path == "/api/session":
+            session = MANAGER.reset()
+            return self._json({"ok": True, "started": session.started})
+        if path == "/api/input":
+            text = str(data.get("text") or "").strip()
+            if not text:
+                return self._json({"ok": False, "error": "النص فارغ"}, 400)
+            ok = MANAGER.current().send(text)
+            return self._json({"ok": ok})
+        if path == "/api/print":
+            name = str(data.get("name") or "")
+            if "/" in name or "\\" in name or not name.lower().endswith(".docx"):
+                return self._json({"ok": False, "error": "اسم غير صالح"}, 400)
+            target = ORDERS / name
+            if not target.is_file():
+                return self._json({"ok": False, "error": "الملف غير موجود"}, 404)
+            return self._json(*print_docx(target))
+        if path == "/api/open":
+            name = str(data.get("name") or "")
+            if "/" in name or "\\" in name or not name.lower().endswith(".docx"):
+                return self._json({"ok": False, "error": "اسم غير صالح"}, 400)
+            target = ORDERS / name
+            if not target.is_file():
+                return self._json({"ok": False, "error": "الملف غير موجود"}, 404)
+            try:
+                os.startfile(str(target))
+                return self._json({"ok": True})
+            except Exception as e:
+                return self._json({"ok": False, "error": str(e)}, 500)
+        return self._send(404, b"not found", "text/plain; charset=utf-8")
+
+    def _transcribe(self):
+        if TRANSCRIBER is None:
+            return self._json({"ok": False, "error": "التعرف على الصوت معطّل في الخادم."}, 503)
+        n = int(self.headers.get("Content-Length") or 0)
+        if not 0 < n <= 15 * 1024 * 1024:
+            return self._json({"ok": False, "error": "ملف الصوت فارغ أو كبير جداً."}, 400)
+        audio = self.rfile.read(n)
+        t0 = time.time()
+        try:
+            text = TRANSCRIBER.transcribe(audio, MANAGER.current().hint)
+        except Exception as e:
+            traceback.print_exc()
+            return self._json({"ok": False, "error": str(e)}, 500)
+        sys.stderr.write(f"[voice] {time.time() - t0:.1f}s «{text}»\n")
+        return self._json({"ok": True, "text": text})
+
+    def log_message(self, fmt, *args):
+        msg = fmt % args
+        if "/api/events" in msg:      # لا نغرق الطرفية بطلبات المتابعة
+            return
+        sys.stderr.write("[web] %s\n" % msg)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="واجهة ويب محلية لنظام الأوامر والإجازات")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--no-browser", action="store_true", help="لا تفتح المتصفح تلقائياً")
+    ap.add_argument("--model", default=r"C:\whisper-small", help="مسار موديل faster-whisper للتعرف على الصوت")
+    ap.add_argument("--no-whisper", action="store_true", help="بدون تعرف محلي (يستعمل تعرف المتصفح)")
+    ap.add_argument("--no-tts", action="store_true", help="بدون صوت Piper (يستعمل صوت المتصفح)")
+    a = ap.parse_args()
+
+    # الصوت أولاً (أول سؤال يحتاجه فوراً)، و whisper بعده حتى ما يتنافسون على المعالج
+    global NARRATOR, TRANSCRIBER
+    if not a.no_tts:
+        NARRATOR = Narrator()
+        NARRATOR.load_async()
+    if not a.no_whisper:
+        TRANSCRIBER = Transcriber(a.model)
+        if NARRATOR:
+            NARRATOR.on_first_ready(TRANSCRIBER.load_async)
+        else:
+            TRANSCRIBER.load_async()
+
+    httpd = ThreadingHTTPServer((a.host, a.port), Handler)
+    url = f"http://{'127.0.0.1' if a.host in ('0.0.0.0', '') else a.host}:{a.port}/"
+    print("=" * 58)
+    print("  Leave / Orders Web UI")
+    print("  " + url)
+    print("  Ctrl+C to stop")
+    print("=" * 58, flush=True)
+    if not a.no_browser:
+        if NARRATOR:
+            print("  جارٍ تحميل الصوت… تنفتح الصفحة لما يجهز (~6 ث)", flush=True)
+            NARRATOR.on_first_ready(lambda: webbrowser.open(url))
+        else:
+            threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nإلى اللقاء.")
+    finally:
+        httpd.server_close()
+
+
+if __name__ == "__main__":
+    main()

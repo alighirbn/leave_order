@@ -1,0 +1,349 @@
+# -*- coding: utf-8 -*-
+"""محرّك الحوار النصي (مستقل عن المايك والنطق حتى يمكن اختباره بالكتابة)."""
+import csv, os, re, subprocess, sys
+from datetime import date, datetime
+
+from core.arabic_io import P
+from core.choices import pick_num, menu_parser
+from core.constants import BACK, CANCEL, HINT_CAT, HINT_DAYS, HINT_DATE, HINT_G, HINT_YN
+from core.dialog import OrdersMixin
+from core.leave import CATEGORIES, STAFF_DEFAULT, cat_label, render, build_body, duration_words, day_name, signer_for
+from core.parsers import (
+    NameIndex, Parsed, norm, parse_category, parse_command, parse_date,
+    parse_days, parse_gender, parse_choice, loose_command, MONTHS,
+)
+from core.paths import DATA_FILE, OUTPUT
+
+
+
+
+def guess_category(row):
+    """فئة الإجازة من بيانات الشخص المحفوظة (المنصب والوصف الوظيفي)، أو None إذا غير واضحة."""
+    if (row or {}).get("position") == "مدير":
+        return "principal"
+    # كلمات كاملة («مدرسه» ليست «مدرس»)، و«[معلم/معلمة]» تُفصل إلى كلمتين
+    words = set(norm(row.get("job_desc") or "").replace("/", " ").split()) if row else set()
+    if not words:
+        return None
+    if words & {"موظف", "موظفه"}:
+        return "employee"
+    if words & {"معاون", "معاونه"}:
+        return None                       # معاون: ليست من فئات الإجازة، تُسأل
+    if words & {"مدير", "مديره"}:
+        return "principal"
+    if words & {"مكلف", "مكلفه"}:
+        return "assigned"
+    if words & {"معلم", "معلمه", "مدرس"}:
+        return "teacher"
+    return None
+
+
+def open_file(path):
+    """يفتح ملف الورد (جاهز للمراجعة والطباعة). يرجع True إذا نجح."""
+    try:
+        if hasattr(os, "startfile"):
+            os.startfile(str(path))
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(path)])
+        else:
+            subprocess.Popen(["xdg-open", str(path)])
+        return True
+    except Exception as ex:
+        P(f"⚠ تعذر فتح الملف تلقائياً: {ex}")
+        return False
+
+
+def spoken_date(d):
+    return f"{day_name(d)} {d.day} {MONTHS[d.month][0]} {d.year}"
+
+
+class Assistant(OrdersMixin):
+    ECHO = False
+
+    def __init__(self, data):
+        self.schools = NameIndex([{"name": s, "gender": ""} for s in data["schools"]])
+        self.hint_schools = "المدارس: " + "، ".join(self.schools.names()[:20])
+        self.init_orders(data, DATA_FILE)
+
+    def say(self, text):
+        P(f"🔊 {text}")
+
+    def listen(self, hint, silence=1.0):
+        return input("> ")
+
+    def emit_trace(self, text=""):
+        P(text)
+
+    def open_file(self, path):
+        return open_file(path)
+
+    def confirm(self, q):
+        for _ in range(3):
+            self.say(q)
+            self.emit_trace("   1) نعم    2) لا")
+            text = self.listen(HINT_YN, silence=0.8)
+            k = pick_num(text or "", 2)
+            if k:
+                return "yes" if k == 1 else "no"
+            cmd = parse_command(text or "", ["yes", "no", "back", "cancel", "repeat"])
+            if cmd == "repeat":
+                continue
+            if cmd:
+                return cmd
+            self.say("قل نعم أو لا.")
+        return "no"
+
+    def ask(self, question, parser, hint, fmt=None):
+        """يرجع Parsed بعد التأكيد، أو BACK، أو CANCEL."""
+        silent = 0
+        while True:
+            self.say(question)
+            text = self.listen(hint, silence=1.0 if hint is None else 0.7)
+            if not text:
+                silent += 1
+                self.say("ما سمعت شيئاً، أعد من فضلك." if silent < 3
+                         else "ما أسمع شيئاً. تحقق من المايك، أو قل إلغاء.")
+                continue
+            self.emit_trace(f"   سمعت: «{text}»")
+            cmd = parse_command(text, ["back", "cancel", "repeat"])
+            if cmd == "repeat":
+                continue
+            if cmd == "back":
+                return BACK
+            if cmd == "cancel":
+                return CANCEL
+
+            res = parser(text)
+            if res.status == "retry":
+                self.say(res.message)
+                continue
+
+            if res.status == "choose":
+                ords = ["الأول", "الثاني", "الثالث"]
+                listing = "، ".join(f"{ords[i]}: {c[0]}" for i, c in enumerate(res.candidates))
+                for i, c in enumerate(res.candidates, 1):
+                    self.emit_trace(f"   {i}) {c[0]}")
+                self.say(f"وجدت أكثر من اسم متقارب. {listing}. اكتب رقم الاسم، أو قل «لا» لاعتماد ما كتبته كإدخال جديد.")
+                t2 = self.listen(HINT_YN, silence=0.8)
+                c2 = parse_command(t2 or "", ["no", "back", "cancel"])
+                if c2 == "back":
+                    return BACK
+                if c2 == "cancel":
+                    return CANCEL
+                idx = parse_choice(t2 or "", len(res.candidates))
+                if idx is None:
+                    if c2 == "no" and getattr(res, "fallback", None):
+                        return res.fallback
+                    continue
+                return Parsed("ok", res.candidates[idx][1], res.candidates[idx][0])
+
+            if res.status == "confirm":
+                c = self.confirm(res.message or f"تقصد «{res.display}»؟")
+                if c == "yes":
+                    res = Parsed("ok", res.value, res.display)
+                elif c == "no" and getattr(res, "fallback", None):
+                    fb = res.fallback
+                    if self.confirm(f"هل أعتمد «{fb.display}» كإدخال جديد؟ (نعم / لا)") == "yes":
+                        res = fb
+                    else:
+                        continue
+                elif c == "back":
+                    return BACK
+                elif c == "cancel":
+                    return CANCEL
+                else:
+                    continue
+
+            shown = fmt(res) if fmt else res.display
+            if self.ECHO:
+                self.say(shown)
+            else:
+                self.emit_trace(f"   ← {shown}")
+            return res
+
+    @staticmethod
+    def active(A):
+        cat = A.get("category")
+        keys = ["name"]                       # الاسم أولاً: إذا محفوظ نعرف فئته من وصفه الوظيفي
+        if "name" in A and not A["name"].value["gender"]:
+            keys.append("gender")
+        keys += ["category", "staff"]
+        if cat is None or CATEGORIES[cat.value]["place"]:
+            keys.append("place")
+        keys += ["days", "start"]
+        if cat is not None and CATEGORIES[cat.value]["deputy"]:
+            keys.append("deputy")
+            if "deputy" in A and not A["deputy"].value["gender"]:
+                keys.append("deputy_gender")
+        return keys
+
+    def step(self, key, A):
+        if key == "category":
+            f = self.female_of(A["name"].value, A, "gender") if "name" in A else False
+            label = lambda c: cat_label(c, f)
+            guess = guess_category(A["name"].value) if "name" in A else None
+            if guess:
+                q = "فئتها حسب وصفها المحفوظ" if f else "فئته حسب وصفه المحفوظ"
+                c = self.confirm(f"{q}: {label(guess)}. هل هذا صحيح؟")
+                if c == "yes": return Parsed("ok", guess, label(guess))
+                if c in (BACK, CANCEL): return c
+            opts = [(label(k), k) for k in ("teacher", "assigned", "principal", "employee")]
+            for i, (lab, _) in enumerate(opts, 1): self.emit_trace(f"   {i}) {lab}")
+            def parse(t):                         # الرقم أو الكلام، والعرض بجنس صاحب الطلب
+                r = menu_parser(opts, parse_category)(t)
+                if r.status == "ok": r.display = label(r.value)
+                return r
+            return self.ask("ما فئة صاحبة الطلب؟ " + "، ".join(lab for lab, _ in opts[:3]) + "، أو " + opts[3][0] + "."
+                            if f else "ما فئة صاحب الطلب؟ معلم، معلم مكلف، مدير مدرسة، أو موظف في المديرية.",
+                            parse, HINT_CAT)
+        if key == "name":
+            return self.ask("ما اسم صاحب الطلب؟", self.people.match, None)     # بحث في القاعدة، أو إدخال جديد
+        if key == "gender":
+            return self.ask("هل هو ذكر أم أنثى؟", parse_gender, HINT_G)
+        if key == "staff":
+            return self.ask_staff(self.saved_staff(A["name"].value["name"]) or STAFF_DEFAULT[A["category"].value],
+                                  self.female_of(A["name"].value, A, "gender"))
+        if key == "place":
+            saved = A["name"].value.get("place") or {}
+            if saved.get("name") and saved.get("kind") in ("مدرسة", "", None):     # مدرسته المحفوظة في القاعدة
+                c = self.confirm(f"{'مدرستها' if self.female_of(A['name'].value, A, 'gender') else 'مدرسته'} المحفوظة: {saved['name']}. هل هي المقصودة؟")
+                if c == "yes": return Parsed("ok", {"name": saved["name"], "gender": ""}, saved["name"])
+                if c in (BACK, CANCEL): return c
+            return self.ask("ما اسم المدرسة؟", self.schools.match, self.hint_schools)
+        if key == "days":
+            return self.ask("كم يوماً مدة الإجازة؟", parse_days, HINT_DAYS,
+                            fmt=lambda r: duration_words(r.value))
+        if key == "start":
+            return self.ask("من أي تاريخ تبدأ الإجازة؟",
+                            lambda t: parse_date(t, date.today()), HINT_DATE,
+                            fmt=lambda r: spoken_date(r.value))
+        if key == "deputy":
+            return self.ask("ما اسم معاون المدرسة الذي سيدير المدرسة خلال الإجازة؟",
+                            self.people.match, None)
+        if key == "deputy_gender":
+            return self.ask("هل المعاون ذكر أم أنثى؟", parse_gender, HINT_G)
+
+    def saved_staff(self, name):
+        row = next((p for p in self.data.get("people", []) if p["name"] == name), None)
+        return (row or {}).get("staff", "")
+
+    @staticmethod
+    def female_of(row, A, gkey):
+        g = row["gender"]
+        return (g == "f") if g else bool(A[gkey].value)
+
+    def build_kwargs(self, A):
+        cat = A["category"].value
+        row = A["name"].value
+        kw = dict(name=row["name"], female=self.female_of(row, A, "gender"),
+                  category=cat, start=A["start"].value, days=A["days"].value, staff=A["staff"].value)
+        if CATEGORIES[cat]["place"]:
+            kw["place"] = A["place"].value["name"]
+        if CATEGORIES[cat]["deputy"]:
+            d = A["deputy"].value
+            kw.update(deputy_name=d["name"], deputy_female=self.female_of(d, A, "deputy_gender"))
+        return kw
+
+    def preview(self, A):
+        try:
+            kw = self.build_kwargs(A)
+            body = build_body(**{k: v for k, v in kw.items() if k != "staff"})
+        except ValueError as e:
+            self.say(f"لا يمكن إكمال الأمر: {e}")
+            return BACK
+        self.emit_trace("\n" + "=" * 60 + "\n" + body + "\n" + "=" * 60)
+        c = CATEGORIES[kw["category"]]
+        parts = [f"الاسم {kw['name']}", cat_label(kw["category"], kw["female"])]
+        if "place" in kw:
+            parts.append(f"في {kw['place']}")
+        parts += [f"المدة {duration_words(kw['days'])}", f"ابتداءً من {spoken_date(kw['start'])}",
+                  f"والتوقيع {signer_for(kw['days'], date.today())[1]}"]
+        if "deputy_name" in kw:
+            parts.append(f"والمعاون {kw['deputy_name']}")
+        tries = 0
+        while True:
+            self.say("المعاينة: " + "، ".join(parts) + ". قل اعتماد للحفظ، أو رجوع للتعديل، أو إلغاء."
+                     if tries == 0 else "قل اعتماد للحفظ، أو رجوع للتعديل، أو إلغاء.")
+            self.emit_trace("   1) اعتماد وحفظ    2) رجوع للتعديل    3) إلغاء")
+            t = self.listen(HINT_YN, silence=0.8)
+            if t:
+                self.emit_trace(f"   سمعت: «{t}»")
+            k = pick_num(t or "", 3)
+            if k:
+                return {1: "approve", 2: BACK, 3: CANCEL}[k]
+            cmd = loose_command(t or "", ["approve", "yes", "back", "cancel", "repeat"])
+            if cmd in ("approve", "yes"):
+                return "approve"
+            if cmd in (BACK, CANCEL):
+                return cmd
+            tries += 1
+
+    def save(self, A):
+        kw = self.build_kwargs(A)
+        OUTPUT.mkdir(exist_ok=True)
+        safe = re.sub(r"[^\w]+", "_", kw["name"]).strip("_")
+        path = OUTPUT / f"{datetime.now():%Y%m%d_%H%M%S}_{safe}.docx"
+        render(path, issue_date=date.today(), **kw)
+        log = OUTPUT / "archive.csv"
+        new = not log.exists()
+        with open(log, "a", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            if new:
+                w.writerow(["الوقت", "الفئة", "الاسم", "المدرسة", "الأيام", "البداية", "الملف"])
+            w.writerow([f"{datetime.now():%Y-%m-%d %H:%M}", kw["category"], kw["name"], kw.get("place", ""),
+                        kw["days"], kw["start"].isoformat(), path.name])
+        place = kw.get("place")
+        self.remember({
+            "person": {"name": kw["name"], "gender": "f" if kw["female"] else "m"},
+            "staff": kw["staff"],
+            "place": {"name": place, "kind": "مدرسة"} if place else None,
+        })
+        self.schools = NameIndex([{"name": s, "gender": ""} for s in self.data.get("schools", [])])
+        self.hint_schools = "المدارس: " + "، ".join(self.schools.names()[:20])
+        return path
+
+    def run_one(self):
+        A, i = {}, 0
+        while True:
+            keys = self.active(A)
+            if i >= len(keys):
+                r = self.preview(A)
+                if r == "approve":
+                    return self.save(A)
+                if r == CANCEL:
+                    return None
+                i = len(keys) - 1
+                continue
+            r = self.step(keys[i], A)
+            if r == CANCEL:
+                return None
+            if r == BACK:
+                if i == 0:
+                    self.say("هذا أول سؤال.")
+                else:
+                    i -= 1
+                continue
+            A[keys[i]] = r
+            i += 1
+
+    def run(self):
+        self.say("مرحباً. تستطيع أن تقول في أي وقت: رجوع، إعادة، أو إلغاء.")
+        while True:
+            kind, ids = self.choose_type()
+            if kind == "leave":
+                path = self.run_one()
+            elif kind == "orders":
+                path = self.run_orders(ids)
+            else:
+                path = None
+            if path:
+                self.emit_trace(f"الملف: {path}")
+                opened = self.open_file(path)
+                self.say("تم الحفظ، وفتحت لك ملف الورد جاهزاً للطباعة." if opened
+                         else "تم الحفظ. الملف في مجلد أوردرز.")
+            else:
+                self.say("تم الإلغاء.")
+            ans = self.confirm("هل تريد كتابة أمر جديد؟")
+            if ans != "yes":
+                self.say("إلى اللقاء.")
+                return

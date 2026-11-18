@@ -1,0 +1,306 @@
+# -*- coding: utf-8 -*-
+"""محرك الأوامر الإدارية العام: كل نوع أمر = مقطع (clause) في orders_spec.json، والمحرك واحد."""
+import copy, json, re
+from datetime import date, datetime
+
+from docxtpl import DocxTemplate
+import docx
+
+from core.leave import day_name, fmt_date
+from core.paths import ORDERS_TEMPLATE, LEAVE_TEMPLATE, SPEC_FILE, SETTINGS_FILE
+
+SPEC = json.loads(SPEC_FILE.read_text(encoding="utf-8"))
+SETTINGS = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+
+_GEN = re.compile(r"\[([^/\]]*)/([^\]]+)\]")
+_OPT = re.compile(r"<<(.*?)>>", re.S)
+_KEY = re.compile(r"\{(\w+)\}")
+# مفاتيح يحسبها المحرك بنفسه (لا تُسأل من المستخدم)
+DERIVED = {"who", "who_named", "who_nisab", "who_prev", "who_for", "days_text", "leave_days_text", "variant_title", "variant_phrase", "person", "admin_ref", "min_ref"}
+PLACES = ("to_place", "from_place", "keep_place", "home_place", "work_place")
+
+
+def g(text, female):
+    """[السيد/السيدة] ← حسب الجنس."""
+    return _GEN.sub(lambda m: m[2] if female else m[1], text)
+
+
+# ---------- مراجع الأوامر حسب التاريخ (نفس فكرة ministerial_ref) ----------
+def ref_by_date(key, d):
+    ref = None
+    for o in sorted(SETTINGS[key], key=lambda o: o["from"]):
+        if datetime.strptime(o["from"], "%Y-%m-%d").date() <= d:
+            ref = o.get("ref") or o.get("name")
+    if ref is None:
+        raise ValueError(f"لا يوجد مدخل في settings.json/{key} قبل {fmt_date(d)}")
+    return ref
+
+
+# ---------- قوالب نصية ----------
+def keys_of(text):
+    """(مطلوبة, اختيارية) من نص قالب."""
+    opt = {k for blk in _OPT.findall(text) for k in _KEY.findall(blk)}
+    req = set(_KEY.findall(_OPT.sub("", text)))
+    return req, opt
+
+
+def fill(text, a):
+    def opt(m):
+        ks = _KEY.findall(m[1])
+        if any(not a.get(k) for k in ks):
+            return ""
+        return _KEY.sub(lambda mm: str(a[mm[1]]), m[1])
+    text = _OPT.sub(opt, text)
+    miss = [k for k in _KEY.findall(text) if not a.get(k)]
+    if miss:
+        raise KeyError("حقول ناقصة: " + "، ".join(sorted(set(miss))))
+    return _KEY.sub(lambda m: str(a[m[1]]), text)
+
+
+def place_text(p):
+    if isinstance(p, dict):
+        return f"{p['kind']} ({p['name']})" if p.get("kind") else f"({p['name']})"
+    return str(p)
+
+
+# ---------- المقاطع ----------
+def _clauses(ids):
+    cl = [SPEC["clauses"][i] for i in ids]
+    if len({c["kind"] for c in cl}) > 1:
+        raise ValueError("لا يمكن دمج أمر إصدار مع أمر انفكاك/مباشرة")
+    if len(cl) > 1 and any(c.get("solo") for c in cl):
+        raise ValueError("«" + "، ".join(c["title"] for c in cl if c.get("solo")) + "» يُكتب وحده ولا يُدمج")
+    return cl
+
+
+def detect(text):
+    """يلتقط المقاطع المذكورة في الكلام: «اعفاء وتغيير جهة تكليف» ← [relieve_acting, change_place]."""
+    from core.parsers import norm
+    n = " " + re.sub(r"(?<= )و(?=\S{3,})", "", norm(text)) + " "   # «وتغيير» ← «تغيير»
+    found, used = [], []
+    # الأطول أولاً حتى لا يبتلع «تكليف» عبارة «تغيير جهة تكليف»
+    cands = [(len(norm(a)), cid, norm(a)) for cid, c in SPEC["clauses"].items() for a in c["aliases"]]
+    for _, cid, a in sorted(cands, reverse=True):
+        if cid in found: continue
+        if f" {a} " in n and not any(a in u for u in used):
+            found.append(cid); used.append(a)
+    return sorted(found, key=lambda c: n.find(" " + next(norm(a) for a in SPEC["clauses"][c]["aliases"] if f" {norm(a)} " in n)))
+
+
+def variant(c, ans):
+    """متغيّر المقطع حسب حقل (مثل نوع الإجازة في «قطع إجازة»). القيمة الحرة تصبح متغيّراً عاماً."""
+    f = c.get("variant_field")
+    if not f or not ans or not ans.get(f):
+        return {}
+    v = ans[f]
+    return c["variants"].get(v) or {"title": f"إجازة {v}", "phrase": f"الاجازة {v}"}
+
+
+def resolve_basis(ids, override=None, ans=None):
+    if override is not None:
+        want = list(override)
+    else:
+        c = _clauses(ids)[0]
+        want = list(variant(c, ans).get("basis") or c.get("basis", []))   # استناد المقطع الأول (الأساسي)
+    return sorted(want, key=SPEC["basis_order"].index)
+
+
+def text_of(c, ans):
+    """نص المقطع (أو نص المتغيّر). قد يكون قائمة = عدة فقرات (مثل انفك… / باشر…)."""
+    t = variant(c, ans).get("text") or c["text"]
+    return t if isinstance(t, list) else [t]
+
+
+def preamble_of(c, ans):
+    return variant(c, ans).get("preamble") or SPEC["followup_preamble"]
+
+
+def needed_fields(ids, basis=None, ans=None):
+    """الحقول التي يجب سؤالها (بالترتيب) والاختيارية — يستخدمها الحوار الصوتي.
+    ans: الإجابات الحالية، حتى يتغير السؤال حسب المتغيّر (مثل نوع الإجازة المقطوعة)."""
+    cl = _clauses(ids)
+    vr = variant(cl[0], ans)
+    texts = [t for c in cl for t in text_of(c, ans)]
+    if cl[0]["kind"] == "followup":
+        texts.append(preamble_of(cl[0], ans))
+    else:
+        texts += [SPEC["basis"][b] for b in resolve_basis(ids, basis, ans)]
+    req, opt = set(), set()
+    for t in texts:
+        r, o = keys_of(t); req |= r; opt |= o
+    defaults = {k for c in cl for k in c.get("defaults", {})} | set(vr.get("defaults", {}))   # قيم معروفة لا تُسأل
+    req = {k for k in req if not k.endswith("_day")}
+    req = (req - DERIVED - defaults) | {"person", "job_desc"} | {k for c in cl for k in c.get("ask", [])}
+    allowed_opt = {k for c in cl for k in c.get("ask_opt", [])}      # الاختياري الذي نسأل عنه فعلاً
+    if "ask_opt" in vr: allowed_opt = set(vr["ask_opt"])
+    order = list(SPEC["fields"])
+    key = lambda k: order.index(k) if k in order else 99
+    need = ["person", "job_desc"] + sorted(req - {"person", "job_desc"}, key=key)
+    return need, sorted(allowed_opt - req, key=key)
+
+
+# ---------- التوليد ----------
+def _prep(ids, ans, basis, issue):
+    a = {k: v for k, v in ans.items()}
+    p = a["person"]
+    a["person"] = p["name"]
+    female = p.get("gender") == "f"
+    job = a.get("job_desc") or p.get("job_desc") or ""
+    if a.get("specialty"): job += f" اختصاص ({a['specialty']})"
+    a["job_desc"] = job.strip()
+    for k in PLACES:
+        if k in a and a[k]: a[k] = place_text(a[k])
+    for k, v in list(a.items()):
+        if isinstance(v, date):
+            a[k] = fmt_date(v); a[k + "_day"] = day_name(v)
+    if a.get("days"):
+        n = int(a["days"]); a["days_text"] = {1: "يوم واحد", 2: "يومين"}.get(n, f"({n} أيام)")
+    if a.get("leave_days"):
+        a["leave_days_text"] = leave_days_text(int(a["leave_days"]))
+    if a.get("free_basis"): a["free_basis"] = a["free_basis"].lstrip("و")
+    for c in _clauses(ids):
+        for k, v in c.get("defaults", {}).items(): a.setdefault(k, v)
+    for k, v in variant(_clauses(ids)[0], ans).get("defaults", {}).items(): a.setdefault(k, v)   # مثل «بعد التكليف» ← (تكليف)
+    vr = variant(_clauses(ids)[0], ans)
+    if vr: a["variant_title"], a["variant_phrase"] = vr.get("title", ""), vr.get("phrase", "")
+    a["who_named"] = f"[السيد/السيدة] ({a['person']}) {a['job_desc']}".strip()
+    in_pre = "request" in basis
+    a["who"] = "الموما [اليه/اليها] اعلاه" if in_pre else a["who_named"]
+    a["who_nisab"] = "نصاب[ه/ها]" if in_pre else "نصاب " + a["who_named"]
+    a["who_for"] = a["who_named"].replace("[السيد/السيدة]", "[للسيد/للسيدة]")
+    a["who_prev"] = a["who_named"].replace("[السيد/السيدة]", "[للسيد/للسيدة]") if a.get("prev_for") else a["who_named"]
+    for k, src, b in (("admin_ref", "admin_orders", "admin_order"), ("min_ref", "ministerial_orders", "ministerial")):
+        if b in basis: a[k] = ref_by_date(src, issue)     # فقط إذا كان الاستناد مستعملاً
+    return a, female
+
+
+def leave_days_text(n):
+    """مدة الإجازة كما في النماذج: (يوم واحد) (يومين) (5 ايام) (14 يوم)."""
+    return "(" + ({1: "يوم واحد", 2: "يومين"}.get(n) or (f"{n} ايام" if n <= 10 else f"{n} يوم")) + ")"
+
+
+def _admins(places):
+    kinds = {p["kind"] for p in places if isinstance(p, dict) and p.get("kind")} & {"مدرسة", "مركز"}
+    if not kinds: return None           # لا مدرسة ولا مركز (موظف في القسم): لا نسخة لإدارة
+    n = len({p["name"] for p in places if isinstance(p, dict) and p.get("kind") in kinds})   # أماكن مختلفة
+    if kinds == {"مدرسة"}: return ("إدارة المدارس" if n > 1 else "إدارة المدرسة") + " في الأعلى للعلم مع التقدير."
+    if kinds == {"مركز"}:  return ("إدارة المراكز" if n > 1 else "إدارة المركز") + " في الأعلى للعلم مع التقدير."
+    return "إدارتي المدرسة والمركز في الأعلى للعلم مع التقدير."
+
+
+def default_signer(ids, ans):
+    """الموقّع الافتراضي. signer_by_days: صلاحية مدير القسم حتى max يوماً، وما فوقها للمدير العام."""
+    c = SPEC["clauses"][ids[0]]
+    if variant(c, ans).get("signer"): return variant(c, ans)["signer"]
+    r = c.get("signer_by_days")
+    if r and ans.get(r["field"]):
+        return r["upto"] if int(ans[r["field"]]) <= r["max"] else r["above"]
+    return c["signer"]
+
+
+def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=None):
+    issue = issue_date or date.today()
+    cl = _clauses(ids)
+    follow = cl[0]["kind"] == "followup"
+    bs = [] if follow else resolve_basis(ids, basis, ans)
+    a, female = _prep(ids, ans, bs, issue)
+
+    if follow:
+        preamble = fill(preamble_of(cl[0], ans), g_all(a, female))
+    else:
+        parts = [fill(SPEC["basis"][b], g_all(a, female)) for b in bs]
+        preamble = " و".join(parts) + " تقرر: -"
+    last = len(cl) - 1      # «note» عبارة ختامية تُضاف على آخر فقرة فقط
+    paras = [fill(g(t, female), g_all(a if i == last else {k: v for k, v in a.items() if k != "note"}, female))
+             for i, c in enumerate(cl) for t in text_of(c, ans)]
+    paras = [re.sub(r"\s+\.", ".", re.sub(r"\s+", " ", p)).strip() for p in paras]
+    preamble = re.sub(r"\s+", " ", g(preamble, female)).strip()
+
+    ex = exec_ or max((c["exec"] for c in cl), key=SPEC["exec_rank"].index)
+    sg = SPEC["signers"][signer or default_signer(ids, ans)]
+    name = sg["name"]
+    if name == "DG_BY_DATE": name = ref_by_date("directors_general", issue)
+    elif name == "DEPT_BY_DATE": name = ref_by_date("dept_heads", issue)
+
+    vr = variant(cl[0], ans)
+    keys = list(vr.get("copies_extra", []))
+    for c in cl:
+        for k in (vr.get("copies") if c is cl[0] and vr.get("copies") else c["copies"]):
+            if k not in keys: keys.append(k)
+    places = [ans[k] for k in ("to_place", "from_place", "keep_place", "work_place") if ans.get(k)]
+    copies = []
+    for k in sorted(keys, key=SPEC["copies_order"].index):
+        v = SPEC["copies"][k]
+        if v == "AUTO_ADMINS":
+            v = _admins(places)
+            if v and vr.get("admins_start"): v = v.replace("للعلم مع التقدير.", "اعلامنا بالمباشرة ... مع التقدير.")
+        elif v == "AUTO_STAFF":
+            v = {**SPEC["staff_copies"], **vr.get("staff_copies", {})}.get(ans.get("staff") or "literacy")
+        if v: copies.append(v)
+    return dict(subject=" و".join(fill(c.get("subject", c["title"]), a) for c in cl), preamble=preamble, paras=paras,
+                exec=SPEC["exec"][ex], signer_title=sg["title"], signer_name=name or "",
+                sign_month=str(issue.month), sign_year=str(issue.year), copies=copies)
+
+
+def g_all(a, female):
+    """تطبيق [م/ث] على قيم الإجابات النصية (مثل who) قبل الحشو."""
+    return {k: (g(v, female) if isinstance(v, str) else v) for k, v in a.items()}
+
+
+# ---------- القالب العام (يُبنى مرة واحدة من template_leave.docx) ----------
+def build_template(src=LEAVE_TEMPLATE, out=ORDERS_TEMPLATE):
+    from docx.text.paragraph import Paragraph
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    d = docx.Document(str(src))
+    P = d.paragraphs
+    P[1].runs[0].text = "م / {{ subject }}"
+    for r in P[1].runs[1:]: r._r.getparent().remove(r._r)
+    pre = P[3]; pre.runs[0].text = "{{ preamble }}"
+
+    def clone_after(par, text, align=None):
+        el = copy.deepcopy(par._p); par._p.addnext(el)
+        np_ = Paragraph(el, par._parent); np_.runs[0].text = text
+        if align is not None: np_.alignment = align
+        return np_
+    # حلقة الفقرات: وسم بداية، فقرة، وسم نهاية
+    start = clone_after(pre, "{%p for p in paras %}")
+    item = clone_after(start, "{{ p }}")
+    end = clone_after(item, "{%p endfor %}")
+    clone_after(end, "{{ exec }}", WD_ALIGN_PARAGRAPH.CENTER)
+    # الموقّع
+    P[10].runs[0].text = "{{ signer_name }}"
+    P[11].runs[0].text = "{{ signer_title }}"
+    d.save(str(out)); return out
+
+
+def blank_lines_for(ctx):
+    """كم سطر فارغ يبقى (قبل التوقيع، قبل «نسخة منه») حتى يملأ الأمر الصفحة باتزان بدون ما ينزل لصفحة ثانية.
+    معايَر بالوورد على قالب الأوامر (A4، هامش علوي 6 سم): سطر الجسم ≈ 0.7 سم (~78 حرف)، سطر النسخ ≈ 0.5 سم (~140 حرف)،
+    السطر الفارغ ≈ 1 سم؛ الفراغ تحت الأمر بـ 3+3 أسطر فارغة ≈ 12.4 − 0.7×أسطر الجسم − 0.5×أسطر النسخ."""
+    import math
+    body = [ctx["preamble"], *ctx["paras"], ctx["exec"]]
+    lines = sum(math.ceil(len(t) / 78) for t in body if t)
+    copy_lines = sum(math.ceil(len(t) / 140) for t in ctx["copies"])
+    gap = 12.4 - 0.7 * lines - 0.5 * copy_lines           # الفراغ المتوقع تحت الأمر مع 3+3
+    extra = max(0, int(gap - 0.6 - 2.5))                    # نترك ~2.5 سم تحت + هامش أمان 0.6
+    before_sig = 3 + min(4, math.ceil(extra * 0.6))         # الأكثر قبل التوقيع (مساحة للتوقيع)، بحد الأصل 7
+    before_copies = 3 + min(3, extra - (before_sig - 3))    # والباقي قبل «نسخة منه»، بحد الأصل 6
+    return before_sig, before_copies
+
+
+def render(out_path, ids, ans, **kw):
+    ctx = build_order(ids, ans, **kw)
+    tpl = DocxTemplate(str(ORDERS_TEMPLATE))
+    tpl.render(ctx); tpl.save(str(out_path))
+    from core.docx_tools import compact_blank_lines
+    compact_blank_lines(out_path, keeps=list(blank_lines_for(ctx)))   # صفحة وحدة ومتزنة
+    # أوامر مدير القسم: نسختان (صفحتان) تُطبعان على ورقة واحدة بخيار «2 pages per sheet»
+    if SETTINGS.get("dept_two_copies", True) and ctx["signer_title"] == SPEC["signers"]["dept"]["title"]:
+        from core.docx_tools import duplicate_as_second_page
+        duplicate_as_second_page(out_path)
+        ctx["two_copies"] = True
+    return ctx
+
+
+if __name__ == "__main__":
+    build_template(); print("template_orders.docx built")

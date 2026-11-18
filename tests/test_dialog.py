@@ -1,0 +1,74 @@
+# -*- coding: utf-8 -*-
+"""اختبار الحوار بالكتابة (بدون مايك): كل سطر في SCRIPT هو ما «يقوله» المستخدم بالترتيب.
+يستعمل بيانات ثابتة (tests/fixture_data.json) ويكتب في مجلد مؤقت، فلا يمس data.json ولا orders/."""
+import json, sys, tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import core.assistant as AS
+import core.dialog as D
+from core.assistant import Assistant
+from core.router import route
+
+TMP = Path(tempfile.mkdtemp(prefix="leave_order_test_"))
+D.OUTPUT = AS.OUTPUT = TMP / "orders"
+FIXTURE = Path(__file__).with_name("fixture_data.json")
+
+
+def load_data():
+    return json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+
+class Scripted(Assistant):
+    def __init__(self, data, said, typed):
+        super().__init__(data)
+        self.data_path = TMP / "data.json"
+        self.script, self.typed_in, self.log = said, typed, []
+
+    def say(self, t):
+        self.log.append(t)
+        print("🔊", t)
+
+    def listen(self, hint, silence=1.0):
+        s = self.script.pop(0)
+        print("🎤", s)
+        return s
+
+    def typed(self, prompt):
+        s = self.typed_in.pop(0)
+        print("⌨ ", s)
+        return s
+
+
+def run(said, typed, ids=None):
+    a = Scripted(load_data(), said, typed)
+    kind, ids2 = a.choose_type()
+    print("→", kind, ids2)
+    path = a.run_orders(ids2) if kind == "orders" else None
+    assert not a.script, f"بقي كلام غير مستهلك: {a.script}"
+    return path
+
+
+if __name__ == "__main__":
+    print("\n##### 1) اكمال نصاب بالأرقام (نوع=5، مركز السدير، 3 أيام، تخطي بـ 0)")
+    # الترتيب: الاسم، تأكيد إدخال جديد، الجنس، الوصف، الاختصاص، المكان، الأيام، أي الأيام، التوقيع، اعتماد
+    p = run(["5", "عبد الله غافل محمد", "1", "1", "معلم", "التربية الاسلامية", "7", "ثلاثة", "0", "0", "1"], [])
+    print("الملف:", p)
+    print("\n##### 2) اعفاء وتغيير جهة بالدمج 7+6 (نصي ورقمي مختلطان)")
+    p = run(["سبعة وستة", "خديجة تركي اعطية", "1", "2", "كتابة", "كتابة",
+             "مركز بطلة كربلاء لمحو الامية", "مركز سفير الحسين لمحو الامية", "5", "كتابة", "2", "1"],
+            ["معلمة على ملاك مدرسة عبد الصاحب دخيل الابتدائية", "بيان تعليق مركز (بطلة كربلاء لمحو الامية)",
+             "1430 في 11/10/2026", "لحاجة المركز لخدماتها"])
+    print("الملف:", p)
+    print("\n##### 3) انفكاك ومباشرة بالأرقام 11+12 مع رجوع")
+    # الترتيب: … الملاك، المضمون، من (مكان جديد + تأكيد)، إلى، الدوام الأصلي، تاريخ الانفكاك، تاريخ المباشرة (خطأ ثم رجوع وتصحيح)، التوقيع، اعتماد
+    p = run(["11+12", "وليد عباس كاظم", "1", "1", "معلم مكلف في مدرسة جنة العسكريين الابتدائية", "2", "تغيير جهة تكليف",
+             "مدرسة جنة العسكريين الابتدائية", "1", "18", "0",
+             "20/10/2026", "20/10/2025", "رجوع", "20/10/2026", "0", "1"],
+            ["44113 في 20/10/2026"])
+    print("الملف:", p)
+    print("\n##### 4) الإجازة تذهب لحوار الإجازة، ومباشرة بعد الاجازة لا تذهب له")
+    print(route("اجازة").value, route("مباشرة بعد الاجازة").value)

@@ -1,0 +1,989 @@
+/* =====================================================================
+   واجهة مساعد الأوامر — منطق الواجهة فقط
+   ===================================================================== */
+(() => {
+  "use strict";
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+
+  const chat = $("#chat");
+  const input = $("#input");
+  const form = $("#composer");
+  const sendBtn = $("#sendBtn");
+  const optionBar = $("#optionBar");
+  const statusText = $("#statusText");
+  const statusDot = $("#statusDot");
+  const toastEl = $("#toast");
+  const historyEl = $("#history");
+  const micBtn = $("#micBtn");
+  const ttsBtn = $("#ttsBtn");
+  const autoMicBtn = $("#autoMicBtn");
+  const themeBtn = $("#themeBtn");
+  const newChatBtn = $("#newChat");
+  const menuBtn = $("#menuBtn");
+  const scrim = $("#scrim");
+  const app = $("#app");
+
+  const store = {
+    get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  };
+
+  const state = {
+    cursor: 0,
+    started: null,
+    gen: 0,
+    awaiting: false,
+    busy: true,
+    ended: false,
+    tts: store.get("ui.tts", "0") === "1",
+    autoMic: store.get("ui.automic", "0") === "1",
+    theme: store.get("ui.theme", "") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"),
+    switching: false,
+  };
+
+  const ICON = {
+    spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.7 4.6L18.5 9l-4.8 1.4L12 15l-1.7-4.6L5.5 9l4.8-1.4z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>',
+    doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.1V12a8 8 0 1 1-4.7-7.3"/><path d="M9 11.5l3 3L21 5.5"/></svg>',
+    download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>',
+    print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg>',
+    open: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>',
+  };
+
+  /* ----------------------------- أدوات عامة ----------------------------- */
+
+  let toastTimer = 0;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2800);
+  }
+
+  function setStatus(text, kind = "") {
+    statusText.textContent = text;
+    statusDot.className = "status-dot" + (kind ? " " + kind : "");
+  }
+
+  function scrollDown() {
+    requestAnimationFrame(() => { chat.scrollTop = chat.scrollHeight; });
+  }
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  /* ----------------------------- الرسائل ----------------------------- */
+
+  let typingEl = null;
+
+  function addMessage(role, text, opts = {}) {
+    const wrap = el("div", "msg " + role);
+    if (role === "assistant") {
+      const av = el("div", "avatar");
+      av.innerHTML = ICON.spark;
+      wrap.appendChild(av);
+    }
+    const bubble = el("div", "bubble");
+    bubble.appendChild(el("div", "bubble-text", text));
+
+    if (opts.details && opts.details.length) {
+      const det = el("div", "bubble-details", opts.details.join("\n"));
+      bubble.appendChild(det);
+    }
+    wrap.appendChild(bubble);
+    chat.appendChild(wrap);
+    scrollDown();
+    return wrap;
+  }
+
+  function showTyping() {
+    if (typingEl || state.ended) return;
+    typingEl = el("div", "msg assistant typing");
+    typingEl.innerHTML = '<div class="avatar">' + ICON.spark + '</div><div class="bubble"><i></i><i></i><i></i></div>';
+    chat.appendChild(typingEl);
+    scrollDown();
+  }
+
+  function hideTyping() {
+    if (typingEl) { typingEl.remove(); typingEl = null; }
+  }
+
+  function addEnded() {
+    const note = el("div", "ended-note");
+    const span = el("span", null, "انتهت المحادثة. يمكنك بدء أمر جديد في أي وقت.");
+    const btn = el("button", "btn primary", "أمر جديد");
+    btn.type = "button";
+    btn.addEventListener("click", startNewChat);
+    note.append(span, btn);
+    chat.appendChild(note);
+    scrollDown();
+  }
+
+  /* ----------------------------- الردود السريعة ----------------------------- */
+
+  function setOptions(list) {
+    const options = Array.isArray(list) ? list : [];
+    optionBar.innerHTML = "";
+    if (!options.length) {
+      optionBar.hidden = true;
+      return;
+    }
+    options.forEach((opt) => {
+      const btn = el("button", "option");
+      btn.type = "button";
+      const isNum = /^\d+$/.test(String(opt.value));
+      if (isNum) btn.appendChild(el("span", "kbd", String(opt.value)));
+      btn.appendChild(el("span", null, opt.label || String(opt.value)));
+      if (/إلغاء|الغاء/.test(opt.label || "")) btn.classList.add("danger");
+      btn.disabled = !state.awaiting;
+      btn.addEventListener("click", () => send(String(opt.value)));
+      optionBar.appendChild(btn);
+    });
+    optionBar.hidden = false;
+  }
+
+  function refreshEnabled() {
+    const on = state.awaiting && !state.ended;
+    sendBtn.disabled = !on;
+    optionBar.querySelectorAll("button").forEach((b) => { b.disabled = !on; });
+    document.querySelectorAll(".card [data-opt]").forEach((b) => { b.disabled = !on; });
+  }
+
+  function setAwaiting(on, hint = "") {
+    const was = state.awaiting;
+    state.awaiting = on;
+    if (!on) cancelAutoMic();
+    if (on && !was) scheduleAutoMic();   // سؤال جديد: شغّل المايك تلقائياً
+    if (on) {
+      state.busy = false;
+      hideTyping();
+      setStatus("ينتظر ردك");
+      input.placeholder = hint || "اكتب ردك هنا…";
+      setTimeout(() => { try { input.focus({ preventScroll: true }); } catch { input.focus(); } }, 30);
+    }
+    refreshEnabled();
+  }
+
+  /* ----------------------------- المعاينة ----------------------------- */
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("تم نسخ النص");
+    } catch {
+      const ta = el("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); toast("تم نسخ النص"); }
+      catch { toast("تعذر النسخ"); }
+      ta.remove();
+    }
+  }
+
+  function addPreview(ev) {
+    const card = el("div", "card preview");
+
+    const head = el("div", "card-head");
+    const icon = el("span", "head-icon");
+    icon.innerHTML = ICON.doc;
+    head.appendChild(icon);
+    head.appendChild(el("h3", null, ev.title || "معاينة الأمر"));
+    head.appendChild(el("span", "badge", ev.kind === "orders" ? "أمر إداري" : "إجازة اعتيادية"));
+
+    const copyBtn = el("button", "mini-btn");
+    copyBtn.type = "button";
+    copyBtn.title = "نسخ النص";
+    copyBtn.innerHTML = ICON.copy;
+    copyBtn.addEventListener("click", () => copyText(ev.body || ""));
+    head.appendChild(copyBtn);
+    card.appendChild(head);
+
+    const body = el("div", "card-body");
+    (ev.body || "").split(/\n{2,}/).forEach((part) => {
+      const p = el("p", null, part.trim());
+      if (p.textContent) body.appendChild(p);
+    });
+    card.appendChild(body);
+
+    if (ev.meta && ev.meta.length) {
+      const meta = el("div", "card-meta");
+      ev.meta.forEach((m) => meta.appendChild(el("span", "chip", m)));
+      card.appendChild(meta);
+    }
+
+    if (ev.signer) {
+      const sign = el("div", "sign-line");
+      sign.appendChild(el("span", null, ev.signer));
+      card.appendChild(sign);
+    }
+
+    const actions = el("div", "card-actions");
+    [
+      ["اعتماد وحفظ", "1", "primary"],
+      ["رجوع للتعديل", "2", "ghost"],
+      ["إلغاء", "3", "danger"],
+    ].forEach(([label, value, cls]) => {
+      const btn = el("button", "btn " + cls, label);
+      btn.type = "button";
+      btn.dataset.opt = value;
+      btn.disabled = !state.awaiting;
+      btn.addEventListener("click", () => send(value));
+      actions.appendChild(btn);
+    });
+    card.appendChild(actions);
+
+    chat.appendChild(card);
+    scrollDown();
+  }
+
+  /* ----------------------------- الملف المحفوظ ----------------------------- */
+
+  function addFile(ev) {
+    const card = el("div", "card file");
+
+    const icon = el("div", "file-icon");
+    icon.innerHTML = ICON.check;
+    card.appendChild(icon);
+
+    const text = el("div", "file-text");
+    text.appendChild(el("b", null, "تم حفظ الأمر بنجاح"));
+    text.appendChild(el("span", null, (ev.kind || "أمر") + " — " + (ev.person || "")));
+    text.appendChild(el("small", null, ev.name || ""));
+    card.appendChild(text);
+
+    const actions = el("div", "file-actions");
+
+    const openBtn = el("button", "btn primary");
+    openBtn.type = "button";
+    openBtn.innerHTML = ICON.open + "<span>فتح في Word</span>";
+    openBtn.addEventListener("click", () => openInWord(ev.name));
+    actions.appendChild(openBtn);
+
+    const printBtn = el("button", "btn ghost");
+    printBtn.type = "button";
+    printBtn.innerHTML = ICON.print + "<span>طباعة</span>";
+    printBtn.addEventListener("click", () => printFile(ev.name, printBtn));
+    actions.appendChild(printBtn);
+
+    const dl = el("a", "btn ghost");
+    dl.href = ev.url;
+    dl.download = ev.name || "";
+    dl.innerHTML = ICON.download + "<span>تنزيل</span>";
+    actions.appendChild(dl);
+
+    card.appendChild(actions);
+    chat.appendChild(card);
+    scrollDown();
+  }
+
+  async function openInWord(name) {
+    if (!name) return;
+    try {
+      const res = await fetch("/api/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || "تعذر الفتح");
+      toast("جارٍ فتح الملف في Word…");
+    } catch (e) {
+      toast(e.message || "تعذر فتح الملف");
+    }
+  }
+
+  /* ----------------------------- الأحداث ----------------------------- */
+
+  function handleEvent(ev) {
+    switch (ev.type) {
+      case "say": {
+        hideTyping();
+        addMessage("assistant", ev.text || "", ev);
+        setOptions(ev.options || []);
+        speak(ev.text || "");
+        break;
+      }
+      case "await": {
+        setAwaiting(true, ev.hint || "");
+        break;
+      }
+      case "preview": {
+        hideTyping();
+        addPreview(ev);
+        break;
+      }
+      case "file": {
+        hideTyping();
+        addFile(ev);
+        loadHistory();
+        break;
+      }
+      case "error": {
+        hideTyping();
+        addMessage("assistant", ev.text || "حدث خطأ.");
+        setStatus("حدث خطأ", "offline");
+        break;
+      }
+      case "end": {
+        state.ended = true;
+        setAwaiting(false);
+        setOptions([]);
+        setStatus("انتهت الجلسة");
+        addEnded();
+        refreshEnabled();
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  /* ----------------------------- الإرسال ----------------------------- */
+
+  async function send(value) {
+    const text = String(value == null ? input.value : value).trim();
+    if (state.ended) { toast("ابدأ أمراً جديداً أولاً"); return; }
+    if (!state.awaiting) { toast("انتظر رد المساعد…"); return; }
+    if (!text) return;
+
+    addMessage("user", text);
+    input.value = "";
+    setOptions([]);
+    state.awaiting = false;
+    state.busy = true;
+    refreshEnabled();
+    setStatus("يفكّر…", "busy");
+    showTyping();
+
+    try {
+      const res = await fetch("/api/input", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || "فشل الإرسال");
+    } catch (err) {
+      hideTyping();
+      state.busy = false;
+      setAwaiting(true);
+      setStatus("تعذر الإرسال", "offline");
+      toast(err.message || "تعذر إرسال الرد");
+    }
+  }
+
+  /* ----------------------------- التحديث الدوري ----------------------------- */
+
+  function hardReset(started) {
+    chat.innerHTML = "";
+    typingEl = null;
+    cancelAutoMic();
+    state.cursor = 0;
+    state.started = started;
+    state.awaiting = false;
+    state.busy = true;
+    state.ended = false;
+    setOptions([]);
+    input.value = "";
+    input.placeholder = "اكتب ردك هنا…";
+    refreshEnabled();
+    setStatus("جارٍ البدء…", "busy");
+  }
+
+  function applyData(data) {
+    if (state.started && data.started && data.started !== state.started) {
+      hardReset(data.started);           // الخادم أُعيد تشغيله: جلسة جديدة
+      return;
+    }
+    state.started = data.started ?? state.started;
+    (data.events || []).forEach(handleEvent);
+    state.cursor = data.next ?? state.cursor;
+    if (data.awaiting) setAwaiting(true);
+    else if (!state.busy && !state.ended) setAwaiting(false);
+  }
+
+  async function poll() {
+    if (state.switching) { setTimeout(poll, 80); return; }
+    const gen = state.gen;
+    let delay = 180;
+    try {
+      const res = await fetch("/api/events?since=" + state.cursor, { cache: "no-store" });
+      if (!res.ok) throw new Error("bad status");
+      const data = await res.json();
+      if (gen === state.gen) {
+        applyData(data);
+        delay = (data.events && data.events.length) ? 40 : 150;
+      } else {
+        delay = 40;
+      }
+    } catch {
+      if (gen === state.gen) setStatus("تعذر الاتصال بالخادم", "offline");
+      delay = 2000;
+    }
+    setTimeout(poll, delay);
+  }
+
+  /* ----------------------------- السجل ----------------------------- */
+
+  async function loadHistory() {
+    try {
+      const res = await fetch("/api/history", { cache: "no-store" });
+      const data = await res.json();
+      renderHistory(data.items || []);
+    } catch {
+      /* تجاهل: الشريط الجانبي غير حرج */
+    }
+  }
+
+  let printing = false;
+  async function printFile(name, btn) {
+    if (!name || printing) { if (printing) toast("في طباعة شغالة، انتظر شوية…"); return; }
+    printing = true;
+    if (btn) btn.disabled = true;
+    toast("جارٍ الإرسال للطابعة…");
+    try {
+      const res = await fetch("/api/print", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || "تعذرت الطباعة");
+      toast("انرسل للطابعة " + (data.printer || "") + (data.two_up ? " — نسختان على ورقة وحدة" : ""));
+    } catch (e) {
+      toast(e.message || "تعذرت الطباعة");
+    } finally {
+      printing = false;
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function renderHistory(items) {
+    historyEl.innerHTML = "";
+    if (!items.length) {
+      historyEl.appendChild(el("div", "history-empty", "لا توجد أوامر محفوظة بعد. سيظهر هنا كل أمر تحفظه."));
+      return;
+    }
+    items.forEach((item) => {
+      const row = el("div", "history-item");
+      row.tabIndex = 0;
+      row.setAttribute("role", "button");
+      row.title = "فتح " + (item.name || "");
+
+      const icon = el("span", "h-icon");
+      icon.innerHTML = ICON.doc;
+      row.appendChild(icon);
+
+      const main = el("span", "h-main");
+      main.appendChild(el("b", null, item.person || item.kind || item.name));
+      main.appendChild(el("span", null, (item.kind || "") + " · " + (item.when || "")));
+      row.appendChild(main);
+
+      const dl = el("a", "h-dl");
+      dl.href = item.url;
+      dl.download = item.name || "";
+      dl.title = "تنزيل";
+      dl.innerHTML = ICON.download;
+      dl.addEventListener("click", (e) => e.stopPropagation());
+
+      const pr = el("button", "h-dl");
+      pr.type = "button";
+      pr.title = "طباعة";
+      pr.innerHTML = ICON.print;
+      pr.addEventListener("click", (e) => { e.stopPropagation(); printFile(item.name, pr); });
+      pr.addEventListener("keydown", (e) => e.stopPropagation());
+      row.appendChild(pr);
+      row.appendChild(dl);
+
+      row.addEventListener("click", () => openInWord(item.name));
+      row.addEventListener("keydown", (e) => { if (e.key === "Enter") openInWord(item.name); });
+      historyEl.appendChild(row);
+    });
+  }
+
+  /* ----------------------------- أمر جديد ----------------------------- */
+
+  async function startNewChat() {
+    state.gen++;
+    const myGen = state.gen;
+    state.switching = true;
+    closeSidebar();
+    hardReset(null);        // نفرّغ المحادثة فوراً ونقفل الإدخال
+    setStatus("جارٍ البدء…", "busy");
+    try {
+      const res = await fetch("/api/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || "تعذر بدء جلسة جديدة");
+      if (myGen !== state.gen) return;
+      hardReset(data.started ?? null);
+    } catch {
+      if (myGen !== state.gen) return;
+      setStatus("تعذر الاتصال بالخادم", "offline");
+      toast("تعذر بدء جلسة جديدة");
+    } finally {
+      if (myGen === state.gen) state.switching = false;
+    }
+  }
+
+  /* ----------------------------- الصوت: نطق ----------------------------- */
+
+  let voices = [];
+  function loadVoices() {
+    try { voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : []; } catch { voices = []; }
+  }
+  if ("speechSynthesis" in window) {
+    loadVoices();
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+  }
+
+  /* القراءة: صوت Piper العربي من الخادم (محلي مع تشكيل). صوت المتصفح احتياط فقط إذا فشل الخادم. */
+  let ttsAudio = null;
+  let ttsSeq = 0;
+  let ttsBusy = false;
+  let playBlocked = false;
+  document.addEventListener("pointerdown", () => { playBlocked = false; }, { once: false });        // يجلب أو يقرأ الآن (حتى لا يشتغل المايك فوق الصوت)
+
+  function stopSpeaking() {
+    ttsSeq++;
+    ttsBusy = false;
+    if (ttsAudio) { try { ttsAudio.pause(); } catch {} ttsAudio = null; }
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  }
+
+  function isSpeaking() {
+    return ttsBusy || ("speechSynthesis" in window &&
+      (window.speechSynthesis.speaking || window.speechSynthesis.pending));
+  }
+
+  // نفس تقسيم الخادم (split_sentences): بعد ؟ ! أو نقطة تنهي كلمة كاملة، حتى «م.م.» ما تتقطع
+  function splitSentences(text) {
+    return String(text).split(/(?<=[؟?!:])\s+|(?<=[^\s.]{2}\.)\s+/).map((s) => s.trim())
+      .filter((s) => /[\p{L}]/u.test(s));
+  }
+
+  function fetchVoice(sentence) {
+    return fetch("/api/tts", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: sentence }),
+    }).then((r) => { if (!r.ok) throw new Error("tts"); return r.blob(); });
+  }
+
+  function playBlob(blob, my) {
+    return new Promise((resolve) => {
+      if (my !== ttsSeq) return resolve();
+      const url = URL.createObjectURL(blob);
+      const a = new Audio(url);
+      ttsAudio = a;
+      const done = () => { URL.revokeObjectURL(url); if (ttsAudio === a) ttsAudio = null; resolve(); };
+      a.onended = done;
+      a.onerror = done;
+      a.play().catch((err) => {
+        // كروم يمنع تشغيل الصوت تلقائياً قبل أي نقرة بالصفحة: ننبّه مرة بدل السكوت
+        if (err && err.name === "NotAllowedError" && !playBlocked) {
+          playBlocked = true;
+          toast("اضغط أي مكان بالصفحة مرة وحدة حتى يشتغل صوت القراءة.");
+        }
+        done();
+      });
+    });
+  }
+
+  /* القراءة جملةً جملة: الجملة الأولى تبدأ أول ما تجهز (~ثلث ثانية) والتالية تتولّد أثناء قراءتها،
+     بدل انتظار توليد السؤال كله. */
+  async function speak(text) {
+    if (!state.tts || !text || text.length > 420) return;
+    stopSpeaking();
+    const my = ++ttsSeq;
+    ttsBusy = true;
+    const parts = splitSentences(text);
+    try {
+      let next = parts.length ? fetchVoice(parts[0]) : null;
+      for (let i = 0; i < parts.length; i++) {
+        const blob = await next;
+        if (my !== ttsSeq) return;                         // جاء سؤال أحدث
+        next = i + 1 < parts.length ? fetchVoice(parts[i + 1]) : null;   // نجهّز الجملة الجاية أثناء القراءة
+        await playBlob(blob, my);
+        if (my !== ttsSeq) return;
+      }
+    } catch {
+      if (my !== ttsSeq) return;
+      ttsBusy = false;
+      browserSpeak(text);
+      return;
+    }
+    if (my === ttsSeq) ttsBusy = false;
+  }
+
+  function browserSpeak(text) {
+    if (!("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "ar-SA";
+      u.rate = 1.02;
+      const v = voices.find((x) => /^ar/i.test(x.lang)) || voices.find((x) => /ar/i.test(x.name));
+      if (v) u.voice = v;
+      window.speechSynthesis.speak(u);
+    } catch { /* لا صوت */ }
+  }
+
+  function updateTtsBtn() {
+    if (!ttsBtn) return;
+    ttsBtn.classList.toggle("active", state.tts);
+    ttsBtn.setAttribute("aria-pressed", state.tts ? "true" : "false");
+    ttsBtn.title = state.tts ? "إيقاف قراءة الأسئلة" : "قراءة الأسئلة صوتياً";
+  }
+  updateTtsBtn();
+  function updateAutoMicBtn() {
+    if (!autoMicBtn) return;
+    autoMicBtn.classList.toggle("active", state.autoMic);
+    autoMicBtn.setAttribute("aria-pressed", state.autoMic ? "true" : "false");
+    autoMicBtn.title = state.autoMic ? "إيقاف تشغيل المايك تلقائياً بعد كل سؤال" : "تشغيل المايك تلقائياً بعد كل سؤال";
+  }
+
+  if (ttsBtn) {
+    ttsBtn.addEventListener("click", () => {
+      state.tts = !state.tts;
+      store.set("ui.tts", state.tts ? "1" : "0");
+      updateTtsBtn();
+      if (!state.tts) stopSpeaking();
+      toast(state.tts ? "سيُقرأ نص المساعد صوتياً" : "تم إيقاف القراءة الصوتية");
+    });
+  }
+  if (autoMicBtn) {
+    autoMicBtn.addEventListener("click", () => {
+      state.autoMic = !state.autoMic;
+      store.set("ui.automic", state.autoMic ? "1" : "0");
+      updateAutoMicBtn();
+      toast(state.autoMic ? "سيتم تشغيل المايك تلقائياً بعد كل سؤال" : "إيقاف تشغيل المايك تلقائياً");
+      if (state.autoMic) {
+        if (!canListen()) toast("المتصفح لا يدعم الإدخال الصوتي.");
+        else if (state.awaiting && !listening) scheduleAutoMic();
+      } else {
+        cancelAutoMic();
+        if (listening) stopListening();
+      }
+    });
+    updateAutoMicBtn();
+  }
+
+  /* ------------------------ تشغيل المايك تلقائياً ------------------------ */
+
+  let autoMicTimer = null;
+  function cancelAutoMic() {
+    if (autoMicTimer) { clearTimeout(autoMicTimer); autoMicTimer = null; }
+  }
+  function scheduleAutoMic() {
+    cancelAutoMic();
+    if (!state.autoMic || !canListen()) return;
+    const attempt = (n) => {
+      autoMicTimer = null;
+      if (!state.autoMic || !state.awaiting || state.ended) return;
+      if (document.hidden) return;
+      // جلسة الاستماع السابقة بعدها تنسد (Google يسلّم النص قبل ما تنتهي جلسته): ننتظر بدل ما نستسلم
+      if (listening || recognizer || rec) {
+        if (n < 40) autoMicTimer = setTimeout(() => attempt(n + 1), 200);
+        return;
+      }
+      if (input.value.trim()) return;               // المستخدم يكتب يدوياً
+      // انتظر انتهاء قراءة السؤال حتى لا يلتقط المايك صوت المساعد
+      const speaking = state.tts && isSpeaking();
+      if (speaking && n < 120) { autoMicTimer = setTimeout(() => attempt(n + 1), 250); return; }
+      startListening();
+    };
+    autoMicTimer = setTimeout(() => attempt(0), 600);
+  }
+
+  /* ----------------------------- الصوت: مايك ----------------------------- */
+
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognizer = null;
+  let restartLocal = false;     // فشل Google أثناء الاستماع ← نكمل بالمحلي
+  let listening = false;
+  let micLang = "ar-IQ";
+
+  /* التعرف المحلي (الأساسي): المتصفح يسجّل، والخادم يحوّل الصوت لنص بـ whisper بدون إنترنت.
+     تعرّف المتصفح (Google) يبقى احتياطاً فقط إذا كان موديل الخادم غير متاح. */
+  const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  const local = { ok: false, loading: true, error: "" };
+  let rec = null;
+
+  async function checkLocalVoice() {
+    try {
+      const r = await fetch("/api/voice", { cache: "no-store" });
+      const d = await r.json();
+      local.ok = !!d.ready; local.loading = !!d.loading; local.error = d.error || "";
+      if (local.loading) setTimeout(checkLocalVoice, 2000);
+    } catch { local.ok = false; local.loading = false; }
+  }
+
+  function canListen() { return (canRecord && (local.ok || local.loading)) || !!Recognition; }
+
+  function stopListening() {
+    if (rec) { try { rec.recorder.stop(); } catch {} return; }
+    if (recognizer) { try { recognizer.stop(); } catch {} }
+  }
+
+  /* الاختيار: بوجود الإنترنت تعرّف Google عبر كروم (أدق للعربي ويكتب أثناء الكلام)،
+     وبدونه أو إذا فشل Google ← whisper المحلي. فشل الشبكة مرة يحوّل للمحلي حتى يرجع الاتصال. */
+  let googleDown = false;
+  window.addEventListener("online", () => { googleDown = false; });
+  window.addEventListener("offline", () => { googleDown = true; });
+
+  function useGoogle() { return !!Recognition && navigator.onLine && !googleDown; }
+
+  function startListening() {
+    if (useGoogle()) return startRecognition();
+    if (canRecord && (local.ok || local.loading)) return startRecording();
+    if (Recognition) return startRecognition();
+    toast(local.error || "المتصفح لا يدعم الإدخال الصوتي.");
+  }
+
+  function fallbackToLocal(reason) {
+    googleDown = true;
+    if (canRecord && (local.ok || local.loading)) {
+      toast(reason + " — أكمل بالتعرف المحلي، تكلم مرة ثانية.");
+      return true;
+    }
+    toast(reason + "، والتعرف المحلي غير متاح.");
+    return false;
+  }
+
+  function micErrorText(e) {
+    const n = (e && e.name) || "";
+    if (n === "NotAllowedError" || n === "SecurityError")
+      return "المايك ممنوع. اسمح له من أيقونة القفل بجانب العنوان، وتأكد من إعدادات خصوصية ويندوز للمايك.";
+    if (n === "NotFoundError" || n === "OverconstrainedError") return "ما لگيت مايك موصول بالحاسبة.";
+    if (n === "NotReadableError") return "المايك مستخدم من برنامج ثاني (زوم، سكايب…). سدّه وجرّب.";
+    return "تعذر تشغيل المايك: " + ((e && e.message) || n);
+  }
+
+  async function startRecording() {
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch (e) { toast(micErrorText(e)); return; }
+
+    const chunks = [];
+    const recorder = new MediaRecorder(stream);
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = AC ? new AC() : null;
+    let analyser = null;
+    if (ctx) {
+      // كروم يبدأ AudioContext «موقوفاً» إذا المايك اشتغل تلقائياً بدون ضغطة؛ عندها المقياس يقرأ صفراً
+      if (ctx.state === "suspended") { try { await ctx.resume(); } catch {} }
+      if (ctx.state === "running") {
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 1024;
+        ctx.createMediaStreamSource(stream).connect(analyser);
+      }
+    }
+    const buf = new Float32Array(1024);
+    const t0 = performance.now();
+    let heard = false, lastLoud = t0, noise = 0, nNoise = 0, peak = 0;
+
+    // يتوقف وحده: 1.2 ثانية سكوت بعد الكلام، أو 8 ثوانٍ بلا كلام، أو 20 ثانية كحد أقصى
+    const timer = setInterval(() => {
+      const now = performance.now();
+      if (analyser) {
+        analyser.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+        const rms = Math.sqrt(sum / buf.length);
+        peak = Math.max(peak, rms);
+        if (now - t0 < 300) { noise += rms; nNoise++; }
+        const thr = Math.max(0.012, (nNoise ? noise / nNoise : 0) * 3);
+        if (now - t0 >= 300 && rms > thr) { heard = true; lastLoud = now; }
+      } else if (!heard) {
+        heard = true;                 // بدون مقياس: نسجّل 6 ثوانٍ (4.8 + 1.2) ونترك whisper يقرر
+        lastLoud = t0 + 4800;
+      }
+      if ((heard && now - lastLoud > 1200) || (!heard && now - t0 > 8000) || now - t0 > 20000) {
+        try { recorder.stop(); } catch {}
+      }
+    }, 50);
+
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    recorder.onstop = () => {
+      clearInterval(timer);
+      stream.getTracks().forEach((t) => t.stop());
+      if (ctx) ctx.close().catch(() => {});
+      rec = null;
+      listening = false;
+      micBtn.classList.remove("recording");
+      if (!heard) {
+        toast(peak < 0.003
+          ? "المايك ما يوصله أي صوت. تأكد من اختيار المايك الصحيح بإعدادات كروم وويندوز."
+          : "لم أسمع كلاماً، جرّب مرة أخرى وتكلم أقرب للمايك.");
+        if (!state.ended) setStatus(state.awaiting ? "ينتظر ردك" : "يفكّر…", state.awaiting ? "" : "busy");
+        return;
+      }
+      upload(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }));
+    };
+
+    rec = { recorder };
+    recorder.start(250);
+    listening = true;
+    micBtn.classList.add("recording");
+    setStatus("أستمع… (محلي، يتوقف وحده لما تسكت)", "busy");
+  }
+
+  async function upload(blob) {
+    setStatus(local.ok ? "أحوّل الصوت لنص…" : "أحمّل موديل الصوت أول مرة، لحظات…", "busy");
+    try {
+      const res = await fetch("/api/transcribe", {
+        method: "POST", headers: { "Content-Type": blob.type || "audio/webm" }, body: blob,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) { toast(data.error || "تعذر تحويل الصوت لنص."); return; }
+      local.ok = true;
+      const text = (data.text || "").trim();
+      if (!text) { toast("ما فهمت الكلام. أعد أو اكتب الجواب."); return; }
+      input.value = text;
+      if (state.awaiting) send(text);
+    } catch {
+      toast("انقطع الاتصال بالخادم أثناء إرسال الصوت.");
+    } finally {
+      if (!state.ended) setStatus(state.awaiting ? "ينتظر ردك" : "يفكّر…", state.awaiting ? "" : "busy");
+    }
+  }
+
+  function toggleMic() {
+    if (!canListen()) {
+      toast(local.error || "المتصفح لا يدعم الإدخال الصوتي.");
+      return;
+    }
+    if (listening) { stopListening(); return; }
+    if (!state.awaiting) {
+      toast("انتظر السؤال ثم تحدث.");
+      return;
+    }
+    startListening();
+  }
+
+  function startRecognition() {
+    recognizer = new Recognition();
+    let finished = false;           // بعد النص النهائي نتجاهل أي نتيجة متأخرة (كانت ترجع النص للخانة وتوقف المايك التلقائي)
+    recognizer.lang = micLang;
+    recognizer.interimResults = true;
+    recognizer.continuous = false;
+    recognizer.maxAlternatives = 1;
+
+    recognizer.onstart = () => {
+      listening = true;
+      micBtn.classList.add("recording");
+      setStatus("أستمع… (Google)", "busy");
+    };
+
+    recognizer.onresult = (e) => {
+      if (finished) return;
+      let text = "";
+      let final = false;
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        text += e.results[i][0].transcript;
+        if (e.results[i].isFinal) final = true;
+      }
+      input.value = text.trim();
+      if (final) {
+        finished = true;
+        const value = input.value;
+        try { recognizer && recognizer.stop(); } catch {}   // نسد الجلسة فوراً حتى يگدر المايك يشتغل للسؤال الجاي
+        setTimeout(() => { if (state.awaiting && value) send(value); }, 100);   // كان 350 مللي ثانية: تأخير بلا داعي
+      }
+    };
+
+    recognizer.onerror = (e) => {
+      if (e.error === "language-not-supported" && micLang !== "ar-SA") {
+        micLang = "ar-SA";
+        setTimeout(startRecognition, 50);
+        return;
+      }
+      if (e.error === "network" || e.error === "service-not-allowed") {
+        // ما وصل لـ Google (نت مقطوع/ضعيف أو الخدمة ممنوعة): نرجع للمحلي تلقائياً بعد ما ينتهي هذا التعرف
+        if (fallbackToLocal(e.error === "network" ? "ما وصلت لـ Google" : "خدمة Google غير متاحة")) restartLocal = true;
+        return;
+      }
+      if (e.error === "not-allowed") toast("لم يُسمح باستخدام المايك.");
+      else if (e.error === "no-speech") toast("لم أسمع صوتاً، جرّب مرة أخرى.");
+      else if (e.error === "audio-capture") toast("ما لگيت مايك يشتغل.");
+      else if (e.error !== "aborted") toast("خطأ بالتعرف على الصوت: " + e.error);
+    };
+
+    recognizer.onend = () => {
+      recognizer = null;
+      listening = false;
+      if (restartLocal) {                       // فشل Google: نبدأ التسجيل المحلي مباشرة
+        restartLocal = false;
+        micBtn.classList.remove("recording");
+        if (state.awaiting && !state.ended) setTimeout(startRecording, 150);
+        return;
+      }
+      micBtn.classList.remove("recording");
+      if (!state.ended) setStatus(state.awaiting ? "ينتظر ردك" : "يفكّر…", state.awaiting ? "" : "busy");
+    };
+
+    try {
+      recognizer.start();
+    } catch {
+      listening = false;
+      micBtn.classList.remove("recording");
+      toast("تعذر تشغيل المايك.");
+    }
+  }
+
+  /* ----------------------------- المظهر ----------------------------- */
+
+  function applyTheme(theme) {
+    state.theme = theme;
+    document.documentElement.dataset.theme = theme;
+    store.set("ui.theme", theme);
+  }
+
+  themeBtn.addEventListener("click", () => {
+    applyTheme(state.theme === "dark" ? "light" : "dark");
+  });
+
+  /* ----------------------------- الشريط الجانبي ----------------------------- */
+
+  function openSidebar() { app.classList.add("sidebar-open"); }
+  function closeSidebar() { app.classList.remove("sidebar-open"); }
+
+  menuBtn.addEventListener("click", openSidebar);
+  scrim.addEventListener("click", closeSidebar);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSidebar(); });
+
+  /* ----------------------------- ربط الأحداث ----------------------------- */
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (state.awaiting) send(input.value);
+    else if (input.value.trim()) toast("انتظر رد المساعد…");
+  });
+
+  micBtn.addEventListener("click", toggleMic);
+  newChatBtn.addEventListener("click", startNewChat);
+  $("#refreshHistory").addEventListener("click", loadHistory);
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) loadHistory();
+  });
+
+  /* ----------------------------- البدء ----------------------------- */
+
+  applyTheme(state.theme);
+  updateTtsBtn();
+  sendBtn.disabled = true;
+  loadHistory();
+  checkLocalVoice();
+  poll();
+})();
