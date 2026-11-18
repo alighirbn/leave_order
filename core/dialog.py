@@ -143,6 +143,12 @@ class OrdersMixin:
                [{"name": c, "kind": "مركز"} for c in data.get("centers", [])] + \
                [{"name": p["name"], "kind": p.get("kind") or "جهة"} for p in data.get("other_places_rows", [])] + \
                [{"name": p, "kind": "جهة"} for p in data.get("other_places", []) if p not in [x.get("name") for x in data.get("other_places_rows", [])]]
+        # ترتيب ثابت: الأماكن الجديدة تُضاف في آخر القائمة فلا تتغير أرقام الأماكن الموجودة.
+        # place_order يُهيّأ بالترتيب الحالي (مدارس، مراكز، أخرى) ويُحفظ مع أول حفظ للبيانات؛ الاستيراد يعيد تهيئته.
+        if not isinstance(data.get("place_order"), list):
+            data["place_order"] = list(dict.fromkeys(r["name"] for r in rows))
+        pos = {n: i for i, n in enumerate(data["place_order"])}
+        rows.sort(key=lambda r: pos.get(r["name"], len(pos)))     # sort ثابت: غير المرتب يبقى بترتيبه في الآخر
         self.place_rows = rows
         self.places = NameIndex([{**r, "gender": ""} for r in rows])
         self.hint_places = "الأماكن: " + "، ".join(self.places.names()[:20]) if self.places.names() else ""
@@ -458,8 +464,11 @@ class OrdersMixin:
                     lst = d.setdefault("centers", [])
                 else:
                     lst = d.setdefault("other_places", [])
-                if pl["name"] not in lst: 
+                if pl["name"] not in lst:
                     lst.append(pl["name"]); changed = True
+                    order = d.setdefault("place_order", [r["name"] for r in self.place_rows])
+                    if pl["name"] not in order:
+                        order.append(pl["name"])           # آخر القائمة: لا يغيّر أرقام الموجود
                     if kind != "مدرسة" and kind != "مركز":
                         # نضمن حفظ النوع إن تبين لاحقاً
                         rowp = next((x for x in d.get("other_places_rows", []) if x.get("name")==pl["name"]), None)

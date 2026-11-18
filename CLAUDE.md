@@ -26,6 +26,7 @@
 | الأمر | يفحص |
 |---|---|
 | `python tests/test_parsers.py` | المحلّلات بجمل ثابتة: التاريخ، المدة، الأرقام، أرقام الاختيار، أوامر التحكم، الفئة، الجنس، جهة الملاك، الأسماء، الموجّه. **آخر تشغيل: 174 حالة، 0 مشاكل**. أي خطأ فهم يُصلَّح: أضف جملته هنا |
+| `python tests/test_place_order.py` | أرقام الأماكن ثابتة: المكان الجديد في الآخر، والترتيب يبقى بعد إعادة التحميل (على نسخة مؤقتة من fixture) |
 | `python tests/test_all_clauses.py` | يولّد كل مقطع وكل زوج مسموح ويتأكد أنه لا تبقى رموز قالب. **آخر تشغيل 2026-11-18: 188 تركيبة، 0 مشاكل** |
 | `python tests/test_question_order.py` | كل الأوامر ومتغيّراتها والإجازة الاعتيادية تسأل الاسم أولاً ثم (الجنس) ثم الوصف/الفئة. **آخر تشغيل: 28 حالة، 0 مشاكل** |
 | `python tests/test_dialog.py` | حوار مكتوب (سيناريوهات) على بيانات ثابتة `tests/fixture_data.json`، ويكتب في مجلد مؤقت (لا يمس `orders/` ولا `data.json`) |
@@ -64,7 +65,7 @@ models/              ar_JO-kareem-medium.onnx (صوت Piper عربي)
 orders/              الملفات الناتجة + archive.csv (إجازات) + archive_orders.csv (أوامر)
 backups/             نسخ مؤرخة من data.json قبل كل تعديل
 samples/             نماذج ورد حقيقية مرجعية (إجازات، انفكاك ومباشرة، تقاعد...) — ليست جزءاً من الكود
-tests/               run_all.py, test_parsers.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
+tests/               run_all.py, test_parsers.py, test_place_order.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
 tools/               import_staff.py (استيراد xlsx بدون openpyxl — openpyxl غير مثبت)
 ```
 
@@ -126,9 +127,13 @@ tools/               import_staff.py (استيراد xlsx بدون openpyxl — 
              "job_desc": "...", "place": {"name": "...", "kind": "مدرسة|مركز|..."},
              "specialty": "...", "position": "مدير|معاون (اختياري)"}],
  "schools": ["..."], "centers": ["..."],
- "other_places": ["..."], "other_places_rows": [{"name": "...", "kind": "قسم|ديوان|جهة"}]}
+ "other_places": ["..."], "other_places_rows": [{"name": "...", "kind": "قسم|ديوان|جهة"}],
+ "place_order": ["... ترتيب قائمة الأماكن المرقّمة ..."]}
 ```
-قائمة الأماكن المرقّمة في الحوار = schools (مدرسة) ثم centers (مركز) ثم الأخرى — **الترقيم يتغير عند إضافة مكان**.
+قائمة الأماكن المرقّمة في الحوار **ثابتة الترقيم**: ترتيبها محفوظ في `place_order` (قائمة أسماء)، وأي مكان جديد يُضاف في آخرها
+(`dialog.init_orders` يرتّب، و`remember` يضيف). بدون `place_order` (بيانات قديمة أو بعد الاستيراد) يُهيّأ بالترتيب الافتراضي:
+schools (مدرسة) ثم centers (مركز) ثم الأخرى، ويُحفظ مع أول حفظ. مكان موجود بالقوائم وغير موجود في `place_order` يظهر في الآخر.
+**الاستيراد يعيد الترقيم** (بيانات جديدة بالكامل).
 
 **مصدر البيانات الحالي**: `النجف جميع البيانات.xlsx` (ورقة «المراكز» للأماكن، و«المجمّع» للموظفين) عبر `tools/import_staff.py`.
 آخر استيراد 2026-11-18: 442 شخص (247 مديرية عامة، 188 محو أمية، 8 عقود)، 33 مدرسة، 31 مركز
