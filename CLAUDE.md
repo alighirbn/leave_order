@@ -6,7 +6,8 @@
 
 - الفهم كله **قواعد وقوائم مغلقة** (لا LLM). التعرف على الكلام: faster-whisper محلياً (أو Google عبر كروم بالويب).
 - كل النصوص والرسائل بالعربية. الأسماء/المدارس تُطابق مع `data.json`.
-- لا يوجد git في المجلد.
+- المجلد مستودع **git محلي** (بدون remote). `.gitignore` يستثني: `data.json` و`*.xlsx` (بيانات الموظفين؛ نسخها في `backups/`)،
+  `orders/`، `backups/`، `samples/`، `models/`، `__pycache__/`، وملفات Word المؤقتة. اعمل commit بعد كل تعديل ناجح الاختبارات.
 
 ---
 
@@ -21,9 +22,10 @@
 | `python core/router.py` | يطبع نتائج الموجّه لجمل تجريبية |
 | `python -m core.leave` / `python -m core.admin_orders` | يعيد بناء القوالب (`template_leave.docx` من `base.docx`، ثم `template_orders.docx` منه) — نادراً ما يلزم |
 
-### الاختبارات (شغّلها الثلاثة بعد أي تعديل)
+### الاختبارات — `python tests/run_all.py` يشغّلها كلها (شغّله بعد أي تعديل)
 | الأمر | يفحص |
 |---|---|
+| `python tests/test_parsers.py` | المحلّلات بجمل ثابتة: التاريخ، المدة، الأرقام، أرقام الاختيار، أوامر التحكم، الفئة، الجنس، جهة الملاك، الأسماء، الموجّه. **آخر تشغيل: 174 حالة، 0 مشاكل**. أي خطأ فهم يُصلَّح: أضف جملته هنا |
 | `python tests/test_all_clauses.py` | يولّد كل مقطع وكل زوج مسموح ويتأكد أنه لا تبقى رموز قالب. **آخر تشغيل 2026-11-18: 188 تركيبة، 0 مشاكل** |
 | `python tests/test_question_order.py` | كل الأوامر ومتغيّراتها والإجازة الاعتيادية تسأل الاسم أولاً ثم (الجنس) ثم الوصف/الفئة. **آخر تشغيل: 28 حالة، 0 مشاكل** |
 | `python tests/test_dialog.py` | حوار مكتوب (سيناريوهات) على بيانات ثابتة `tests/fixture_data.json`، ويكتب في مجلد مؤقت (لا يمس `orders/` ولا `data.json`) |
@@ -62,7 +64,7 @@ models/              ar_JO-kareem-medium.onnx (صوت Piper عربي)
 orders/              الملفات الناتجة + archive.csv (إجازات) + archive_orders.csv (أوامر)
 backups/             نسخ مؤرخة من data.json قبل كل تعديل
 samples/             نماذج ورد حقيقية مرجعية (إجازات، انفكاك ومباشرة، تقاعد...) — ليست جزءاً من الكود
-tests/               test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
+tests/               run_all.py, test_parsers.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
 tools/               import_staff.py (استيراد xlsx بدون openpyxl — openpyxl غير مثبت)
 ```
 
@@ -94,8 +96,8 @@ tools/               import_staff.py (استيراد xlsx بدون openpyxl — 
 
 **الأسئلة بجنس صاحب الأمر**: نصوص `dialog.QUESTIONS` بصيغة `[مذكر/مؤنث]` وتُحسم بـ `dialog.gq(text, A)` (`female_in(A)`: جنس الشخص المحفوظ أو جواب سؤال الجنس؛ المذكر إذا بعد ما معروف). `voice.FIXED_PROMPTS` يجهّز الصيغتين. أي سؤال جديد فيه ضمير للشخص يُكتب بنفس الصيغة.
 
-أوامر التحكم (`parsers.COMMANDS`): yes/no/repeat/back/skip/approve/cancel. الكلمات ≤ حرفين مطابقة تامة فقط
-(حتى لا يصبح «نعيم» = «نعم»). الحقول الاختيارية تُتخطى بـ `0` أو «تخطي».
+أوامر التحكم (`parsers.COMMANDS`): yes/no/repeat/back/skip/approve/cancel. الكلمات ≤ حرفين مطابقة تامة فقط،
+والباقي تشابه ≥ 90 (كان 85 فصارت «الاء» = إلغاء و«كرار»/«سعيد» = إعادة)؛ الأخطاء الإملائية الشائعة تُضاف للقائمة صراحةً («الغا»، «اعاد»). الحقول الاختيارية تُتخطى بـ `0` أو «تخطي».
 أرقام الكتب (`prev_ref`, `letter_ref`, `st_ref`) **تُكتب بلوحة المفاتيح دائماً** بصيغة `44113 في 20/10/2026`.
 
 `place` المحفوظ مع الشخص يُقترح للتأكيد في سؤالي `work_place` و`from_place` (`dialog.SUGGEST_PLACE`)؛ عند الرفض يُسأل عادياً. إدخال `work_place` جديد يحدّث `place` للشخص.
@@ -111,7 +113,8 @@ tools/               import_staff.py (استيراد xlsx بدون openpyxl — 
   وتحت 60 يُقترح كإدخال جديد.
 - `choices.nums()`: أرقام الاختيار من القوائم. يفهم 0..19 والعشرات بالكلام («اثنين وثلاثين» ← 32، مهم لقائمة الأماكن الطويلة)،
   والآحاد تُجمع مع العشرات بعدها فقط؛ غير ذلك أرقام منفصلة للدمج («سبعة وستة» و`5+4` ← رقمان).
-- `parse_category` يعطي الأولوية: employee > principal > assigned > teacher.
+- `parse_category` يعطي الأولوية: employee > principal > assigned > teacher. الجذر الموجود حرفياً بالكلمة يُقدَّم على التشابه
+  (كانت «مدرس» ← مدير لأن تشابهما 75).
 
 ---
 
