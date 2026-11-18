@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """حوار الأوامر الجديدة (تكليف، نقل، نصاب، انفكاك…). يعتمد على say/listen/ask/confirm الموجودة في Assistant،
 فيعمل بالصوت وبالكتابة بنفس الكود."""
-import csv, json, os, re, shutil, tempfile
+import csv, json, re
 from datetime import date, datetime
 from pathlib import Path
 
@@ -14,6 +14,89 @@ from core.constants import (
     BACK, CANCEL, HINT_YN, HINT_DAYS, HINT_DATE, HINT_G, HINT_KIND, HINT_SIGN, HINT_TYPE, TYPE_Q,
 )
 from core.paths import OUTPUT
+from core.data import place_rows, add_place, update_data, save_data, load_data, mark_manual, ADDED
+
+EDIT = "__edit__"           # خيار «تعديل حقل» في المعاينة
+PREVIEW_MENU = "   1) اعتماد وحفظ    2) رجوع للتعديل    3) إلغاء    4) تعديل حقل"
+PREVIEW_SAY = "قل اعتماد للحفظ، أو رجوع للتعديل، أو تعديل حقل، أو إلغاء."
+# أسماء مختصرة للحقول في قائمة «تعديل حقل» (أوامر + إجازة اعتيادية)
+FIELD_LABELS = {
+    "person": "الاسم", "name": "الاسم", "gender": "الجنس", "job_desc": "الوصف الوظيفي", "staff": "جهة الملاك",
+    "leave_type": "نوع الإجازة", "after": "بعد ماذا", "specialty": "الاختصاص", "prev_ref": "رقم الأمر السابق",
+    "prev_content": "مضمون الأمر السابق", "hospital": "المستشفى", "letter_from": "جهة الكتاب", "letter_ref": "رقم الكتاب",
+    "letter_content": "مضمون الكتاب", "st_text": "نص البيان", "st_ref": "رقم البيان", "free_basis": "سبب الأمر",
+    "requester": "مقدم الطلب", "role": "المهمة", "from_place": "من مكان", "to_place": "إلى مكان",
+    "keep_place": "مكان بقاء النصاب", "home_place": "الدوام الأصلي", "days": "عدد الأيام", "which_days": "الأيام",
+    "leave_days": "مدة الإجازة", "from_date": "تاريخ بداية الإجازة", "work_place": "مكان الدوام", "rel_date": "تاريخ الانفكاك",
+    "start_date": "تاريخ المباشرة", "note": "عبارة إضافية", "signer": "الموقّع",
+    "category": "الفئة", "place": "المدرسة", "start": "تاريخ البداية", "deputy": "المعاون", "deputy_gender": "جنس المعاون",
+}
+# عند تغيير الاسم من المعاينة: الحقول التابعة للشخص تُسأل من جديد
+PERSON_DEPENDENTS = {"person": ("gender", "job_desc", "staff", "specialty"),
+                     "name": ("gender", "category", "staff", "place"),
+                     "deputy": ("deputy_gender",)}
+
+
+def preview_pick(t):
+    """جواب المعاينة ← "approve" | BACK | CANCEL | EDIT | None (غير مفهوم)."""
+    k = pick_num(t or "", 4)
+    if k:
+        return {1: "approve", 2: BACK, 3: CANCEL, 4: EDIT}[k]
+    n = norm(t or "")
+    if n.startswith("تعديل") or n.startswith("عدل") or "حقل" in n.split():
+        return EDIT
+    cmd = loose_command(t or "", ["approve", "yes", "back", "cancel", "repeat"])
+    if cmd in ("approve", "yes"):
+        return "approve"
+    if cmd in (BACK, CANCEL):
+        return cmd
+    return None
+
+
+# ---------------- حفظ الإجابات (لـ «أمر مشابه» من الأرشيف) ----------------
+ANSWERS_LOG = "archive.jsonl"
+
+
+def _enc(v):
+    if isinstance(v, date): return {"__date": v.isoformat()}
+    if isinstance(v, dict): return {k: _enc(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)): return [_enc(x) for x in v]
+    if v is None or isinstance(v, (str, int, float, bool)): return v
+    return str(v)
+
+
+def _dec(v):
+    if isinstance(v, dict):
+        if set(v) == {"__date"}: return date.fromisoformat(v["__date"])
+        return {k: _dec(x) for k, x in v.items()}
+    if isinstance(v, list): return [_dec(x) for x in v]
+    return v
+
+
+def log_answers(path, kind, ids, A):
+    """سطر JSON لكل أمر محفوظ: الملف والنوع والإجابات (القيمة + النص المعروض)."""
+    rec = {"time": f"{datetime.now():%Y-%m-%d %H:%M}", "file": path.name, "kind": kind, "ids": ids or [],
+           "answers": {k: {"v": _enc(r.value), "d": r.display} for k, r in A.items() if isinstance(r, Parsed)}}
+    with open(path.parent / ANSWERS_LOG, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
+def read_answers(folder):
+    """{اسم الملف: السجل} من archive.jsonl."""
+    out, p = {}, folder / ANSWERS_LOG
+    if p.exists():
+        for line in p.read_text(encoding="utf-8").splitlines():
+            try:
+                rec = json.loads(line)
+                out[rec["file"]] = rec
+            except (ValueError, KeyError):
+                continue
+    return out
+
+
+def answers_from(rec):
+    """السجل ← إجابات Parsed جاهزة للحوار."""
+    return {k: Parsed("ok", _dec(x.get("v")), x.get("d", "")) for k, x in (rec.get("answers") or {}).items()}
 
 QUESTIONS = {
     "person": "ما اسم صاحب الأمر؟",
@@ -137,18 +220,9 @@ class OrdersMixin:
         self.data, self.data_path = data, Path(data_path)
         self.people = NameIndex([{"name": p["name"], "gender": p.get("gender", ""), "job_desc": p.get("job_desc", ""),
                                   "staff": p.get("staff", ""), "place": p.get("place") or {},
-                                  "specialty": p.get("specialty", "")}
+                                  "specialty": p.get("specialty", ""), "position": p.get("position", "")}
                                  for p in data.get("people", [])])
-        rows = [{"name": s, "kind": "مدرسة"} for s in data.get("schools", [])] + \
-               [{"name": c, "kind": "مركز"} for c in data.get("centers", [])] + \
-               [{"name": p["name"], "kind": p.get("kind") or "جهة"} for p in data.get("other_places_rows", [])] + \
-               [{"name": p, "kind": "جهة"} for p in data.get("other_places", []) if p not in [x.get("name") for x in data.get("other_places_rows", [])]]
-        # ترتيب ثابت: الأماكن الجديدة تُضاف في آخر القائمة فلا تتغير أرقام الأماكن الموجودة.
-        # place_order يُهيّأ بالترتيب الحالي (مدارس، مراكز، أخرى) ويُحفظ مع أول حفظ للبيانات؛ الاستيراد يعيد تهيئته.
-        if not isinstance(data.get("place_order"), list):
-            data["place_order"] = list(dict.fromkeys(r["name"] for r in rows))
-        pos = {n: i for i, n in enumerate(data["place_order"])}
-        rows.sort(key=lambda r: pos.get(r["name"], len(pos)))     # sort ثابت: غير المرتب يبقى بترتيبه في الآخر
+        rows = place_rows(data)          # ترتيب ثابت (place_order): الجديد في الآخر
         self.place_rows = rows
         self.places = NameIndex([{**r, "gender": ""} for r in rows])
         self.hint_places = "الأماكن: " + "، ".join(self.places.names()[:20]) if self.places.names() else ""
@@ -402,19 +476,26 @@ class OrdersMixin:
         if ctx["exec"]: self.emit_trace(ctx["exec"])
         self.emit_trace(f"{ctx['signer_name']}  {ctx['signer_title']}".strip()); self.emit_trace("=" * 60)
         who = ans["person"]["name"]
+        return self.preview_menu(f"المعاينة: {ctx['subject']}، {'للمعنية' if ans['person'].get('gender') == 'f' else 'للمعني'} {who}، والتوقيع {ctx['signer_title']}.")
+
+    def preview_menu(self, intro):
+        """قائمة المعاينة (الطرفية والصوت): يرجع approve | BACK | CANCEL | EDIT."""
         tries = 0
         while True:
-            self.say(f"المعاينة: {ctx['subject']}، {'للمعنية' if ans['person'].get('gender') == 'f' else 'للمعني'} {who}، والتوقيع {ctx['signer_title']}. قل اعتماد للحفظ، أو رجوع للتعديل، أو إلغاء."
-                     if tries == 0 else "قل اعتماد للحفظ، أو رجوع للتعديل، أو إلغاء.")
-            self.emit_trace("   1) اعتماد وحفظ    2) رجوع للتعديل    3) إلغاء")
+            self.say((intro + " " + PREVIEW_SAY) if tries == 0 else PREVIEW_SAY)
+            self.emit_trace(PREVIEW_MENU)
             t = self.listen(HINT_YN, silence=0.8)
             if t: self.emit_trace(f"   سمعت: «{t}»")
-            k = pick_num(t or "", 3)
-            if k: return {1: "approve", 2: BACK, 3: CANCEL}[k]
-            cmd = loose_command(t or "", ["approve", "yes", "back", "cancel", "repeat"])
-            if cmd in ("approve", "yes"): return "approve"
-            if cmd in (BACK, CANCEL): return cmd
+            r = preview_pick(t)
+            if r: return r
             tries += 1
+
+    def choose_edit(self, keys, A):
+        """«تعديل حقل»: قائمة الحقول المجابة ← المفتاح المختار، أو None للرجوع للمعاينة."""
+        items = [(f"{FIELD_LABELS.get(k, k)}: {A[k].display or '—'}", k) for k in keys if k in A]
+        for i, (lab, _) in enumerate(items, 1): self.emit_trace(f"   {i}) {lab}")
+        r = self.ask("أي حقل تريد تعديله؟ اختر رقمه.", menu_parser(items), None)
+        return r.value if isinstance(r, Parsed) else None
 
     def save_o(self, ids, A):
         ans, sg = self.build_ans(A)
@@ -428,6 +509,7 @@ class OrdersMixin:
             w = csv.writer(f)
             if new: w.writerow(["الوقت", "النوع", "الاسم", "الملف"])
             w.writerow([f"{datetime.now():%Y-%m-%d %H:%M}", "+".join(ids), ans["person"]["name"], path.name])
+        log_answers(path, "orders", ids, A)
         mv = O.variant(O.SPEC["clauses"][ids[0]], ans).get("moves_to")   # «بعد التكليف»: مكانه الجديد = مكان المباشرة
         if mv and ans.get(mv):
             ans["work_place"] = ans[mv]
@@ -441,94 +523,83 @@ class OrdersMixin:
         return path
 
     def remember(self, ans):
-        """يحفظ الشخص ووصفه والأماكن الجديدة في data.json فلا تُسأل مرة ثانية."""
-        d, changed = self.data, False
-        p = ans["person"]
-        row = next((x for x in d.setdefault("people", []) if x["name"] == p["name"]), None)
-        if row is None:
-            row = {"name": p["name"], "gender": p["gender"]}; d["people"].append(row); changed = True
-        if ans.get("job_desc") and row.get("job_desc") != ans["job_desc"]:
-            row["job_desc"] = ans["job_desc"]; changed = True
-        if ans.get("staff") and row.get("staff") != ans["staff"]:
-            row["staff"] = ans["staff"]; changed = True
-        wp = ans.get("work_place")
-        if wp and wp.get("name") and row.get("place", {}).get("name") != wp["name"]:
-            row["place"] = {"name": wp["name"], "kind": wp.get("kind") or ""}; changed = True
-        for k in PLACE_KEYS | {"place"}:
-            pl = ans.get(k)
-            if pl and pl.get("name"):
-                kind = pl.get("kind") or "جهة"
-                if kind == "مدرسة":
-                    lst = d.setdefault("schools", [])
-                elif kind == "مركز":
-                    lst = d.setdefault("centers", [])
-                else:
-                    lst = d.setdefault("other_places", [])
-                if pl["name"] not in lst:
-                    lst.append(pl["name"]); changed = True
-                    order = d.setdefault("place_order", [r["name"] for r in self.place_rows])
-                    if pl["name"] not in order:
-                        order.append(pl["name"])           # آخر القائمة: لا يغيّر أرقام الموجود
-                    if kind != "مدرسة" and kind != "مركز":
-                        # نضمن حفظ النوع إن تبين لاحقاً
-                        rowp = next((x for x in d.get("other_places_rows", []) if x.get("name")==pl["name"]), None)
-                        if rowp is None:
-                            d.setdefault("other_places_rows", []).append({"name": pl["name"], "kind": kind}); changed=True
-                        else:
-                            rowp["kind"] = kind; changed=True
-        if changed:
-            self._save_data_safely(d)
-            self.init_orders(d, self.data_path)
+        """يحفظ الشخص ووصفه والأماكن الجديدة في data.json فلا تُسأل مرة ثانية.
+        يقرأ أحدث نسخة من القرص أولاً (قد تكون صفحة الموظفين عدّلتها)، ويسجّل الحقول المصحّحة في manual."""
+        with update_data(self.data_path, fallback=self.data) as d:
+            changed = False
+            p = ans["person"]
+            row = next((x for x in d.setdefault("people", []) if x["name"] == p["name"]), None)
+            if row is None:
+                row = {"name": p["name"], "gender": p.get("gender", "")}; d["people"].append(row); changed = True
+                mark_manual(row, ADDED)
+
+            def put(field, value):
+                nonlocal changed
+                if value not in (None, "", {}) and row.get(field) != value:
+                    row[field] = value; mark_manual(row, field); changed = True
+            if row.get("gender") not in ("m", "f"):
+                put("gender", p.get("gender"))          # الجنس الذي سُئل عنه يُحفظ فلا يُسأل مرة ثانية
+            put("job_desc", ans.get("job_desc"))
+            put("staff", ans.get("staff"))
+            put("specialty", ans.get("specialty") if isinstance(ans.get("specialty"), str) else None)
+            wp = ans.get("work_place")
+            if wp and wp.get("name") and (row.get("place") or {}).get("name") != wp["name"]:
+                put("place", {"name": wp["name"], "kind": wp.get("kind") or ""})
+            for k in PLACE_KEYS | {"place"}:
+                pl = ans.get(k)
+                if pl and pl.get("name"):
+                    changed |= add_place(d, pl["name"], pl.get("kind") or "جهة")
+            d["_changed"] = changed
+        self.data = d
+        self.init_orders(d, self.data_path)
 
     def _save_data_safely(self, data):
         """يحفظ البيانات ذرياً، مع نسخة مؤرخة من الملف السابق قبل استبداله."""
-        path = self.data_path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if path.exists():
-            backup_dir = path.parent / "backups"
-            backup_dir.mkdir(exist_ok=True)
-            stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-            shutil.copy2(path, backup_dir / f"{path.stem}_{stamp}{path.suffix}")
+        save_data(data, self.data_path)
 
-        temp_path = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", newline="", suffix=".tmp",
-                prefix=f".{path.name}.", dir=path.parent, delete=False,
-            ) as temp:
-                temp_path = Path(temp.name)
-                json.dump(data, temp, ensure_ascii=False, indent=2)
-                temp.write("\n")
-                temp.flush()
-                os.fsync(temp.fileno())
-            os.replace(temp_path, path)
-        finally:
-            if temp_path is not None and temp_path.exists():
-                temp_path.unlink()
+    def refresh_data(self):
+        """يعيد قراءة data.json من القرص (تعديلات صفحة الموظفين) قبل أمر جديد."""
+        if self.data_path.exists():
+            self.init_orders(load_data(self.data_path), self.data_path)
 
-    def run_orders(self, ids):
+    def run_orders(self, ids, prefill=None):
+        """prefill: إجابات جاهزة («أمر مشابه») ← يذهب مباشرة للمعاينة، ويُسأل فقط ما نقص."""
         self._ids = ids
         need, opt = O.needed_fields(ids)
         key = lambda k: ORDER.index(k) if k in ORDER else 99
         need, opt = sorted(need, key=key), sorted(opt, key=key)
-        A, i = {}, 0
+        A, i = dict(prefill or {}), 0
+        jump = bool(prefill)       # بعد كل جواب: إلى أول سؤال بلا جواب (أو المعاينة)
+        edit = False               # يُسأل حقل واحد اختير من «تعديل حقل»
         while True:
             if O.SPEC["clauses"][ids[0]].get("variant_field"):     # الأسئلة تتغير حسب المتغيّر المختار
                 need, opt = O.needed_fields(ids, ans={k: r.value for k, r in A.items() if isinstance(r, Parsed)})
                 need, opt = sorted(need, key=key), sorted(opt, key=key)
             keys = self.active_o(A, need, opt)
+            names = [k for k, _ in keys]
+            if jump:
+                i = next((j for j, k in enumerate(names) if k not in A), len(keys))
             if i >= len(keys):
+                jump = False
                 r = self.preview_o(ids, A)
                 if r == "approve": return self.save_o(ids, A)
                 if r == CANCEL: return None
+                if r == EDIT:
+                    k = self.choose_edit(names, A)
+                    if k in names: i, edit = names.index(k), True
+                    continue
                 i = len(keys) - 1
                 continue
             k, optional = keys[i]
             r = self.step_o(k, optional, A)
             if r == CANCEL: return None
             if r == BACK:
-                if i == 0: self.say("هذا أول سؤال.")
+                if edit or jump: edit, jump = False, True        # أثناء التعديل: رجوع = العودة للمعاينة
+                elif i == 0: self.say("هذا أول سؤال.")
                 else: i -= 1
                 continue
+            if (edit or jump) and k in PERSON_DEPENDENTS and k in A and A[k].value != r.value:
+                for dep in PERSON_DEPENDENTS[k]: A.pop(dep, None)
             A[k] = r
             i += 1
+            if edit: edit, jump = False, True

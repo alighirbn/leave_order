@@ -230,6 +230,7 @@
     [
       ["اعتماد وحفظ", "1", "primary"],
       ["رجوع للتعديل", "2", "ghost"],
+      ["تعديل حقل", "4", "ghost"],
       ["إلغاء", "3", "danger"],
     ].forEach(([label, value, cls]) => {
       const btn = el("button", "btn " + cls, label);
@@ -512,7 +513,7 @@
 
   /* ----------------------------- أمر جديد ----------------------------- */
 
-  async function startNewChat() {
+  async function startNewChat(similar) {
     state.gen++;
     const myGen = state.gen;
     state.switching = true;
@@ -520,15 +521,16 @@
     hardReset(null);        // نفرّغ المحادثة فوراً ونقفل الإدخال
     setStatus("جارٍ البدء…", "busy");
     try {
-      const res = await fetch("/api/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const payload = typeof similar === "string" && similar ? { similar } : {};
+      const res = await fetch("/api/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.ok === false) throw new Error(data.error || "تعذر بدء جلسة جديدة");
       if (myGen !== state.gen) return;
       hardReset(data.started ?? null);
-    } catch {
+    } catch (e) {
       if (myGen !== state.gen) return;
       setStatus("تعذر الاتصال بالخادم", "offline");
-      toast("تعذر بدء جلسة جديدة");
+      toast((e && e.message) || "تعذر بدء جلسة جديدة");
     } finally {
       if (myGen === state.gen) state.switching = false;
     }
@@ -971,7 +973,9 @@
   });
 
   micBtn.addEventListener("click", toggleMic);
-  newChatBtn.addEventListener("click", startNewChat);
+  newChatBtn.addEventListener("click", () => startNewChat());
+  // لـ manage.js (صفحتا الموظفين والأرشيف)
+  window.App = { toast, printFile, openInWord, startNewChat, closeSidebar, refreshHistory: loadHistory, ICON };
   $("#refreshHistory").addEventListener("click", loadHistory);
 
   document.addEventListener("visibilitychange", () => {

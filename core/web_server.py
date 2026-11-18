@@ -17,7 +17,8 @@ from urllib.parse import quote, unquote, urlparse, parse_qs
 
 from core.choices import pick_num
 from core.leave import CATEGORIES, build_body, cat_label, duration_words, signer_for
-from core.dialog import STAFF_LABEL
+from core.dialog import STAFF_LABEL, preview_pick, read_answers
+from core import people as PEOPLE
 from core.assistant import Assistant, spoken_date
 from core.data import load_data
 from core.constants import BACK, CANCEL
@@ -204,19 +205,12 @@ def pretty_file(name):
         rest = stem
 
     kind, person = "إجازة اعتيادية", rest
-    head, sep, tail = rest.partition("_")
-    ids = head.split("+")
-    if sep and ids and all(i in O.SPEC["clauses"] for i in ids):
-        kind = " و".join(O.SPEC["clauses"][i]["title"] for i in ids)
-        person = tail
-    else:
-        # معرّفات الأوامر قد تحتوي شرطة سفلية (مثل relieve_acting)
-        for cid in sorted(O.SPEC["clauses"], key=len, reverse=True):
-            prefix = cid + "_"
-            if rest.startswith(prefix):
-                kind = O.SPEC["clauses"][cid]["title"]
-                person = rest[len(prefix):]
-                break
+    # معرّفات الأوامر قد تحتوي شرطة سفلية (release_start، relieve_acting): الأطول أولاً حتى لا يُقرأ release_start كـ release
+    ids_alt = "|".join(re.escape(c) for c in sorted(O.SPEC["clauses"], key=len, reverse=True))
+    m2 = re.match(rf"^((?:{ids_alt})(?:\+(?:{ids_alt}))*)_(.+)$", rest)
+    if m2:
+        kind = " و".join(O.SPEC["clauses"][i]["title"] for i in m2.group(1).split("+"))
+        person = m2.group(2)
     person = (person or rest).replace("_", " ").strip() or rest
     return kind, person, when
 
@@ -224,7 +218,8 @@ def pretty_file(name):
 class Session:
     """جلسة حوار واحدة: خيط المحادثة + طابور الأحداث + طابور الإدخال."""
 
-    def __init__(self):
+    def __init__(self, similar=None):
+        self.similar = similar              # سجل أمر سابق («أمر مشابه») يبدأ به الحوار
         self.cond = threading.Condition()
         self.events = []
         self.seq = 0
@@ -316,7 +311,7 @@ class Session:
 
     def _run(self):
         try:
-            WebAssistant(self).run()
+            WebAssistant(self).run(self.similar)
         except SessionClosed:
             pass
         except Exception:
@@ -373,18 +368,13 @@ class WebAssistant(Assistant):
 
     # ---- المعاينة ----
     def _preview_choice(self):
-        opts = [_opt("اعتماد وحفظ", 1), _opt("رجوع للتعديل", 2), _opt("إلغاء", 3)]
+        opts = [_opt("اعتماد وحفظ", 1), _opt("رجوع للتعديل", 2), _opt("إلغاء", 3), _opt("تعديل حقل", 4)]
         for _ in range(8):
-            t = self.session.ask("هل نعتمد هذا الأمر ونحفظه؟", "اعتماد، رجوع، أو إلغاء", options=opts)
-            k = pick_num(t or "", 3)
-            if k:
-                return {1: "approve", 2: BACK, 3: CANCEL}[k]
-            cmd = loose_command(t or "", ["approve", "yes", "back", "cancel", "repeat"])
-            if cmd in ("approve", "yes"):
-                return "approve"
-            if cmd in (BACK, CANCEL):
-                return cmd
-            self.say("اختر: اعتماد للحفظ، أو رجوع للتعديل، أو إلغاء.")
+            t = self.session.ask("هل نعتمد هذا الأمر ونحفظه؟", "اعتماد، رجوع، تعديل حقل، أو إلغاء", options=opts)
+            r = preview_pick(t)
+            if r:
+                return r
+            self.say("اختر: اعتماد للحفظ، أو رجوع للتعديل، أو تعديل حقل، أو إلغاء.")
         return BACK
 
     def preview(self, A):
@@ -450,9 +440,9 @@ class Manager:
                 self.session = Session()
             return self.session
 
-    def reset(self):
+    def reset(self, similar=None):
         with self.lock:
-            old, self.session = self.session, Session()
+            old, self.session = self.session, Session(similar)
             if old:
                 old.close()
             return self.session
@@ -501,6 +491,33 @@ def list_history(limit=40):
         out.append({"name": p.name, "kind": kind, "person": person, "when": stamp,
                     "url": "/api/file/" + quote(p.name)})
     return out
+
+
+def list_archive(q="", frm="", to="", limit=300):
+    """كل الأوامر المحفوظة (الأحدث أولاً) مع بحث بالاسم/النوع وفترة تاريخ (YYYY-MM-DD).
+    similar=True إذا كانت إجاباته محفوظة (archive.jsonl) فيمكن «أمر مشابه»."""
+    from core.parsers import norm
+    if not ORDERS.exists():
+        return {"items": [], "total": 0}
+    answers = read_answers(ORDERS)
+    toks = norm(q or "").split()
+    files = [p for p in ORDERS.glob("*.docx") if p.is_file() and not p.name.startswith("~$")]
+    files.sort(key=lambda p: p.name if _NAME_RE.match(p.name) else "0", reverse=True)
+    out = []
+    for p in files:
+        kind, person, when = pretty_file(p.name)
+        when = when or datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+        day = when[:10]
+        if (frm and day < frm) or (to and day > to):
+            continue
+        hay = norm(person + " " + kind)
+        if not all(t in hay for t in toks):
+            continue
+        rec = answers.get(p.name)
+        ok_ids = rec is not None and all(i in O.SPEC["clauses"] for i in rec.get("ids") or [])
+        out.append({"name": p.name, "kind": kind, "person": person, "when": when,
+                    "url": "/api/file/" + quote(p.name), "similar": bool(ok_ids)})
+    return {"items": out[:limit], "total": len(out)}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -560,6 +577,14 @@ class Handler(BaseHTTPRequestHandler):
                                "server_time": datetime.now().strftime("%H:%M")})
         if path == "/api/history":
             return self._json({"items": list_history()})
+        qs = parse_qs(u.query)
+        arg = lambda k: (qs.get(k) or [""])[0]
+        if path == "/api/people":
+            return self._json(PEOPLE.search(arg("q"), limit=int(arg("limit") or 100)))
+        if path == "/api/places":
+            return self._json({"items": PEOPLE.places()})
+        if path == "/api/archive":
+            return self._json(list_archive(arg("q"), arg("from"), arg("to")))
         if path == "/api/voice":
             return self._json(TRANSCRIBER.status() if TRANSCRIBER else {"ready": False, "loading": False, "error": "معطّل"})
         if path.startswith("/api/file/"):
@@ -593,8 +618,22 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._json({"ok": False, "error": str(e)}, 503)
         if path == "/api/session":
-            session = MANAGER.reset()
+            similar = None
+            name = str(data.get("similar") or "")
+            if name:
+                similar = read_answers(ORDERS).get(name)
+                if similar is None:
+                    return self._json({"ok": False, "error": "هذا الأمر قديم: إجاباته غير محفوظة، فلا يمكن عمل أمر مشابه منه."}, 404)
+                if not all(i in O.SPEC["clauses"] for i in similar.get("ids") or []):
+                    return self._json({"ok": False, "error": "نوع هذا الأمر لم يعد موجوداً."}, 400)
+            session = MANAGER.reset(similar)
             return self._json({"ok": True, "started": session.started})
+        if path == "/api/people/save":
+            ok, msg, person = PEOPLE.save_person(str(data.get("original") or ""), data.get("person") or {})
+            return self._json({"ok": ok, "message" if ok else "error": msg, "person": person}, 200 if ok else 400)
+        if path == "/api/people/delete":
+            ok, msg = PEOPLE.delete_person(str(data.get("name") or ""))
+            return self._json({"ok": ok, "message" if ok else "error": msg}, 200 if ok else 400)
         if path == "/api/input":
             text = str(data.get("text") or "").strip()
             if not text:

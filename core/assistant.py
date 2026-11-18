@@ -6,7 +6,7 @@ from datetime import date, datetime
 from core.arabic_io import P
 from core.choices import pick_num, menu_parser
 from core.constants import BACK, CANCEL, HINT_CAT, HINT_DAYS, HINT_DATE, HINT_G, HINT_YN
-from core.dialog import OrdersMixin
+from core.dialog import OrdersMixin, EDIT, PERSON_DEPENDENTS, log_answers
 from core.leave import CATEGORIES, STAFF_DEFAULT, cat_label, render, build_body, duration_words, day_name, signer_for
 from core.parsers import (
     NameIndex, Parsed, norm, parse_category, parse_command, parse_date,
@@ -61,9 +61,12 @@ class Assistant(OrdersMixin):
     ECHO = False
 
     def __init__(self, data):
-        self.schools = NameIndex([{"name": s, "gender": ""} for s in data["schools"]])
-        self.hint_schools = "المدارس: " + "، ".join(self.schools.names()[:20])
         self.init_orders(data, DATA_FILE)
+
+    def init_orders(self, data, data_path):
+        super().init_orders(data, data_path)
+        self.schools = NameIndex([{"name": s, "gender": ""} for s in data.get("schools", [])])
+        self.hint_schools = "المدارس: " + "، ".join(self.schools.names()[:20])
 
     def say(self, text):
         P(f"🔊 {text}")
@@ -223,6 +226,18 @@ class Assistant(OrdersMixin):
         if key == "deputy_gender":
             return self.ask("هل المعاون ذكر أم أنثى؟", parse_gender, HINT_G)
 
+    def prefill_from(self, rec):
+        """سجل الأرشيف ← (النوع، المقاطع، إجابات). الشخص والمعاون يُحدَّثان من القاعدة الحالية إن وُجدا."""
+        from core.dialog import answers_from
+        A = answers_from(rec)
+        for k in ("person", "name", "deputy"):
+            if k in A and isinstance(A[k].value, dict):
+                r = self.people.match(A[k].value.get("name", ""))
+                if r.status == "ok":
+                    A[k].value = r.value
+        kind = "leave" if rec.get("kind") == "leave" else "orders"
+        return kind, (rec.get("ids") or None), A
+
     def saved_staff(self, name):
         row = next((p for p in self.data.get("people", []) if p["name"] == name), None)
         return (row or {}).get("staff", "")
@@ -260,23 +275,7 @@ class Assistant(OrdersMixin):
                   f"والتوقيع {signer_for(kw['days'], date.today())[1]}"]
         if "deputy_name" in kw:
             parts.append(f"والمعاون {kw['deputy_name']}")
-        tries = 0
-        while True:
-            self.say("المعاينة: " + "، ".join(parts) + ". قل اعتماد للحفظ، أو رجوع للتعديل، أو إلغاء."
-                     if tries == 0 else "قل اعتماد للحفظ، أو رجوع للتعديل، أو إلغاء.")
-            self.emit_trace("   1) اعتماد وحفظ    2) رجوع للتعديل    3) إلغاء")
-            t = self.listen(HINT_YN, silence=0.8)
-            if t:
-                self.emit_trace(f"   سمعت: «{t}»")
-            k = pick_num(t or "", 3)
-            if k:
-                return {1: "approve", 2: BACK, 3: CANCEL}[k]
-            cmd = loose_command(t or "", ["approve", "yes", "back", "cancel", "repeat"])
-            if cmd in ("approve", "yes"):
-                return "approve"
-            if cmd in (BACK, CANCEL):
-                return cmd
-            tries += 1
+        return self.preview_menu("المعاينة: " + "، ".join(parts) + ".")
 
     def save(self, A):
         kw = self.build_kwargs(A)
@@ -292,48 +291,73 @@ class Assistant(OrdersMixin):
                 w.writerow(["الوقت", "الفئة", "الاسم", "المدرسة", "الأيام", "البداية", "الملف"])
             w.writerow([f"{datetime.now():%Y-%m-%d %H:%M}", kw["category"], kw["name"], kw.get("place", ""),
                         kw["days"], kw["start"].isoformat(), path.name])
+        log_answers(path, "leave", None, A)
         place = kw.get("place")
         self.remember({
             "person": {"name": kw["name"], "gender": "f" if kw["female"] else "m"},
             "staff": kw["staff"],
             "place": {"name": place, "kind": "مدرسة"} if place else None,
         })
-        self.schools = NameIndex([{"name": s, "gender": ""} for s in self.data.get("schools", [])])
-        self.hint_schools = "المدارس: " + "، ".join(self.schools.names()[:20])
         return path
 
-    def run_one(self):
-        A, i = {}, 0
+    def run_one(self, prefill=None):
+        """prefill: إجابات جاهزة («أمر مشابه») ← المعاينة مباشرة. «تعديل حقل» يسأل حقلاً واحداً ثم يرجع للمعاينة."""
+        A, i = dict(prefill or {}), 0
+        jump, edit = bool(prefill), False
         while True:
             keys = self.active(A)
+            if jump:
+                i = next((j for j, k in enumerate(keys) if k not in A), len(keys))
             if i >= len(keys):
+                jump = False
                 r = self.preview(A)
                 if r == "approve":
                     return self.save(A)
                 if r == CANCEL:
                     return None
+                if r == EDIT:
+                    k = self.choose_edit(keys, A)
+                    if k in keys:
+                        i, edit = keys.index(k), True
+                    continue
                 i = len(keys) - 1
                 continue
             r = self.step(keys[i], A)
             if r == CANCEL:
                 return None
             if r == BACK:
-                if i == 0:
+                if edit or jump:
+                    edit, jump = False, True          # أثناء التعديل: رجوع = العودة للمعاينة
+                elif i == 0:
                     self.say("هذا أول سؤال.")
                 else:
                     i -= 1
                 continue
-            A[keys[i]] = r
+            k = keys[i]
+            if (edit or jump) and k in PERSON_DEPENDENTS and k in A and A[k].value != r.value:
+                for dep in PERSON_DEPENDENTS[k]:
+                    A.pop(dep, None)
+            A[k] = r
             i += 1
+            if edit:
+                edit, jump = False, True
 
-    def run(self):
+    def run(self, similar=None):
+        """similar: سجل أمر سابق من الأرشيف ← يبدأ بإجاباته (أمر مشابه)."""
         self.say("مرحباً. تستطيع أن تقول في أي وقت: رجوع، إعادة، أو إلغاء.")
         while True:
-            kind, ids = self.choose_type()
+            self.refresh_data()               # تعديلات صفحة الموظفين تظهر من الأمر التالي
+            prefill = None
+            if similar:
+                kind, ids, prefill = self.prefill_from(similar)
+                similar = None
+                self.say("أمر مشابه: راجع المعاينة، واختر «تعديل حقل» لتغيير ما تريد.")
+            else:
+                kind, ids = self.choose_type()
             if kind == "leave":
-                path = self.run_one()
+                path = self.run_one(prefill)
             elif kind == "orders":
-                path = self.run_orders(ids)
+                path = self.run_orders(ids, prefill)
             else:
                 path = None
             if path:

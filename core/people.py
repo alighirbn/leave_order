@@ -1,0 +1,179 @@
+# -*- coding: utf-8 -*-
+"""إدارة الموظفين من صفحة الويب (بحث، تعديل، إضافة، حذف) ودمج الاستيراد مع التصحيحات اليدوية.
+
+كل تعديل يمر على core.data.update_data (قفل + قراءة أحدث نسخة من القرص + نسخة احتياطية)،
+فيتعايش مع حوار يحفظ أمراً في نفس الوقت. الحقل المعدّل يُسجَّل في person["manual"]
+فيحافظ عليه الاستيراد التالي من ملف المحافظة (merge_import)."""
+import re
+
+from core.data import load_data, update_data, mark_manual, place_rows, add_place, ADDED, MANUAL_FIELDS
+from core.parsers import norm
+
+GENDERS = {"", "m", "f"}
+STAFFS = {"", "literacy", "general", "contract"}
+POSITIONS = {"", "مدير", "معاون"}
+KINDS = {"مدرسة", "مركز", "قسم", "ديوان", "جهة"}
+
+
+def _g(text, female):
+    """«[معلم/معلمة]» ← بالجنس (للعرض فقط)."""
+    return re.sub(r"\[([^/\]]*)/([^\]]*)\]", lambda m: m[2] if female else m[1], text or "")
+
+
+def public(p):
+    place = p.get("place") or {}
+    return {"name": p["name"], "gender": p.get("gender", ""), "staff": p.get("staff", ""),
+            "job_desc": p.get("job_desc", ""), "job_text": _g(p.get("job_desc", ""), p.get("gender") == "f"),
+            "place": {"name": place.get("name", ""), "kind": place.get("kind", "")},
+            "specialty": p.get("specialty", ""), "position": p.get("position", ""),
+            "manual": p.get("manual", [])}
+
+
+def search(q="", limit=100, path=None):
+    """الأشخاص الذين تحتوي بياناتهم (الاسم، الوصف، المكان، الاختصاص) كل كلمات q. الاسم المطابق من بدايته أولاً."""
+    d = load_data(path)
+    toks = norm(q).split()
+    hits = []
+    for p in d.get("people", []):
+        nm = norm(p["name"])
+        hay = " ".join([nm, norm(p.get("job_desc", "")), norm((p.get("place") or {}).get("name", "")),
+                        norm(p.get("specialty", ""))])
+        if all(t in hay for t in toks):
+            hits.append((0 if toks and nm.startswith(toks[0]) else 1, nm, p))
+    hits.sort(key=lambda h: (h[0], h[1]))
+    return {"items": [public(p) for _, _, p in hits[:limit]], "total": len(hits)}
+
+
+def places(path=None):
+    """الأماكن بنفس ترقيم الحوار."""
+    return [{"n": i, "name": r["name"], "kind": r["kind"]} for i, r in enumerate(place_rows(load_data(path)), 1)]
+
+
+def _clean(s):
+    return re.sub(r"\s+", " ", str(s or "")).strip()
+
+
+def save_person(original, fields, path=None):
+    """يعدّل شخصاً (original = اسمه الحالي) أو يضيف جديداً (original فارغ). يرجع (ok, رسالة, الشخص)."""
+    name = _clean(fields.get("name"))
+    if not name or len(name.split()) < 2:
+        return False, "اكتب الاسم الثنائي على الأقل.", None
+    gender, staff = fields.get("gender", ""), fields.get("staff", "")
+    position = _clean(fields.get("position"))
+    if gender not in GENDERS: return False, "الجنس غير صالح.", None
+    if staff not in STAFFS: return False, "جهة الملاك غير صالحة.", None
+    if position not in POSITIONS: return False, "المنصب غير صالح.", None
+    pl = fields.get("place") or {}
+    pl_name, pl_kind = _clean(pl.get("name")), _clean(pl.get("kind")) or "مدرسة"
+    if pl_name and pl_kind not in KINDS: return False, "نوع المكان غير صالح.", None
+    if pl_name:
+        pl_name = re.sub(r"^(مدرسة|مدرسه|مركز)\s+", "", pl_name)     # يُحفظ بدون البادئة (النوع في kind)
+
+    with update_data(path) as d:
+        people = d.setdefault("people", [])
+        row = None
+        if original:
+            row = next((p for p in people if p["name"] == original), None)
+            if row is None:
+                return False, "الشخص غير موجود (ربما حُذف أو تغيّر اسمه). حدّث القائمة.", None
+        if any(p is not row and norm(p["name"]) == norm(name) for p in people):
+            return False, f"يوجد شخص آخر بنفس الاسم: {name}", None
+        if row is None:
+            row = {"name": name}
+            people.append(row)
+            mark_manual(row, ADDED)
+        elif row["name"] != name:
+            if ADDED not in row.get("manual", []):
+                row.setdefault("import_name", row["name"])     # ليطابقه الاستيراد التالي بالاسم القديم
+            row["name"] = name
+        new = {"gender": gender, "staff": staff, "job_desc": _clean(fields.get("job_desc")),
+               "specialty": _clean(fields.get("specialty")), "position": position,
+               "place": {"name": pl_name, "kind": pl_kind} if pl_name else {}}
+        for f, v in new.items():
+            old = row.get(f) or ({} if f == "place" else "")
+            if v != old:
+                if v in ("", {}): row.pop(f, None)
+                else: row[f] = v
+                mark_manual(row, f)
+        if pl_name:
+            add_place(d, pl_name, pl_kind)
+        d["_changed"] = True
+        return True, "تم الحفظ.", public(row)
+
+
+def delete_person(name, path=None):
+    """يحذف شخصاً. المستورد يُسجَّل في deleted_people فلا يرجعه الاستيراد التالي."""
+    with update_data(path) as d:
+        people = d.get("people", [])
+        row = next((p for p in people if p["name"] == name), None)
+        if row is None:
+            return False, "الشخص غير موجود."
+        people.remove(row)
+        if ADDED not in row.get("manual", []):
+            dl = d.setdefault("deleted_people", [])
+            src = row.get("import_name") or row["name"]
+            if src not in dl: dl.append(src)
+        d["_changed"] = True
+        return True, "تم الحذف."
+
+
+# ---------------- الاستيراد ----------------
+def merge_import(new, old):
+    """يدمج بيانات ملف المحافظة (new) مع الحالية (old) دون فقدان التصحيحات اليدوية:
+    - الحقول المسجلة في manual تُؤخذ من old (والاسم المعدّل كذلك).
+    - الأشخاص المضافون يدوياً (added) يبقون، والمحذوفون (deleted_people) لا يرجعون.
+    - ترتيب الأماكن: القديم الموجود كما هو، والجديد في الآخر (الأرقام المعروفة لا تتغير).
+    - الأماكن غير الموجودة بالملف (أُضيفت في الحوار) تبقى.
+    يرجع (data, stats)."""
+    stats = {"kept_fields": 0, "kept_people": 0, "added_people": 0, "skipped_deleted": 0, "renamed": 0}
+    old = old or {}
+    old_people = old.get("people", [])
+    by_src = {norm(p.get("import_name") or p["name"]): p for p in old_people}
+    deleted = {norm(n) for n in old.get("deleted_people", [])}
+    matched, people = set(), []
+    for p in new.get("people", []):
+        key = norm(p["name"])
+        if key in deleted:
+            stats["skipped_deleted"] += 1
+            continue
+        o = by_src.get(key)
+        if o is not None:
+            matched.add(id(o))
+            man = [f for f in o.get("manual", []) if f in MANUAL_FIELDS]
+            if man or o.get("import_name"):
+                stats["kept_people"] += 1
+            for f in man:
+                if o.get(f) in (None, "", {}): p.pop(f, None)
+                else: p[f] = o[f]
+                stats["kept_fields"] += 1
+            if o.get("import_name"):
+                p["import_name"], p["name"] = o["import_name"], o["name"]
+                stats["renamed"] += 1
+            if o.get("manual"):
+                p["manual"] = list(o["manual"])
+        people.append(p)
+    for o in old_people:
+        if id(o) not in matched and ADDED in o.get("manual", []):
+            people.append(o)
+            stats["added_people"] += 1
+    data = dict(new)
+    data["people"] = people
+    if old.get("deleted_people"):
+        data["deleted_people"] = list(old["deleted_people"])
+    # أماكن أُضيفت يدوياً (غير موجودة بالملف) تبقى
+    for key in ("schools", "centers", "other_places"):
+        for n in old.get(key, []):
+            if n not in data.setdefault(key, []):
+                data[key].append(n)
+    rows_names = {x.get("name") for x in data.setdefault("other_places_rows", [])}
+    for r in old.get("other_places_rows", []):
+        if r.get("name") not in rows_names:
+            data["other_places_rows"].append(r)
+    if isinstance(old.get("place_order"), list):
+        data["place_order"] = list(old["place_order"])
+    else:
+        data.pop("place_order", None)
+    order = [r["name"] for r in place_rows(data)]          # القديم بترتيبه، والجديد في الآخر
+    data["place_order"] = [n for n in data["place_order"] if n in set(order)] + \
+                          [n for n in order if n not in set(data["place_order"])]
+    return data, stats

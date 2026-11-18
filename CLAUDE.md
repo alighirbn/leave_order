@@ -18,7 +18,7 @@
 | `python webapp.py` | واجهة ويب محلية على `http://127.0.0.1:8000/` (الأكثر استعمالاً). `--port`، `--host`، `--no-browser`، `--model` (whisper)، `--no-whisper`، `--no-tts` |
 | `python main.py` | النسخة الصوتية في الطرفية (مايك + whisper). `--model C:\whisper-small` (الافتراضي)، `--device N`، `--push` (Enter للتسجيل)، `--speak` (نطق الأسئلة)، `--echo`، `--thr`، `--piper path.onnx` |
 | `python main.py --list-devices / --list-voices / --test-voice` | أدوات فحص الصوت |
-| `python tools/import_staff.py "النجف جميع البيانات.xlsx" [--write]` | تحديث القاعدة من ملف بيانات المحافظة (بدون `--write` معاينة فقط). **يستبدل** الأشخاص والمدارس والمراكز، مع نسخة في `backups/` |
+| `python tools/import_staff.py "النجف جميع البيانات.xlsx" [--write]` | تحديث القاعدة من ملف بيانات المحافظة (بدون `--write` معاينة فقط). **يدمج** مع الحالية ويحافظ على التصحيحات اليدوية (انظر «الموظفون والاستيراد»)، مع نسخة في `backups/` |
 | `python core/router.py` | يطبع نتائج الموجّه لجمل تجريبية |
 | `python -m core.leave` / `python -m core.admin_orders` | يعيد بناء القوالب (`template_leave.docx` من `base.docx`، ثم `template_orders.docx` منه) — نادراً ما يلزم |
 
@@ -26,6 +26,8 @@
 | الأمر | يفحص |
 |---|---|
 | `python tests/test_parsers.py` | المحلّلات بجمل ثابتة: التاريخ، المدة، الأرقام، أرقام الاختيار، أوامر التحكم، الفئة، الجنس، جهة الملاك، الأسماء، الموجّه. **آخر تشغيل: 174 حالة، 0 مشاكل**. أي خطأ فهم يُصلَّح: أضف جملته هنا |
+| `python tests/test_people.py` | صفحة الموظفين (تعديل/إضافة/إعادة تسمية/حذف)، تسجيل `manual`، حفظ الحوار لا يمسح تعديل الويب، ودمج الاستيراد (26 فحصاً) |
+| `python tests/test_edit_similar.py` | «تعديل حقل» من المعاينة (أوامر وإجازة، ومع تغيير الاسم والرجوع)، و«أمر مشابه» من `archive.jsonl` (27 فحصاً) |
 | `python tests/test_place_order.py` | أرقام الأماكن ثابتة: المكان الجديد في الآخر، والترتيب يبقى بعد إعادة التحميل (على نسخة مؤقتة من fixture) |
 | `python tests/test_all_clauses.py` | يولّد كل مقطع وكل زوج مسموح ويتأكد أنه لا تبقى رموز قالب. **آخر تشغيل 2026-11-18: 188 تركيبة، 0 مشاكل** |
 | `python tests/test_question_order.py` | كل الأوامر ومتغيّراتها والإجازة الاعتيادية تسأل الاسم أولاً ثم (الجنس) ثم الوصف/الفئة. **آخر تشغيل: 28 حالة، 0 مشاكل** |
@@ -47,7 +49,8 @@ core/
   paths.py           كل المسارات (ROOT, TEMPLATES, OUTPUT=orders/, DATA_FILE, SETTINGS_FILE, SPEC_FILE, ...)
   constants.py       BACK/CANCEL, SAMPLE_RATE=16000, تلميحات whisper (HINT_*), سؤال النوع TYPE_Q
   arabic_io.py       P() طباعة عربية بالطرفية (reshape+bidi)، n2w/digits_to_words أرقام←كلمات للنطق
-  data.py            load_data() يقرأ data.json (ينشئ نموذجاً إن لم يوجد)
+  data.py            load_data/save_data/update_data (قفل DATA_LOCK + قراءة أحدث نسخة + نسخة احتياطية)، place_rows/add_place، mark_manual
+  people.py          صفحة الموظفين: search/places/save_person/delete_person، ودمج الاستيراد merge_import
   parsers.py         المحلّلات: norm(), Parsed, أوامر التحكم, الأرقام والمدة والتاريخ, الفئة, الجنس, NameIndex
   choices.py         nums()/pick_num()/menu_parser(): اختيار بالأرقام «1»، «١»، «الثاني»، «خمسة وعشرين»، «5+4»
   router.py          route(text): هل الطلب إجازة أم أوامر أخرى (وأيها)
@@ -59,13 +62,13 @@ core/
   voice.py           VoiceAssistant(Assistant): مايك + faster-whisper + Speaker (Piper أو SAPI/pyttsx3)
   web_server.py      WebAssistant(Assistant) + Session (خيط لكل محادثة) + HTTP Handler
   print_word.ps1     الطباعة عبر Word COM (يستدعيه web_server)
-web/                 index.html, app.js, styles.css (واجهة دردشة RTL، تعرّف كلام ونطق)
+web/                 index.html, app.js, styles.css (واجهة دردشة RTL، تعرّف كلام ونطق)، manage.js (لوحتا الموظفين والأرشيف)
 templates/           base.docx (ملف ورد الأصلي), template_leave.docx, template_orders.docx (قوالب docxtpl)
 models/              ar_JO-kareem-medium.onnx (صوت Piper عربي)
-orders/              الملفات الناتجة + archive.csv (إجازات) + archive_orders.csv (أوامر)
+orders/              الملفات الناتجة + archive.csv (إجازات) + archive_orders.csv (أوامر) + archive.jsonl (إجابات كل أمر لـ «أمر مشابه»)
 backups/             نسخ مؤرخة من data.json قبل كل تعديل
 samples/             نماذج ورد حقيقية مرجعية (إجازات، انفكاك ومباشرة، تقاعد...) — ليست جزءاً من الكود
-tests/               run_all.py, test_parsers.py, test_place_order.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
+tests/               run_all.py, test_parsers.py, test_place_order.py, test_people.py, test_edit_similar.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
 tools/               import_staff.py (استيراد xlsx بدون openpyxl — openpyxl غير مثبت)
 ```
 
@@ -91,9 +94,14 @@ tools/               import_staff.py (استيراد xlsx بدون openpyxl — 
    المتغيّر يمكن أن يغيّر نص سؤال مكتوب (`questions`، مثل رقم الأمر الوزاري في قطع الخمس سنوات).
 4. كل سؤال عبر `ask(question, parser, hint)`: يلتقط أوامر التحكم أولاً (رجوع/إعادة/إلغاء)، ثم يمرر للمحلّل.
    حالات `Parsed.status`: `ok` | `confirm` (نعم/لا، ومع `fallback` = اعتماد ما كُتب كإدخال جديد) | `choose` (قائمة مرشحين) | `retry`.
-5. نهاية الأسئلة → معاينة → `1) اعتماد  2) رجوع  3) إلغاء`. الرجوع يعيد لآخر سؤال.
-6. الحفظ: ملف في `orders/` باسم `YYYYMMDD_HHMMSS_[ids+]_الاسم.docx` + سطر في CSV الأرشيف + `remember()` يضيف
-   الشخص/الوصف الوظيفي/الأماكن الجديدة/جهة الملاك المصحّحة إلى `data.json` (حفظ ذري + نسخة في `backups/`).
+5. نهاية الأسئلة → معاينة → `1) اعتماد  2) رجوع  3) إلغاء  4) تعديل حقل` (`dialog.preview_pick`، و`preview_menu` للطرفية/الصوت).
+   الرجوع يعيد لآخر سؤال. «تعديل حقل» (`choose_edit` + `FIELD_LABELS`) يعرض الحقول المجابة مرقّمة، يسأل المختار فقط ثم يرجع للمعاينة
+   (يُسأل أيضاً ما صار مطلوباً بسبب تغيير متغيّر؛ و«رجوع» أثناءه = المعاينة بلا تغيير). تغيير الاسم يمسح الحقول التابعة له (`PERSON_DEPENDENTS`) فتُسأل من جديد.
+6. الحفظ: ملف في `orders/` باسم `YYYYMMDD_HHMMSS_[ids+]_الاسم.docx` + سطر في CSV الأرشيف + سطر في `archive.jsonl`
+   (`dialog.log_answers`: كل الإجابات بقيمها، والتواريخ `{"__date": ...}`) + `remember()` يضيف الشخص/الجنس/الوصف/جهة الملاك/الاختصاص/المكان
+   والأماكن الجديدة إلى `data.json` عبر `update_data` (يقرأ أحدث نسخة من القرص فلا يمسح تعديلات صفحة الموظفين)، ويسجّل الحقول المتغيّرة في `manual`.
+7. **أمر مشابه**: `Assistant.run(similar=سجل)` ← `prefill_from` (الشخص يُحدَّث من القاعدة) ← `run_orders(ids, prefill)`/`run_one(prefill)`
+   تذهب للمعاينة مباشرة ويُسأل فقط ما نقص. `run()` يستدعي `refresh_data()` قبل كل أمر فتظهر تعديلات صفحة الموظفين.
 
 **الأسئلة بجنس صاحب الأمر**: نصوص `dialog.QUESTIONS` بصيغة `[مذكر/مؤنث]` وتُحسم بـ `dialog.gq(text, A)` (`female_in(A)`: جنس الشخص المحفوظ أو جواب سؤال الجنس؛ المذكر إذا بعد ما معروف). `voice.FIXED_PROMPTS` يجهّز الصيغتين. أي سؤال جديد فيه ضمير للشخص يُكتب بنفس الصيغة.
 
@@ -134,6 +142,9 @@ tools/               import_staff.py (استيراد xlsx بدون openpyxl — 
 (`dialog.init_orders` يرتّب، و`remember` يضيف). بدون `place_order` (بيانات قديمة أو بعد الاستيراد) يُهيّأ بالترتيب الافتراضي:
 schools (مدرسة) ثم centers (مركز) ثم الأخرى، ويُحفظ مع أول حفظ. مكان موجود بالقوائم وغير موجود في `place_order` يظهر في الآخر.
 **الاستيراد يعيد الترقيم** (بيانات جديدة بالكامل).
+
+حقول إضافية: `manual` (قائمة الحقول المصحّحة يدوياً، و`added` = شخص أُضيف يدوياً)، `import_name` (الاسم الأصلي بالملف لمن أُعيدت تسميته)،
+و`deleted_people` على مستوى الملف (محذوفون من صفحة الموظفين لا يرجعهم الاستيراد).
 
 **مصدر البيانات الحالي**: `النجف جميع البيانات.xlsx` (ورقة «المراكز» للأماكن، و«المجمّع» للموظفين) عبر `tools/import_staff.py`.
 آخر استيراد 2026-11-18: 442 شخص (247 مديرية عامة، 188 محو أمية، 8 عقود)، 33 مدرسة، 31 مركز
@@ -226,6 +237,13 @@ regular (استناد الأمر الوزاري، مدير القسم)، sick (�
 
 ---
 
+## الموظفون والاستيراد (`core/people.py`)
+- **صفحة الموظفين** في الويب: بحث (كل الكلمات في الاسم/الوصف/المكان/الاختصاص)، تعديل كل الحقول، إضافة، إعادة تسمية، حذف.
+  كل تعديل يمر على `update_data` (قفل + أحدث نسخة + نسخة احتياطية) ويسجّل الحقل في `manual`. المكان الجديد يُضاف لآخر قائمة الأماكن.
+- **الاستيراد** (`merge_import`): الحقول في `manual` تُؤخذ من القاعدة الحالية، الاسم المعدّل يبقى (مطابقة بـ `import_name`)،
+  المضافون يدوياً يبقون، المحذوفون لا يرجعون، الأماكن غير الموجودة بالملف تبقى، وترتيب الأماكن القديم كما هو والجديد في الآخر.
+- التصحيحات التي سبقت تسجيل `manual` (4 أشخاص: مها جاسم محمد عبد الله، علي عمران موسى، اسراء مهند فيصل، سارة محمد ساجت) عُلّمت يدوياً في 2026-11-18 بمقارنة القاعدة بالإكسل.
+
 ## جهة الملاك (`staff`) ونسخة «منه إلى»
 القاعدة (من المستخدم، ومطابقة للنماذج):
 
@@ -283,6 +301,10 @@ regular (استناد الأمر الوزاري، مدير القسم)، sick (�
 - `GET /api/events?since=N` (أحداث: say, await, preview, file, error, end)، `POST /api/input {text}`،
   `POST /api/session` (محادثة جديدة)، `GET /api/history`، `GET /api/file/<name>.docx`، `POST /api/open {name}` (يفتح في Word عبر os.startfile)،
   `POST /api/print {name}`، `POST /api/transcribe`، `GET /api/voice`، `POST /api/tts {text}`.
+- `GET /api/people?q=&limit=`، `GET /api/places`، `POST /api/people/save {original, person}`، `POST /api/people/delete {name}`،
+  `GET /api/archive?q=&from=&to=` (كل الأوامر مع `similar` إن كانت إجاباته محفوظة)، `POST /api/session {similar: اسم الملف}` (أمر مشابه).
+- لوحتا «الموظفون» و«الأرشيف» (`web/manage.js`، أزرار تحت «أمر جديد»)، والرابط `/#people` أو `/#archive` يفتحهما مباشرة. `app.js` يعرّض `window.App`.
+- `pretty_file` يقرأ نوع الأمر من اسم الملف بأطول معرّف أولاً (كان `release_start` يظهر «انفكاك» واسم الشخص «start …»).
 - الخيارات المرقمة التي يطبعها `emit_trace` بصيغة `1) نعم  2) لا` تُحوّل تلقائياً لأزرار (`parse_options`).
 
 ### الطباعة
@@ -320,5 +342,8 @@ regular (استناد الأمر الوزاري، مدير القسم)، sick (�
 - سطر اسم الموقّع (P[10] بالأصل) كان سطراً فارغاً بخط 1 نقطة (`sz=2`) فالاسم كان مخفياً؛ صار ينسخ تنسيق سطر العنوان (P[11]) في القالبين وفي `leave.build_template`. أي حقل جديد يوضع في فقرة فارغة: افحص `w:sz` لتشغيله.
 - القوالب تعتمد على أرقام فقرات ثابتة في `base.docx` (مثلاً P[3], P[12], P[20]) — تعديل ملف الورد الأصلي قد يكسر `build_template`.
 - `test_dialog.py` يعتمد على ترقيم الأماكن في `tests/fixture_data.json` وعلى ترتيب المقاطع؛ إذا تغيّر ترتيب المقاطع حدّث السيناريوهات.
+- فهرس الأسماء (`init_orders`) يحمل `position` أيضاً (كان ناقصاً فلم يكن `guess_category` يعرف المدير من منصبه).
+- لقطة شاشة للواجهة بدون نقر: كروم `--headless=new --timeout=3000 --screenshot=... "http://127.0.0.1:PORT/#people"`
+  (`--virtual-time-budget` يعلّق بسبب long-poll). حقل التاريخ يظهر مقلوب الحروف في كروم بدون واجهة (لم يُتحقق منه في كروم العادي).
 - `samples/` فيها ملفات Word مؤقتة (`~$*.docx`, `~WRL*.tmp`) تُتجاهل.
 - مشكلة مايك سابقة: كان مكتوماً بويندوز (Muted=True). الفحص: تسجيل بـ sounddevice — peak ≈ 0.00003 يعني مكتوم، وصوت الغرفة الطبيعي ≈ 0.01–0.03.

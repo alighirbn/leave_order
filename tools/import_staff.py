@@ -3,7 +3,11 @@
 
 التشغيل:
     python tools/import_staff.py "النجف جميع البيانات.xlsx"            # معاينة فقط (لا يكتب)
-    python tools/import_staff.py "النجف جميع البيانات.xlsx" --write    # يستبدل البيانات (مع نسخة احتياطية)
+    python tools/import_staff.py "النجف جميع البيانات.xlsx" --write    # يحدّث البيانات (مع نسخة احتياطية)
+
+الدمج مع البيانات الحالية (core.people.merge_import): التصحيحات اليدوية (حقول manual، من الحوار أو صفحة
+الموظفين) تبقى، والأشخاص والأماكن المضافون يدوياً يبقون، والمحذوفون من صفحة الموظفين لا يرجعون،
+وأرقام الأماكن الموجودة لا تتغير (الجديد في آخر القائمة).
 
 الملف المتوقع:
   ورقة «المراكز»  : عمود A = اسم المركز/المدرسة (مع البادئة «مركز»/«مدرسة»).
@@ -21,6 +25,8 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 DATA_FILE = ROOT / "data.json"
 BACKUPS = ROOT / "backups"
 
@@ -175,7 +181,13 @@ def main():
     if len(sys.argv) < 2:
         print(__doc__); sys.exit(1)
     data, unknown_g, unknown_s = build(sys.argv[1])
+    from core.people import merge_import
+    old = json.loads(DATA_FILE.read_text(encoding="utf-8")) if DATA_FILE.exists() else {}
+    data, st = merge_import(data, old)
     ppl = data["people"]
+    print(f"الدمج مع البيانات الحالية: {st['kept_fields']} حقلاً مصحّحاً يدوياً محفوظ لـ {st['kept_people']} شخصاً، "
+          f"{st['renamed']} اسماً معدّلاً، {st['added_people']} شخصاً مضافاً يدوياً باقٍ، "
+          f"{st['skipped_deleted']} محذوفاً لا يرجع.")
     print(f"الأشخاص: {len(ppl)} | المدارس: {len(data['schools'])} | المراكز: {len(data['centers'])}")
     print("الجنس:", dict(Counter(p["gender"] or "غير محسوم" for p in ppl)))
     print("جهة الملاك:", dict(Counter(p["staff"] or "غير محسوم" for p in ppl)))
