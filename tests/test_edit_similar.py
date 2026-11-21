@@ -70,8 +70,8 @@ for t, e in [("1", "approve"), ("اعتماد", "approve"), ("2", BACK), ("رج�
     check(f"preview_pick «{t}»", preview_pick(t), e)
 
 # ---- 1) أمر: تعديل عدد الأيام من المعاينة ----
-# اكمال نصاب: الاسم (جديد)، تأكيد، الجنس، الوصف، الاختصاص، المكان، الأيام، أي الأيام، التوقيع ← معاينة
-a = Scripted(["5", "عبد الله غافل محمد", "1", "1", "معلم", "التربية الاسلامية", "7", "ثلاثة", "0", "0",
+# اكمال نصاب: الاسم (جديد)، تأكيد، الجنس، الوصف، الاختصاص، المكان، الأيام، أي الأيام ← معاينة (التوقيع الافتراضي بلا سؤال)
+a = Scripted(["5", "عبد الله غافل محمد", "1", "1", "معلم", "التربية الاسلامية", "7", "ثلاثة", "0",
               "4", pick("عدد الأيام"), "اثنين", "1"])
 kind, ids = a.choose_type()
 p1 = a.run_orders(ids)
@@ -124,6 +124,51 @@ f = Scripted(["1"])
 k6, _, pre = f.prefill_from(rec5)
 p6 = f.run_one(pre)
 check("إجازة مشابهة: النوع والتاريخ", (k6, last_record()["answers"]["start"]["v"]), ("leave", {"__date": "2026-11-22"}))
+
+saved = json.loads((TMP / "data.json").read_text(encoding="utf-8"))
+zr = next(x for x in saved["people"] if x["name"] == "زينب عبد الحسين ابراهيم")
+check("إجازة: مدرستها صارت مكانها المحفوظ", (zr.get("place") or {}).get("name"), school)
+
+# ---- 6) التوقيع الافتراضي بلا سؤال: «رجوع» من المعاينة يتخطاه إلى السؤال الذي قبله ----
+g = Scripted(["2", "0", "1"])                 # رجوع ← «أي الأيام؟» (تخطي) ← المعاينة ← اعتماد
+_, _, pre = g.prefill_from(rec)
+pre.pop("signer", None)
+g.run_orders(ids, pre)
+check("رجوع يتخطى التوقيع التلقائي: كل الكلام مستهلك", g.script, [])
+
+# ---- 7) تغيير التوقيع من «تعديل حقل» يسأله فعلاً ----
+h = Scripted(["4", pick("الموقّع"), "2", "1"])
+_, _, pre = h.prefill_from(rec)
+h.run_orders(ids, pre)
+check("تعديل التوقيع: كل الكلام مستهلك", h.script, [])
+check("تعديل التوقيع: المدير العام", last_record()["answers"]["signer"]["v"], "dg")
+
+# ---- 8) جهة الملاك المحفوظة تُعتمد بلا سؤال، وفي «تعديل حقل» تُسأل ----
+s = Scripted([])
+P_ = {"name": "س", "gender": "m", "staff": "general"}
+r = s._staff({"person": Parsed("ok", P_, "س")})
+check("الملاك المحفوظ تلقائي", (r.value, r.auto), ("general", True))
+s = Scripted(["2", "3"])                       # لا (ليس المديرية) ← 3 عقد
+s._editing = True
+r = s._staff({"person": Parsed("ok", P_, "س")})
+check("الملاك في التعديل يُسأل", (r.value, r.auto, s.script), ("contract", False, []))
+
+# ---- 9) تغيير الاسم يمسح «من مكان» المقترح من الشخص السابق ----
+t = Scripted([])
+rows = t.place_rows
+old = {"name": "كرار إبراهيم حطاب", "gender": "m", "job_desc": "معلم", "staff": "", "specialty": "",
+       "place": {"name": rows[0]["name"], "kind": rows[0]["kind"]}, "position": ""}
+pl = lambda r_: Parsed("ok", {"name": r_["name"], "kind": r_["kind"]}, r_["name"])
+A = {"person": Parsed("ok", old, old["name"]), "job_desc": Parsed("ok", "معلم", "معلم"),
+     "from_place": pl(rows[0]), "to_place": pl(rows[1]),
+     "days": Parsed("ok", None, "تخطي"), "note": Parsed("ok", None, "تخطي")}
+t.script = ["4", pick("الاسم"), "زيد محمد عدنان", "معلم", "3", "1"]
+t.run_orders(["change_place"], A)
+check("تغيير الاسم: كل الكلام مستهلك", t.script, [])
+check("تغيير الاسم: من مكان سُئل من جديد", last_record()["answers"]["from_place"]["v"]["name"], rows[2]["name"])
+
+# ---- 10) المنسب يُخمَّن «مكلف» في الإجازة ----
+check("فئة المنسب", AS.guess_category({"job_desc": "[معلم/معلمة] [منسب/منسبة] في مدرسة (النور)"}), "assigned")
 
 print(f"تعديل حقل وأمر مشابه: {total} فحص، المشاكل: {bad}")
 sys.exit(1 if bad else 0)

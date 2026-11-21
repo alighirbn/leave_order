@@ -406,6 +406,8 @@ class WebAssistant(Assistant):
         body = "\n\n".join(x for x in [ctx["preamble"], *ctx["paras"], ctx["exec"]] if x)
         signer = f"{ctx['signer_name']}  {ctx['signer_title']}".strip()
         meta = [f"النوع: {ctx['subject']}", f"المعني: {ans['person']['name']}", f"التوقيع: {signer}"]
+        if ans.get("staff") in STAFF_LABEL:              # يُعتمد المحفوظ بلا سؤال، فيظهر هنا للمراجعة
+            meta.insert(2, f"الملاك: {STAFF_LABEL[ans['staff']]}")
         self.session.push("preview", title="معاينة الأمر", body=body, meta=meta,
                           kind="orders", signer=signer)
         return self._preview_choice()

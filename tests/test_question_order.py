@@ -35,5 +35,10 @@ leave = Assistant.active({})
 if leave[0] != "name":
     print("✘ الإجازة الاعتيادية تبدأ بـ", leave[0]); bad += 1
 
+# keep_place بعد الأيام (كنص الأمر)، و work_place (سطر نسخة الإدارة) بعد كل التواريخ
+for a, b in (("which_days", "keep_place"), ("start_date", "work_place"), ("rel_date", "work_place"), ("from_date", "work_place")):
+    if ORDER.index(a) > ORDER.index(b):
+        print("✘ الترتيب:", a, "يجب أن يسبق", b); bad += 1
+
 print(f"{len(cases)} حالة، المشاكل: {bad}")
 sys.exit(1 if bad else 0)

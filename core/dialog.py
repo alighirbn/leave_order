@@ -32,7 +32,8 @@ FIELD_LABELS = {
     "category": "الفئة", "place": "المدرسة", "start": "تاريخ البداية", "deputy": "المعاون", "deputy_gender": "جنس المعاون",
 }
 # عند تغيير الاسم من المعاينة: الحقول التابعة للشخص تُسأل من جديد
-PERSON_DEPENDENTS = {"person": ("gender", "job_desc", "staff", "specialty"),
+# (from_place/work_place يُقترح فيهما مكان الشخص المحفوظ، فلا يبقى مكان الشخص السابق)
+PERSON_DEPENDENTS = {"person": ("gender", "job_desc", "staff", "specialty", "from_place", "work_place"),
                      "name": ("gender", "category", "staff", "place"),
                      "deputy": ("deputy_gender",)}
 
@@ -131,8 +132,10 @@ TYPED_Q = {  # أرقام وتواريخ الكتب: بالكتابة لأن ا�
     "st_ref": "اكتب رقم البيان وتاريخه على لوحة المفاتيح.",
 }
 ORDER = ["person", "job_desc", "staff", "leave_type", "after", "specialty", "prev_ref", "prev_content", "hospital", "letter_from", "letter_ref",
-         "letter_content", "st_text", "st_ref", "free_basis", "requester", "role", "from_place", "to_place", "keep_place",
-         "home_place", "days", "which_days", "leave_days", "from_date", "work_place", "rel_date", "start_date", "note"]
+         "letter_content", "st_text", "st_ref", "free_basis", "requester", "role", "from_place", "to_place",
+         "home_place", "days", "which_days", "keep_place", "leave_days", "from_date", "rel_date", "start_date",
+         "work_place", "note"]
+# keep_place بعد الأيام (كنص الأمر: «بواقع يومين (…) مع بقاء نصابه في …»)، و work_place بعد التواريخ (لسطر نسخة الإدارة فقط)
 PLACE_KEYS = {"to_place", "from_place", "keep_place", "home_place", "work_place"}
 SUGGEST_PLACE = {"work_place", "from_place"}     # يُقترح فيها مكان الدوام المحفوظ مع الشخص
 DATE_KEYS = {"rel_date", "start_date", "from_date"}
@@ -215,6 +218,8 @@ def parse_signer(text):
 
 
 class OrdersMixin:
+    _editing = False          # يُسأل حقل اختير من «تعديل حقل»: لا اعتماد تلقائي للمحفوظ/الافتراضي
+
     # ---------- التجهيز ----------
     def init_orders(self, data, data_path):
         self.data, self.data_path = data, Path(data_path)
@@ -333,6 +338,8 @@ class OrdersMixin:
             return self.ask("هل هو ذكر أم أنثى؟", menu_parser([("ذكر", False), ("أنثى", True)], parse_gender), HINT_G)
         if key == "signer":
             d = O.default_signer(self._ids, {k: r.value for k, r in A.items() if isinstance(r, Parsed)})
+            if not self._editing:          # الافتراضي بلا سؤال؛ يُغيَّر من «تعديل حقل»
+                return self.auto_answer("الموقّع", None, "الافتراضي", SIGNERS[d])
             self.emit_trace("   1) مدير القسم    2) المدير العام    3) بالوكالة    0) كما هو")
             fb = lambda t: Parsed("ok", None, "كما هو") if parse_command(t, ["skip"]) else parse_signer(t)
             return self.ask(f"من يوقّع الأمر؟ (الافتراضي: {SIGNERS[d]})",
@@ -423,9 +430,16 @@ class OrdersMixin:
     def _staff(self, A):
         """جهة الملاك: تحدد «نسخة منه إلى» (العقود / الموارد البشرية / لا شيء إضافي)."""
         known = A["person"].value.get("staff", "") if "person" in A else ""
+        if known in STAFF_LABEL and not self._editing:      # المحفوظ مع الشخص يُعتمد بلا سؤال
+            return self.auto_answer("جهة الملاك", known, STAFF_LABEL[known])
         if not known and "job_desc" in A:
             known = guess_staff(A["job_desc"].value)
         return self.ask_staff(known, female_in(A))
+
+    def auto_answer(self, label, value, display, shown=None):
+        """جواب بلا سؤال (محفوظ أو افتراضي): يظهر بالسجل، ويُغيَّر من «تعديل حقل»، والرجوع يتخطاه."""
+        self.emit_trace(f"   ← {label}: {shown or display} (للتغيير: تعديل حقل)")
+        return Parsed("ok", value, display, auto=True)
 
     def ask_staff(self, known, female=False):
         """يقترح القيمة المعروفة/المخمّنة للتأكيد، وإلا يعرض القائمة."""
@@ -492,7 +506,11 @@ class OrdersMixin:
 
     def choose_edit(self, keys, A):
         """«تعديل حقل»: قائمة الحقول المجابة ← المفتاح المختار، أو None للرجوع للمعاينة."""
-        items = [(f"{FIELD_LABELS.get(k, k)}: {A[k].display or '—'}", k) for k in keys if k in A]
+        def shown(k):
+            if k == "signer" and A[k].value is None and getattr(self, "_ids", None):   # الافتراضي يتبع الإجابات الحالية
+                return SIGNERS[O.default_signer(self._ids, {x: r.value for x, r in A.items() if isinstance(r, Parsed)})] + " (الافتراضي)"
+            return A[k].display or "—"
+        items = [(f"{FIELD_LABELS.get(k, k)}: {shown(k)}", k) for k in keys if k in A]
         for i, (lab, _) in enumerate(items, 1): self.emit_trace(f"   {i}) {lab}")
         r = self.ask("أي حقل تريد تعديله؟ اختر رقمه.", menu_parser(items), None)
         return r.value if isinstance(r, Parsed) else None
@@ -571,6 +589,7 @@ class OrdersMixin:
         A, i = dict(prefill or {}), 0
         jump = bool(prefill)       # بعد كل جواب: إلى أول سؤال بلا جواب (أو المعاينة)
         edit = False               # يُسأل حقل واحد اختير من «تعديل حقل»
+        back = False               # آخر حركة رجوع ← الجواب التلقائي يُتخطى للسؤال الذي قبله
         while True:
             if O.SPEC["clauses"][ids[0]].get("variant_field"):     # الأسئلة تتغير حسب المتغيّر المختار
                 need, opt = O.needed_fields(ids, ans={k: r.value for k, r in A.items() if isinstance(r, Parsed)})
@@ -588,16 +607,24 @@ class OrdersMixin:
                     k = self.choose_edit(names, A)
                     if k in names: i, edit = names.index(k), True
                     continue
-                i = len(keys) - 1
+                i, back = len(keys) - 1, True
                 continue
             k, optional = keys[i]
-            r = self.step_o(k, optional, A)
+            self._editing = edit
+            try:
+                r = self.step_o(k, optional, A)
+            finally:
+                self._editing = False
             if r == CANCEL: return None
             if r == BACK:
                 if edit or jump: edit, jump = False, True        # أثناء التعديل: رجوع = العودة للمعاينة
                 elif i == 0: self.say("هذا أول سؤال.")
-                else: i -= 1
+                else: i, back = i - 1, True
                 continue
+            if back and r.auto and i > 0:
+                A[k] = r; i -= 1                  # لم يُسأل، فالرجوع يكمل للسؤال الذي قبله
+                continue
+            back = False
             if (edit or jump) and k in PERSON_DEPENDENTS and k in A and A[k].value != r.value:
                 for dep in PERSON_DEPENDENTS[k]: A.pop(dep, None)
             A[k] = r

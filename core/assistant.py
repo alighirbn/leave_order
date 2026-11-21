@@ -6,7 +6,7 @@ from datetime import date, datetime
 from core.arabic_io import P
 from core.choices import pick_num, menu_parser
 from core.constants import BACK, CANCEL, HINT_CAT, HINT_DAYS, HINT_DATE, HINT_G, HINT_YN
-from core.dialog import OrdersMixin, EDIT, PERSON_DEPENDENTS, log_answers
+from core.dialog import OrdersMixin, EDIT, PERSON_DEPENDENTS, STAFF_LABEL, log_answers
 from core.leave import CATEGORIES, STAFF_DEFAULT, cat_label, render, build_body, duration_words, day_name, signer_for
 from core.parsers import (
     NameIndex, Parsed, norm, parse_category, parse_command, parse_date,
@@ -31,7 +31,7 @@ def guess_category(row):
         return None                       # معاون: ليست من فئات الإجازة، تُسأل
     if words & {"مدير", "مديره"}:
         return "principal"
-    if words & {"مكلف", "مكلفه"}:
+    if words & {"مكلف", "مكلفه", "منسب", "منسبه"}:     # المنسب (ملاك المديرية) مثل المكلف
         return "assigned"
     if words & {"معلم", "معلمه", "مدرس"}:
         return "teacher"
@@ -204,7 +204,10 @@ class Assistant(OrdersMixin):
         if key == "gender":
             return self.ask("هل هو ذكر أم أنثى؟", parse_gender, HINT_G)
         if key == "staff":
-            return self.ask_staff(self.saved_staff(A["name"].value["name"]) or STAFF_DEFAULT[A["category"].value],
+            saved = self.saved_staff(A["name"].value["name"])
+            if saved in STAFF_LABEL and not self._editing:       # المحفوظ يُعتمد بلا سؤال (يُغيَّر من «تعديل حقل»)
+                return self.auto_answer("جهة الملاك", saved, STAFF_LABEL[saved])
+            return self.ask_staff(saved or STAFF_DEFAULT[A["category"].value],
                                   self.female_of(A["name"].value, A, "gender"))
         if key == "place":
             saved = A["name"].value.get("place") or {}
@@ -297,13 +300,14 @@ class Assistant(OrdersMixin):
             "person": {"name": kw["name"], "gender": "f" if kw["female"] else "m"},
             "staff": kw["staff"],
             "place": {"name": place, "kind": "مدرسة"} if place else None,
+            "work_place": {"name": place, "kind": "مدرسة"} if place else None,   # مدرسة الإجازة تصير مكانه المحفوظ
         })
         return path
 
     def run_one(self, prefill=None):
         """prefill: إجابات جاهزة («أمر مشابه») ← المعاينة مباشرة. «تعديل حقل» يسأل حقلاً واحداً ثم يرجع للمعاينة."""
         A, i = dict(prefill or {}), 0
-        jump, edit = bool(prefill), False
+        jump, edit, back = bool(prefill), False, False
         while True:
             keys = self.active(A)
             if jump:
@@ -320,9 +324,13 @@ class Assistant(OrdersMixin):
                     if k in keys:
                         i, edit = keys.index(k), True
                     continue
-                i = len(keys) - 1
+                i, back = len(keys) - 1, True
                 continue
-            r = self.step(keys[i], A)
+            self._editing = edit
+            try:
+                r = self.step(keys[i], A)
+            finally:
+                self._editing = False
             if r == CANCEL:
                 return None
             if r == BACK:
@@ -331,9 +339,13 @@ class Assistant(OrdersMixin):
                 elif i == 0:
                     self.say("هذا أول سؤال.")
                 else:
-                    i -= 1
+                    i, back = i - 1, True
                 continue
             k = keys[i]
+            if back and r.auto and i > 0:
+                A[k] = r; i -= 1                      # لم يُسأل، فالرجوع يكمل للسؤال الذي قبله
+                continue
+            back = False
             if (edit or jump) and k in PERSON_DEPENDENTS and k in A and A[k].value != r.value:
                 for dep in PERSON_DEPENDENTS[k]:
                     A.pop(dep, None)

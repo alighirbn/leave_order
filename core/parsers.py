@@ -27,6 +27,7 @@ class Parsed:
     message: str = ""
     candidates: list = field(default_factory=list)   # [(display, value)]
     fallback: object = None                          # إدخال جديد يُعتمد إذا رفض المستخدم المطابقة
+    auto: bool = False                               # اعتُمد بلا سؤال (محفوظ/افتراضي)؛ الرجوع يتخطاه
 
 def retry(msg): return Parsed("retry", message=msg)
 
