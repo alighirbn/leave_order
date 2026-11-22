@@ -5,7 +5,7 @@ import csv, json, re
 from datetime import date, datetime
 from pathlib import Path
 
-from core.parsers import Parsed, NameIndex, parse_command, parse_date, parse_days, parse_gender, norm, retry, loose_command, _DIG
+from core.parsers import Parsed, NameIndex, parse_command, parse_date, parse_ref, parse_days, parse_gender, norm, retry, loose_command, _DIG
 import core.admin_orders as O
 from core.router import route
 from core.choices import nums, pick_num, menu_parser
@@ -126,11 +126,13 @@ QUESTIONS = {
     "from_date": "من أي تاريخ تبدأ الإجازة؟",
     "start_date": "في أي تاريخ [باشر/باشرت]؟",
 }
-TYPED_Q = {  # أرقام وتواريخ الكتب: بالكتابة لأن الصوت غير موثوق مع الأرقام الطويلة
-    "prev_ref": "اكتب رقم الأمر السابق وتاريخه على لوحة المفاتيح.",
-    "letter_ref": "اكتب رقم الكتاب وتاريخه على لوحة المفاتيح.",
-    "st_ref": "اكتب رقم البيان وتاريخه على لوحة المفاتيح.",
+TYPED_Q = {  # أرقام الكتب: سؤالان قصيران (العدد ثم «وما تاريخه؟») بالصوت أو الكتابة؛ «44113 في 20/10/2026» دفعة واحدة مقبولة
+    "prev_ref": "ما رقم الأمر السابق؟",
+    "letter_ref": "ما رقم الكتاب؟",
+    "st_ref": "ما رقم البيان؟",
 }
+REF_DATE_Q = "وما تاريخه؟"
+HINT_REF = "44113 في 20/10/2026"
 ORDER = ["person", "job_desc", "staff", "leave_type", "after", "specialty", "prev_ref", "prev_content", "hospital", "letter_from", "letter_ref",
          "letter_content", "st_text", "st_ref", "free_basis", "requester", "role", "from_place", "to_place",
          "home_place", "days", "which_days", "keep_place", "leave_days", "from_date", "rel_date", "start_date",
@@ -360,21 +362,29 @@ class OrdersMixin:
             return retry("الأيام في الأسبوع من واحد إلى سبعة.")
         return r
 
-    def ask_typed(self, question, hint):
+    def ask_ref(self, question):
+        """عدد الكتاب ثم تاريخه (سؤالان قصيران يسهل قولهما). إذا قيل التاريخ مع العدد لا يُسأل ثانية.
+        «رجوع» من سؤال التاريخ يعيد سؤال العدد. يرجع Parsed بقيمة «العدد في ي/ش/سنة»."""
         while True:
-            self.say(question)
-            v = self.typed(hint)
-            cmd = parse_command(v, ["back", "cancel"])
-            if cmd: return BACK if cmd == "back" else CANCEL
-            v = re.sub(r"\s+", " ", v.translate(_DIG)).strip()
-            if re.fullmatch(r"\S+ في \d{1,2}/\d{1,2}/\d{4}", v): return Parsed("ok", v, v)
-            self.say("الصيغة: الرقم ثم كلمة في ثم التاريخ. مثال: 44113 في 20/10/2026.")
+            r = self.ask(question, lambda t: parse_ref(t, date.today()), HINT_REF)
+            if not isinstance(r, Parsed):
+                return r
+            num, d = r.value
+            if d is None:
+                r2 = self.ask(REF_DATE_Q, lambda t: parse_date(t, date.today()), HINT_DATE)
+                if r2 == BACK:
+                    continue
+                if not isinstance(r2, Parsed):
+                    return r2
+                d = r2.value
+            v = f"{num} في {d.day}/{d.month}/{d.year}"
+            return Parsed("ok", v, v)
 
     # ---------- خطوة واحدة ----------
     def step_o(self, key, optional, A):
         vr = O.variant(O.SPEC["clauses"][self._ids[0]], {k: r.value for k, r in A.items() if isinstance(r, Parsed)})
         if key in TYPED_Q:
-            return self.ask_typed(vr.get("questions", {}).get(key) or TYPED_Q[key], "مثال: 44113 في 20/10/2026")
+            return self.ask_ref(vr.get("questions", {}).get(key) or TYPED_Q[key])
         if key == "specialty":
             return self._specialty(A, optional)
         if key == "gender":

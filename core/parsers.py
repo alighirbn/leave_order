@@ -132,6 +132,85 @@ def words_to_int(text):
             total += ALLNUM[c]; i += 1
     return total
 
+# ---------------- أرقام الكتب (العدد والتاريخ) ----------------
+HUNDREDS = {"ميه": 100, "مئه": 100, "مايه": 100, "ماءه": 100, "ميتين": 200, "مئتين": 200, "مئتان": 200, "مائتين": 200,
+            **{f"{w}{h}": v * 100 for w, v in (("ثلاث", 3), ("اربع", 4), ("خمس", 5), ("ست", 6), ("سبع", 7), ("ثمان", 8), ("تسع", 9))
+               for h in ("ميه", "مئه", "مايه")}}
+THOUSANDS = {"الف": 1000, "الاف": 1000, "الفين": 2000, "الفان": 2000}
+
+
+def spoken_int(text):
+    """عدد بالكلام حتى عشرات الآلاف: «ثلاثة عشر ألف وخمسمية» ← 13500، «44113» ← 44113. None إذا غير مفهوم."""
+    n = norm(text)
+    if not n: return None
+    if re.fullmatch(r"\d+", n): return int(n)
+    toks = n.split()
+    total = cur = 0
+    i = 0
+    while i < len(toks):
+        t = toks[i]
+        t = t[1:] if t.startswith("و") and len(t) > 2 and (t[1:] in ALLNUM or t[1:] in HUNDREDS or t[1:] in THOUSANDS
+                                                             or t[1:].isdigit()) else t
+        nxt = toks[i + 1] if i + 1 < len(toks) else None
+        if t.isdigit():
+            cur += int(t)
+        elif t in THOUSANDS:
+            total += (cur or 1) * 1000 if t in ("الف", "الاف") else THOUSANDS[t]
+            cur = 0
+        elif t in HUNDREDS:
+            cur += HUNDREDS[t]
+        elif t in UNITS and nxt in ("ميه", "مئه", "مايه"):                 # «ثلاث مية»
+            cur += UNITS[t] * 100; i += 1
+        elif t in UNITS and UNITS[t] < 10 and nxt in ("عشر", "عشره"):     # 11..19
+            cur += 10 + UNITS[t]; i += 1
+        elif t in ("احد", "اثنا", "اثني") and nxt in ("عشر", "عشره"):
+            cur += 10 + UNITS[t]; i += 1
+        elif t in ALLNUM:
+            cur += ALLNUM[t]
+        else:
+            return None
+        i += 1
+    return total + cur or None
+
+
+REF_FILLER = {"رقم", "الرقم", "العدد", "عدد", "المرقم", "بالرقم", "الكتاب", "كتاب", "الامر", "امر", "البيان", "هو", "ذي", "مال"}
+
+
+def _ref_num(toks):
+    if not toks: return None
+    if len(toks) == 1 and re.fullmatch(r"\w+(?:/\w+)*", toks[0]) and re.search(r"\d", toks[0]):
+        return toks[0]                                              # 44113 أو 1/19/344 أو ث/11324
+    if sum(t.isdigit() for t in toks) > 1:                         # «13000 4 7 2026»: عدد ثم تاريخ، لا عدد واحد
+        return None
+    v = spoken_int(" ".join(toks))
+    return str(v) if v else None
+
+
+def parse_ref(text, today):
+    """عدد الكتاب (وتاريخه إن قيل معه) ← Parsed((العدد، التاريخ أو None)).
+    يقبل: «44113»، «ثلاثة عشر ألف»، «44113 في 20/10/2026»، «13000 4 7 2026» (بلا «في»).
+    إذا التاريخ غير مفهوم يبقى العدد ويُسأل التاريخ وحده (بدل رفض الجواب كله)."""
+    n = re.sub(r"\s*/\s*", "/", norm(text))
+    toks = [t for t in n.split() if t not in REF_FILLER]
+    if not toks:
+        return retry("ما سمعت الرقم. قل الرقم فقط، مثل: 44113، أو اكتبه.")
+    if "في" in toks:
+        i = toks.index("في")
+        num_t, date_t = toks[:i], toks[i + 1:]
+    else:
+        num_t, date_t = toks, []
+    num = _ref_num(num_t)
+    if num is None and not date_t and len(toks) > 1:              # «13000 4 7 2026»: أول كلمة العدد والباقي التاريخ
+        num, date_t = _ref_num(toks[:1]), toks[1:]
+    if num is None:
+        return retry("ما فهمت الرقم. قل الرقم فقط، مثل: 44113، أو اكتبه.")
+    d = None
+    if date_t:
+        r = parse_date(" ".join(date_t), today)
+        d = r.value if r.status == "ok" else None
+    return Parsed("ok", (num, d), num + (f" في {d.day}/{d.month}/{d.year}" if d else ""))
+
+
 # ---------------- المدة ----------------
 def parse_days(text):
     n = norm(text)
