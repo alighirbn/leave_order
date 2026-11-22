@@ -354,6 +354,27 @@ class Assistant(OrdersMixin):
             if edit:
                 edit, jump = False, True
 
+    PRINT_Q = "هل تريد طباعته؟"
+
+    def can_print(self):
+        """الواجهة تطبع مباشرة؟ (الويب: نعم. الطرفية/الصوت تفتح الملف في Word للطباعة منه)."""
+        return False
+
+    def print_file(self, path):
+        """يطبع الملف؛ يرجع (نجح؟، رسالة)."""
+        return False, "الطباعة غير متاحة هنا."
+
+    def after_save(self, path):
+        """بعد الحفظ: يعلن الملف، ثم يسأل عن الطباعة إن كانت الواجهة تطبع."""
+        self.emit_trace(f"الملف: {path}")
+        opened = self.open_file(path)
+        self.say("تم الحفظ، وفتحت لك ملف الورد جاهزاً للطباعة." if opened
+                 else "تم الحفظ. الملف في مجلد أوردرز.")
+        if self.can_print() and self.confirm(self.PRINT_Q) == "yes":
+            self.say("جارٍ الطباعة…")
+            ok, msg = self.print_file(path)
+            self.say(msg)
+
     def run(self, similar=None):
         """similar: سجل أمر سابق من الأرشيف ← يبدأ بإجاباته (أمر مشابه)."""
         self.say("مرحباً. تستطيع أن تقول في أي وقت: رجوع، إعادة، أو إلغاء.")
@@ -373,10 +394,7 @@ class Assistant(OrdersMixin):
             else:
                 path = None
             if path:
-                self.emit_trace(f"الملف: {path}")
-                opened = self.open_file(path)
-                self.say("تم الحفظ، وفتحت لك ملف الورد جاهزاً للطباعة." if opened
-                         else "تم الحفظ. الملف في مجلد أوردرز.")
+                self.after_save(path)
             else:
                 self.say("تم الإلغاء.")
             ans = self.confirm("هل تريد كتابة أمر جديد؟")

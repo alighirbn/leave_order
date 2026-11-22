@@ -170,5 +170,21 @@ check("تغيير الاسم: من مكان سُئل من جديد", last_record
 # ---- 10) المنسب يُخمَّن «مكلف» في الإجازة ----
 check("فئة المنسب", AS.guess_category({"job_desc": "[معلم/معلمة] [منسب/منسبة] في مدرسة (النور)"}), "assigned")
 
+# ---- 11) بعد الحفظ: سؤال الطباعة (بطابعة وهمية، لا طباعة فعلية) ----
+class Printer(Scripted):
+    printed = None
+    def can_print(self): return True
+    def open_file(self, path): return False
+    def print_file(self, path):
+        self.printed = path; return True, "تمت الطباعة."
+for said, expect in ((["1"], True), (["2"], False)):
+    pr = Printer(list(said))
+    pr.after_save(p1)
+    check(f"سؤال الطباعة «{said[0]}»", (pr.printed == p1, pr.script), (expect, []))
+pr = Scripted([])                                   # واجهة لا تطبع (الطرفية): لا يُسأل
+pr.open_file = lambda path: False
+pr.after_save(p1)
+check("بدون طباعة: لا سؤال", pr.script, [])
+
 print(f"تعديل حقل وأمر مشابه: {total} فحص، المشاكل: {bad}")
 sys.exit(1 if bad else 0)

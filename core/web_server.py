@@ -425,6 +425,16 @@ class WebAssistant(Assistant):
         self._announce(path, kind, person)
         return path
 
+    # ---- الطباعة بعد الحفظ ----
+    def can_print(self):
+        return True
+
+    def print_file(self, path):
+        res, _ = print_docx(path)
+        if not res.get("ok"):
+            return False, res.get("error") or "تعذرت الطباعة."
+        return True, "تمت الطباعة" + (": نسختان على ورقة واحدة." if res.get("two_up") else ".")
+
     def _announce(self, path, kind, person):
         self.session.push("file", name=path.name, url="/api/file/" + quote(path.name),
                           kind=kind, person=person,
