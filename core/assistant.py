@@ -337,7 +337,7 @@ class Assistant(OrdersMixin):
                 if edit or jump:
                     edit, jump = False, True          # أثناء التعديل: رجوع = العودة للمعاينة
                 elif i == 0:
-                    self.say("هذا أول سؤال.")
+                    return BACK                       # رجوع من أول سؤال ← قائمة أنواع الأوامر
                 else:
                     i, back = i - 1, True
                 continue
@@ -404,6 +404,9 @@ class Assistant(OrdersMixin):
                 path = self.run_orders(ids, prefill)
             else:
                 path = None
+            if path == BACK:                  # «رجوع» من أول سؤال: اختيار النوع من جديد (اختار نوعاً خطأ)
+                self.say("رجعنا لاختيار نوع الأمر.")
+                continue
             if path:
                 self.after_save(path)
             else:

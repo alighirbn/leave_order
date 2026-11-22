@@ -618,7 +618,7 @@ class OrdersMixin:
             if r == CANCEL: return None
             if r == BACK:
                 if edit or jump: edit, jump = False, True        # أثناء التعديل: رجوع = العودة للمعاينة
-                elif i == 0: self.say("هذا أول سؤال.")
+                elif i == 0: return BACK                         # رجوع من أول سؤال ← قائمة أنواع الأوامر
                 else: i, back = i - 1, True
                 continue
             if back and r.auto and i > 0:

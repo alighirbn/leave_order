@@ -191,5 +191,16 @@ pr.open_file = lambda path: False
 pr.after_save(p1)
 check("بدون طباعة: لا سؤال", pr.script, [])
 
+# ---- 12) «رجوع» من أول سؤال ← قائمة أنواع الأوامر (اختار نوعاً خطأ) ----
+class Said(Scripted):
+    def say(self, t): self.said.append(t)
+q = Said(["5", "رجوع", "إلغاء", "2"])          # اكمال نصاب ← رجوع ← (القائمة) إلغاء ← أمر جديد؟ لا
+q.said = []
+q.run()
+check("رجوع من أول سؤال: كل الكلام مستهلك", q.script, [])
+check("رجوع من أول سؤال: رجع لقائمة الأنواع", ("رجعنا لاختيار نوع الأمر." in q.said, q.said.count("أي نوع أمر تريد؟")), (True, 2))
+q = Scripted(["رجوع"])
+check("الإجازة: رجوع من أول سؤال", q.run_one(), BACK)
+
 print(f"تعديل حقل وأمر مشابه: {total} فحص، المشاكل: {bad}")
 sys.exit(1 if bad else 0)
