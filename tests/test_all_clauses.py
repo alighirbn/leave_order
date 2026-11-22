@@ -21,29 +21,36 @@ ANS = dict(
     hospital="مستشفى الحكيم العام", leave_days=28, from_date=date(2026, 10, 18), staff="contract",
     work_place={"name": "هاجر للتعليم المسرع", "kind": "مدرسة"}, leave_type="maternity")
 RES = re.compile(r"[{}\[\]<>]|None")
-BAD = re.compile(r"[{}\[\]<>]|None|  |\s\.")
-ids = list(SPEC["clauses"])
-combos = [[i] for i in ids] + [[a, b] for a, b in itertools.permutations(ids, 2)
-                              if SPEC["clauses"][a]["kind"] == SPEC["clauses"][b]["kind"]
-                              and not (SPEC["clauses"][a].get("solo") or SPEC["clauses"][b].get("solo"))]
-# كل متغيّرات المقاطع (مثل أنواع قطع الإجازة) + نوع حر
-for cid, c in SPEC["clauses"].items():
-    if c.get("variant_field"):
-        for v in list(c["variants"]) + ["حج"]:
-            combos.append(([cid], {c["variant_field"]: v}))
-combos = [x if isinstance(x, tuple) else (x, {}) for x in combos]
-bad = 0
-for c, extra in combos:
-    try:
-        o = build_order(c, {**ANS, **extra}, issue_date=date(2026, 10, 25))
-    except Exception as e:
-        print("✘", c, type(e).__name__, e)
-        bad += 1
-        continue
-    for t in [o["subject"], o["preamble"], *o["paras"], *o["copies"]]:
-        if (RES if t in o["copies"] else BAD).search(t):
-            print("✘", c, "→", t)
+
+
+def main():
+    BAD = re.compile(r"[{}\[\]<>]|None|  |\s\.")
+    ids = list(SPEC["clauses"])
+    combos = [[i] for i in ids] + [[a, b] for a, b in itertools.permutations(ids, 2)
+                                  if SPEC["clauses"][a]["kind"] == SPEC["clauses"][b]["kind"]
+                                  and not (SPEC["clauses"][a].get("solo") or SPEC["clauses"][b].get("solo"))]
+    # كل متغيّرات المقاطع (مثل أنواع قطع الإجازة) + نوع حر
+    for cid, c in SPEC["clauses"].items():
+        if c.get("variant_field"):
+            for v in list(c["variants"]) + ["حج"]:
+                combos.append(([cid], {c["variant_field"]: v}))
+    combos = [x if isinstance(x, tuple) else (x, {}) for x in combos]
+    bad = 0
+    for c, extra in combos:
+        try:
+            o = build_order(c, {**ANS, **extra}, issue_date=date(2026, 10, 25))
+        except Exception as e:
+            print("✘", c, type(e).__name__, e)
             bad += 1
-            break
-print(f"{len(combos)} تركيبة، المشاكل: {bad}")
-sys.exit(1 if bad else 0)
+            continue
+        for t in [o["subject"], o["preamble"], *o["paras"], *o["copies"]]:
+            if (RES if t in o["copies"] else BAD).search(t):
+                print("✘", c, "→", t)
+                bad += 1
+                break
+    print(f"{len(combos)} تركيبة، المشاكل: {bad}")
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

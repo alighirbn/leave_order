@@ -262,6 +262,28 @@ class Assistant(OrdersMixin):
             kw.update(deputy_name=d["name"], deputy_female=self.female_of(d, A, "deputy_gender"))
         return kw
 
+    def draft(self, A, current):
+        """المسودة الحية للإجازة الاعتيادية (انظر OrdersMixin.draft_o)."""
+        try:
+            from core.dialog import ph_mark, FIELD_LABELS
+            from core.leave import copies_for
+            val = lambda k: A[k].value if isinstance(A.get(k), Parsed) else None
+            row, cat, dep = val("name"), val("category"), val("deputy")
+            female = bool(row and (row.get("gender") or "gender" in A) and self.female_of(row, A, "gender"))
+            days, place = val("days"), val("place")
+            body = build_body(name=(row or {}).get("name"), female=female, category=cat, start=val("start"), days=days,
+                              place=(place or {}).get("name", ""), deputy_name=(dep or {}).get("name", ""),
+                              deputy_female=bool(dep and (dep.get("gender") or "deputy_gender" in A)
+                                                 and self.female_of(dep, A, "deputy_gender")),
+                              ph=lambda k: ph_mark(k.lstrip("~"), k.startswith("~")))
+            sname, stitle = signer_for(days, date.today()) if days else ("", "")
+            self.show_draft({"kind": "leave", "subject": "إجازة اعتيادية", "preamble": "", "paras": [body], "exec": "",
+                             "signer_name": sname, "signer_title": stitle,
+                             "copies": copies_for(cat, val("staff")) if cat else [],
+                             "current": current, "labels": FIELD_LABELS})
+        except Exception as e:                 # المسودة للعرض فقط
+            sys.stderr.write(f"[draft] {type(e).__name__}: {e}\n")
+
     def preview(self, A):
         try:
             kw = self.build_kwargs(A)
@@ -314,6 +336,7 @@ class Assistant(OrdersMixin):
                 i = next((j for j, k in enumerate(keys) if k not in A), len(keys))
             if i >= len(keys):
                 jump = False
+                self.draft(A, None)
                 r = self.preview(A)
                 if r == "approve":
                     return self.save(A)
@@ -327,6 +350,7 @@ class Assistant(OrdersMixin):
                 i, back = len(keys) - 1, True
                 continue
             self._editing = edit
+            self.draft(A, keys[i])
             try:
                 r = self.step(keys[i], A)
             finally:

@@ -95,24 +95,37 @@ def ministerial_ref(d: date) -> str:
     return ref
 
 # ---------- توليد النص ----------
-def build_body(*, name, female, category, start, days, place="", deputy_name="", deputy_female=False):
-    c = CATEGORIES[category]
+def build_body(*, name, female, category, start, days, place="", deputy_name="", deputy_female=False, ph=None):
+    """ph (مسودة حية في الويب): key → علامة للحقل الناقص بدل الخطأ. بدونه كل الحقول مطلوبة."""
+    if ph is not None and category not in CATEGORIES:       # الفئة بعد ما اختيرت: الصيغة العامة
+        c = dict(job=(ph("category"), ph("category")), place=True, has_year=True, deputy=False, ref_extra="")
+    else:
+        c = CATEGORIES[category]
+    ref_day = start or date.today()
+    if ph is not None:
+        name = name or ph("name")
     sir = "السيدة" if female else "السيد"
     mnh = "منحها" if female else "منحه"
     rsd = "رصيدها" if female else "رصيده"
     job = c["job"][1 if female else 0]
     if c["place"]:
-        if not place: raise ValueError("اسم المدرسة/المركز مطلوب لهذه الفئة")
+        if not place:
+            if ph is None: raise ValueError("اسم المدرسة/المركز مطلوب لهذه الفئة")
+            place = ph("place")
         job += f" ({place})"
+    dur = duration_words(days) if days else ph("days")
     s = (f"استناداً للصلاحيات المخولين بها بموجب قانون محو الامية رقم (23) لسنة 2011 "
-         f"والامر الوزاري المرقم ({ministerial_ref(start)}) المتضمن صلاحيات{c['ref_extra']} "
+         f"والامر الوزاري المرقم ({ministerial_ref(ref_day)}) المتضمن صلاحيات{c['ref_extra']} "
          f"وبناءً على الطلب المقدم من قبل {sir} ({name}) {job} "
-         f"تقرر {mnh} اجازة اعتيادية لمدة ({duration_words(days)})")
+         f"تقرر {mnh} اجازة اعتيادية لمدة ({dur})")
     if c["has_year"]:
-        s += f" من {rsd} السنوي للعام الدراسي ({academic_year(start)})"
-    s += f" ابتداءً من يوم {day_name(start)} الموافق ({fmt_date(start)})"
+        s += f" من {rsd} السنوي للعام الدراسي ({academic_year(ref_day)})"
+    s += (f" ابتداءً من يوم {day_name(start)} الموافق ({fmt_date(start)})" if start
+          else f" ابتداءً من يوم {ph('~start')} الموافق ({ph('start')})")
     if c["deputy"]:
-        if not deputy_name: raise ValueError("اسم المعاون مطلوب لمدير المدرسة")
+        if not deputy_name:
+            if ph is None: raise ValueError("اسم المعاون مطلوب لمدير المدرسة")
+            deputy_name = ph("deputy")
         d_sir = "السيدة" if deputy_female else "السيد"
         d_job = "معاونة" if deputy_female else "معاون"
         s += f" وتخويل {d_sir} ({deputy_name}) {d_job} المدرسة بإدارة شؤون المدرسة خلال مدة الاجازة"

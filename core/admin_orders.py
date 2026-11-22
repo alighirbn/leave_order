@@ -44,17 +44,22 @@ def keys_of(text):
     return req, opt
 
 
-def fill(text, a):
+def fill(text, a, draft=None):
+    """draft (للمسودة الحية في الويب): {"ph": key→نص علامة, "show": key→هل يُظهر مقطعاً اختيارياً ناقصاً}.
+    بدونه: الحقل المطلوب الناقص خطأ. معه: يصير علامة ⟦حقل⟧ بدل الخطأ."""
+    val = (lambda k: str(a[k]) if a.get(k) else draft["ph"](k)) if draft else (lambda k: str(a[k]))
+
     def opt(m):
         ks = _KEY.findall(m[1])
-        if any(not a.get(k) for k in ks):
+        miss = [k for k in ks if not a.get(k)]
+        if miss and not (draft and all(draft["show"](k) for k in miss)):
             return ""
-        return _KEY.sub(lambda mm: str(a[mm[1]]), m[1])
+        return _KEY.sub(lambda mm: val(mm[1]), m[1])
     text = _OPT.sub(opt, text)
     miss = [k for k in _KEY.findall(text) if not a.get(k)]
-    if miss:
+    if miss and not draft:
         raise KeyError("حقول ناقصة: " + "، ".join(sorted(set(miss))))
-    return _KEY.sub(lambda m: str(a[m[1]]), text)
+    return _KEY.sub(lambda m: val(m[1]), text)
 
 
 def place_text(p):
@@ -198,7 +203,8 @@ def default_signer(ids, ans):
     return c["signer"]
 
 
-def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=None):
+def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=None, draft=None):
+    """draft: مسودة من إجابات ناقصة (انظر fill) — للعرض الحي فقط، لا للحفظ."""
     issue = issue_date or date.today()
     cl = _clauses(ids)
     follow = cl[0]["kind"] == "followup"
@@ -206,12 +212,12 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
     a, female = _prep(ids, ans, bs, issue)
 
     if follow:
-        preamble = fill(preamble_of(cl[0], ans), g_all(a, female))
+        preamble = fill(preamble_of(cl[0], ans), g_all(a, female), draft)
     else:
-        parts = [fill(SPEC["basis"][b], g_all(a, female)) for b in bs]
+        parts = [fill(SPEC["basis"][b], g_all(a, female), draft) for b in bs]
         preamble = " و".join(parts) + " تقرر: -"
     last = len(cl) - 1      # «note» عبارة ختامية تُضاف على آخر فقرة فقط
-    paras = [fill(g(t, female), g_all(a if i == last else {k: v for k, v in a.items() if k != "note"}, female))
+    paras = [fill(g(t, female), g_all(a if i == last else {k: v for k, v in a.items() if k != "note"}, female), draft)
              for i, c in enumerate(cl) for t in text_of(c, ans)]
     paras = [re.sub(r"\s+\.", ".", re.sub(r"\s+", " ", p)).strip() for p in paras]
     preamble = re.sub(r"\s+", " ", g(preamble, female)).strip()
@@ -237,7 +243,7 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
         elif v == "AUTO_STAFF":
             v = {**SPEC["staff_copies"], **vr.get("staff_copies", {})}.get(ans.get("staff") or "literacy")
         if v: copies.append(v)
-    return dict(subject=" و".join(fill(c.get("subject", c["title"]), a) for c in cl), preamble=preamble, paras=paras,
+    return dict(subject=" و".join(fill(c.get("subject", c["title"]), a, draft) for c in cl), preamble=preamble, paras=paras,
                 exec=SPEC["exec"][ex], signer_title=sg["title"], signer_name=name or "",
                 sign_month=str(issue.month), sign_year=str(issue.year), copies=copies)
 

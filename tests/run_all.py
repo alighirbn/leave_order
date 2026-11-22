@@ -3,7 +3,7 @@
 import os, subprocess, sys
 from pathlib import Path
 
-TESTS = ["test_parsers.py", "test_all_clauses.py", "test_question_order.py", "test_place_order.py", "test_people.py", "test_edit_similar.py", "test_archive.py", "test_dialog.py"]
+TESTS = ["test_parsers.py", "test_all_clauses.py", "test_question_order.py", "test_place_order.py", "test_people.py", "test_edit_similar.py", "test_archive.py", "test_draft.py", "test_dialog.py"]
 here = Path(__file__).resolve().parent
 env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
 failed = []

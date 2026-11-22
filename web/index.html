@@ -60,7 +60,7 @@
 
   <main class="main">
     <header class="topbar">
-      <button class="icon-btn only-mobile" id="menuBtn" aria-label="القائمة">
+      <button class="icon-btn" id="menuBtn" aria-label="إظهار أو إخفاء القائمة الجانبية" title="إظهار/إخفاء القائمة الجانبية">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
 
@@ -73,6 +73,10 @@
       </div>
 
       <div class="tools">
+        <button class="icon-btn doc-toggle" id="docToggle" title="إظهار/إخفاء الكتاب" aria-label="إظهار أو إخفاء الكتاب" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
+          <span>الكتاب</span>
+        </button>
         <button class="icon-btn" id="clearChatBtn" title="مسح المحادثة والبدء من جديد" aria-label="مسح المحادثة">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg>
         </button>
@@ -96,6 +100,8 @@
       </div>
     </header>
 
+    <div class="workspace" id="workspace">
+    <div class="chat-pane">
     <section class="chat" id="chat" aria-live="polite"></section>
 
     <div class="composer-shell">
@@ -116,6 +122,44 @@
         </button>
       </form>
       <div class="composer-hint">Enter للإرسال · زر «رجوع» يرجعك للسؤال السابق · ويمكنك قول «رجوع» أو «إلغاء» في أي وقت</div>
+    </div>
+    </div>
+
+    <!-- الكتاب الحي: يُكتب أمامك مع كل جواب -->
+    <aside class="doc-pane" id="docPane" aria-label="الكتاب">
+      <div class="doc-head">
+        <div class="doc-state" id="docState"><span class="doc-dot"></span><span id="docStateText">بانتظار نوع الأمر</span></div>
+        <div class="doc-actions" id="docActions" hidden>
+          <button class="btn ghost sm" type="button" id="docOpen">فتح في Word</button>
+          <button class="btn primary sm" type="button" id="docPrint">طباعة</button>
+        </div>
+        <button class="icon-btn doc-close" id="docClose" type="button" aria-label="إغلاق الكتاب" title="رجوع للمحادثة">✕</button>
+      </div>
+      <div class="doc-progress"><i id="docBar"></i></div>
+      <div class="doc-scroll" id="docScroll">
+        <article class="paper" id="paper">
+          <header class="lh">
+            <div class="lh-side">
+              <span>المديرية العامة للتربية في محافظة</span>
+              <span>النجف الاشرف</span>
+              <span>قسم محو الأمية</span>
+              <span>الشعبة : الشؤون الادارية والمالية والقانونية</span>
+            </div>
+            <div class="lh-mid">
+              <span>بسمـــه تعالى</span>
+              <img src="/static/eagle.jpg" alt="">
+              <span>جمهورية العراق</span>
+              <span>وزارة التربية</span>
+            </div>
+            <div class="lh-side lh-left">
+              <span>العدد : 1/19/</span>
+              <span id="lhDate">التاريخ :&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;/</span>
+            </div>
+          </header>
+          <div class="paper-body" id="paperBody"></div>
+        </article>
+      </div>
+    </aside>
     </div>
   </main>
 

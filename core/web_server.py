@@ -425,6 +425,10 @@ class WebAssistant(Assistant):
         self._announce(path, kind, person)
         return path
 
+    # ---- المسودة الحية: الكتاب بجانب المحادثة ----
+    def show_draft(self, doc):
+        self.session.push("draft", doc=doc)
+
     # ---- الطباعة بعد الحفظ ----
     def can_print(self):
         return True

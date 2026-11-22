@@ -217,8 +217,51 @@ def parse_signer(text):
     return retry("قل: مدير القسم، المدير العام، أو بالوكالة. أو تخطي.")
 
 
+def ph_mark(key, mute=False):
+    """علامة حقل ناقص في المسودة الحية: ⟦حقل⟧ (و⟦~حقل⟧ لحقل مشتق يُعرض خافتاً، مثل اسم اليوم)."""
+    return f"⟦{'~' if mute else ''}{key}⟧"
+
+
 class OrdersMixin:
     _editing = False          # يُسأل حقل اختير من «تعديل حقل»: لا اعتماد تلقائي للمحفوظ/الافتراضي
+
+    # ---------- المسودة الحية (الويب يعرض الكتاب بجانب المحادثة) ----------
+    def show_draft(self, doc):
+        """doc: نص الكتاب الحالي بعلامات ⟦حقل⟧ للناقص، أو None = لا أمر جارٍ. الطرفية/الصوت لا تعرضه."""
+
+    def draft_o(self, ids, A, current):
+        """يبني الأمر من الإجابات الحالية (الناقص علامات) ويرسله لـ show_draft. لا يوقف الحوار أبداً."""
+        try:
+            vf = O.SPEC["clauses"][ids[0]].get("variant_field")
+            derived = {"days_text": "days", "leave_days_text": "leave_days", "variant_title": vf, "variant_phrase": vf}
+
+            def src(k):
+                mute = k.endswith("_day")
+                k = k[:-4] if mute else k
+                return derived.get(k, k), mute
+            ans = {k: r.value for k, r in A.items()
+                   if isinstance(r, Parsed) and r.value not in (None, "") and k not in ("gender", "signer")}
+            female = bool(female_in(A))
+            person = dict(A["person"].value) if "person" in A else {}
+            person["gender"] = "f" if female else "m"
+            person.setdefault("name", "")
+            if not person["name"]: person["name"] = ph_mark("person")
+            ans["person"] = person
+            if "job_desc" not in ans:
+                known = person.get("job_desc") or ""
+                ans["job_desc"] = O.g(known, female) if known else ph_mark("job_desc")
+            if "prev_content" in ans and norm(ans["prev_content"]).startswith("اجازه"):
+                ans["prev_for"] = True
+            sg = A["signer"].value if "signer" in A else None
+            ctx = O.build_order(ids, ans, signer=sg, issue_date=date.today(),
+                                draft={"ph": lambda k: ph_mark(*src(k)), "show": lambda k: src(k)[0] == current})
+            self.show_draft({"kind": "orders", "subject": ctx["subject"], "preamble": ctx["preamble"],
+                             "paras": ctx["paras"], "exec": ctx["exec"], "signer_name": ctx["signer_name"],
+                             "signer_title": ctx["signer_title"], "copies": ctx["copies"],
+                             "current": current, "labels": FIELD_LABELS})
+        except Exception as e:                 # المسودة للعرض فقط
+            import sys
+            sys.stderr.write(f"[draft] {type(e).__name__}: {e}\n")
 
     # ---------- التجهيز ----------
     def init_orders(self, data, data_path):
@@ -257,6 +300,7 @@ class OrdersMixin:
 
     def choose_type(self):
         """يرجع ('leave', None) أو ('orders', ids) أو (None, None) عند الإلغاء."""
+        self.show_draft(None)
         while True:
             self.emit_trace("   اكتب رقماً، أو أكثر للدمج مثل 7+6 (الأول هو الأساسي)، أو قل الاسم:")
             for i, (_, lab) in enumerate(TYPE_MENU, 1): self.emit_trace(f"   {i:>2}) {lab}")
@@ -600,6 +644,7 @@ class OrdersMixin:
                 i = next((j for j, k in enumerate(names) if k not in A), len(keys))
             if i >= len(keys):
                 jump = False
+                self.draft_o(ids, A, None)
                 r = self.preview_o(ids, A)
                 if r == "approve": return self.save_o(ids, A)
                 if r == CANCEL: return None
@@ -611,6 +656,7 @@ class OrdersMixin:
                 continue
             k, optional = keys[i]
             self._editing = edit
+            self.draft_o(ids, A, k)
             try:
                 r = self.step_o(k, optional, A)
             finally:

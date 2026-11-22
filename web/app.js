@@ -305,6 +305,99 @@
     }
   }
 
+  /* ----------------------------- الكتاب الحي ----------------------------- */
+  // الخادم يرسل نص الأمر بعد كل جواب؛ الحقل الناقص علامة ⟦حقل⟧ (و⟦~حقل⟧ خافتة مثل اسم اليوم)
+
+  const paperBody = $("#paperBody");
+  const docScroll = $("#docScroll");
+  const doc = { last: {}, maxMissing: 0, saved: null, active: false };
+
+  const escHtml = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  function withMarks(text, labels, current) {
+    return escHtml(text).replace(/⟦(~?)(\w+)⟧/g, (_, mute, k) => {
+      if (mute) return `<span class="ph mute${k === current ? " now" : ""}" data-k="${k}">…</span>`;
+      return `<span class="ph${k === current ? " now" : ""}" data-k="${k}">${escHtml(labels[k] || "…")}</span>`;
+    });
+  }
+
+  function setDocState(kind, text) {
+    const st = $("#docState");
+    st.className = "doc-state" + (kind ? " " + kind : "");
+    $("#docStateText").textContent = text;
+  }
+
+  function emptyPaper() {
+    paperBody.innerHTML = `<p class="p-title">أمر إداري</p>
+      <div class="doc-empty">اختر نوع الأمر، وسيُكتب الكتاب هنا أمامك ويكتمل مع كل جواب.</div>
+      <div class="sk short"></div><div class="sk"></div><div class="sk"></div><div class="sk mid"></div>
+      <div class="sk"></div><div class="sk mid"></div>`;
+  }
+
+  function renderDraft(d) {
+    $("#paper").querySelector(".stamp")?.remove();
+    $("#docActions").hidden = true;
+    doc.saved = null;
+    if (!d) {                                   // لا أمر جارٍ
+      doc.last = {}; doc.maxMissing = 0; doc.active = false;
+      emptyPaper();
+      setDocState("", "بانتظار نوع الأمر");
+      $("#docBar").style.width = "0";
+      return;
+    }
+    const L = d.labels || {};
+    const blocks = [];
+    const add = (id, cls, text) => text && blocks.push({ id, cls, html: withMarks(text, L, d.current), raw: text });
+    add("subject", "p-subject", "م / " + d.subject);
+    add("pre", "p-text", d.preamble);
+    (d.paras || []).forEach((t, i) => add("para" + i, "p-text", t));
+    add("exec", "p-exec", d.exec);
+
+    let html = `<p class="p-title">أمر إداري</p>`;
+    const changed = [];
+    for (const b of blocks) {
+      if (doc.active && doc.last[b.id] !== undefined && doc.last[b.id] !== b.raw) changed.push(b.id);
+      html += `<p class="${b.cls}" data-b="${b.id}">${b.html}</p>`;
+    }
+    if (d.signer_title || d.signer_name)
+      html += `<div class="p-sign"><b>${escHtml(d.signer_name || "")}</b>${escHtml(d.signer_title || "")}</div>`;
+    if ((d.copies || []).length)
+      html += `<div class="p-copies"><b>نسخة منه إلى:</b><ol>${d.copies.map((c) => `<li>${escHtml(c)}</li>`).join("")}</ol></div>`;
+    paperBody.innerHTML = html;
+    changed.forEach((id) => paperBody.querySelector(`[data-b="${id}"]`)?.classList.add("flash"));
+    doc.last = Object.fromEntries(blocks.map((b) => [b.id, b.raw]));
+    doc.active = true;
+
+    // التقدّم: كم بقي من الحقول (أكبر عدد ناقص شفناه بهذا الأمر = البداية)
+    const missing = new Set([...paperBody.querySelectorAll(".ph:not(.mute)")].map((x) => x.dataset.k)).size;
+    doc.maxMissing = Math.max(doc.maxMissing, missing);
+    const pct = doc.maxMissing ? Math.round(100 * (1 - missing / doc.maxMissing)) : 100;
+    $("#docBar").style.width = pct + "%";
+    setDocState("live", missing ? `يُكتب الآن · باقي ${missing}` : "اكتمل · راجعه واعتمده");
+
+    const now = paperBody.querySelector(".ph.now");          // الحقل الذي يُسأل الآن: نخليه بالنظر
+    if (now) {
+      const r = now.getBoundingClientRect(), box = docScroll.getBoundingClientRect();
+      if (r.top < box.top + 40 || r.bottom > box.bottom - 40) now.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
+
+  function markSaved(name) {
+    doc.saved = name;
+    setDocState("done", "✓ تم الحفظ");
+    $("#docBar").style.width = "100%";
+    $("#docActions").hidden = false;
+    const st = el("div", "stamp", "تم الحفظ");
+    $("#paper").appendChild(st);
+  }
+
+  // تاريخ الترويسة: الشهر والسنة الحاليان (اليوم يُكتب باليد كما في الكتاب المطبوع)
+  (() => {
+    const d = new Date();
+    $("#lhDate").innerHTML = `التاريخ :&nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;${d.getMonth() + 1}&nbsp;/&nbsp;${d.getFullYear()}`;
+  })();
+  emptyPaper();
+
   /* ----------------------------- الأحداث ----------------------------- */
 
   function handleEvent(ev) {
@@ -326,9 +419,14 @@
         addPreview(ev);
         break;
       }
+      case "draft": {
+        renderDraft(ev.doc);
+        break;
+      }
       case "file": {
         hideTyping();
         addFile(ev);
+        markSaved(ev.name);
         loadHistory();
         break;
       }
@@ -395,6 +493,7 @@
 
   function hardReset(started) {
     chat.innerHTML = "";
+    renderDraft(null);
     typingEl = null;
     cancelAutoMic();
     state.cursor = 0;
@@ -983,7 +1082,33 @@
   function openSidebar() { app.classList.add("sidebar-open"); }
   function closeSidebar() { app.classList.remove("sidebar-open"); }
 
-  menuBtn.addEventListener("click", openSidebar);
+  const wide = () => matchMedia("(min-width: 1025px)").matches;
+  // الشاشة العريضة: الشريط يُطوى ويُفتح (ويتذكر)، والضيقة: يطلع فوق المحتوى
+  if (store.get("ui.sidebar", "1") === "0") app.classList.add("sidebar-collapsed");
+  menuBtn.addEventListener("click", () => {
+    if (!wide()) return openSidebar();
+    const off = app.classList.toggle("sidebar-collapsed");
+    store.set("ui.sidebar", off ? "0" : "1");
+  });
+
+  // الكتاب: يُظهر ويُخفى (العريضة: نصف الشاشة، الضيقة: فوق المحادثة)
+  const docToggle = $("#docToggle");
+  function syncDocBtn() {
+    const on = wide() ? !app.classList.contains("doc-hidden") : app.classList.contains("doc-open");
+    docToggle.classList.toggle("active", on);
+    docToggle.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  if (store.get("ui.doc", "1") === "0") app.classList.add("doc-hidden");
+  docToggle.addEventListener("click", () => {
+    if (wide()) store.set("ui.doc", app.classList.toggle("doc-hidden") ? "0" : "1");
+    else app.classList.toggle("doc-open");
+    syncDocBtn();
+  });
+  $("#docClose").addEventListener("click", () => { app.classList.remove("doc-open"); syncDocBtn(); });
+  matchMedia("(min-width: 1025px)").addEventListener("change", syncDocBtn);
+  syncDocBtn();
+  $("#docOpen").addEventListener("click", () => doc.saved && openInWord(doc.saved));
+  $("#docPrint").addEventListener("click", (e) => doc.saved && printFile(doc.saved, e.currentTarget));
   scrim.addEventListener("click", closeSidebar);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSidebar(); });
 

@@ -70,7 +70,7 @@ models/              ar_JO-kareem-medium.onnx (صوت Piper عربي)
 orders/              الملفات الناتجة + archive.csv (إجازات) + archive_orders.csv (أوامر) + archive.jsonl (إجابات كل أمر لـ «أمر مشابه»)
 backups/             نسخ مؤرخة من data.json قبل كل تعديل
 samples/             نماذج ورد حقيقية مرجعية (إجازات، انفكاك ومباشرة، تقاعد...) — ليست جزءاً من الكود
-tests/               run_all.py, test_parsers.py, test_place_order.py, test_people.py, test_edit_similar.py, test_archive.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
+tests/               run_all.py, test_draft.py, test_parsers.py, test_place_order.py, test_people.py, test_edit_similar.py, test_archive.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
 tools/               import_staff.py (استيراد xlsx بدون openpyxl — openpyxl غير مثبت)
 ```
 
@@ -320,6 +320,13 @@ regular (استناد الأمر الوزاري، مدير القسم)، sick (�
 - لوحتا «الموظفون» و«الأرشيف» (`web/manage.js`، أزرار تحت «أمر جديد»)، والرابط `/#people` أو `/#archive` يفتحهما مباشرة. `app.js` يعرّض `window.App`.
 - `pretty_file` يقرأ نوع الأمر من اسم الملف بأطول معرّف أولاً (كان `release_start` يظهر «انفكاك» واسم الشخص «start …»).
 - الخيارات المرقمة التي يطبعها `emit_trace` بصيغة `1) نعم  2) لا` تُحوّل تلقائياً لأزرار (`parse_options`).
+- **الكتاب الحي** (طلب المستخدم 2026-11-22): المحادثة بنصف الشاشة والكتاب بالنصف الآخر (`#docPane`، ورقة بترويسة القالب: نصوص header2.xml + النسر `web/eagle.jpg`)،
+  يتحدث بعد كل جواب. الحوار يستدعي `draft_o(ids, A, current)` (الأوامر) و`draft(A, current)` (الإجازة) قبل كل سؤال وقبل المعاينة، و`show_draft(None)` عند اختيار النوع؛
+  الويب يرسلها كحدث `draft` (الطرفية/الصوت لا تعرض). المحرك: `build_order(..., draft={ph, show})` و`fill(..., draft)` و`leave.build_body(..., ph=)`
+  تضع علامة `⟦حقل⟧` للناقص (`⟦~حقل⟧` خافتة للمشتق مثل اسم اليوم؛ `days_text`←`days`، `variant_*`←حقل المتغيّر)، والمقطع الاختياري يظهر فقط إذا كان حقله يُسأل الآن.
+  الواجهة: الحقل الحالي ينبض، والفقرة المتغيّرة تومض، وشريط تقدّم (باقي الحقول)، وختم «تم الحفظ» مع فتح/طباعة. `tests/test_draft.py` (110 فحص).
+  زر القائمة (`#menuBtn`) يطوي الشريط الجانبي بالشاشة العريضة (`sidebar-collapsed`، يتذكر)، وزر «الكتاب» (`#docToggle`) يخفيه (`doc-hidden`)؛
+  تحت 1025px الكتاب يطلع فوق المحادثة (`doc-open`).
 - **زر «رجوع» دائم الظهور** في شريط الكتابة (`#backBtn`، طلب المستخدم): يرسل «رجوع» (نفس قولها)، ومعطّل فقط أثناء انتظار رد المساعد.
   بعد انتهاء الأمر (سؤالا الطباعة و«أمر جديد؟») «رجوع» لا ينهي الجلسة: `Assistant.confirm_saved` يشرح (`SAVED_BACK`) ويعيد السؤال.
 - زر السلة في الشريط العلوي (`#clearChatBtn`) يمسح رسائل المحادثة ويبدأ جلسة جديدة (`startNewChat`)؛ يسأل للتأكيد فقط إذا كتب المستخدم شيئاً. سؤال النوع `TYPE_Q` مختصر: «أي نوع أمر تريد؟» (طلب المستخدم).
