@@ -24,7 +24,7 @@ from core.data import load_data
 from core.constants import BACK, CANCEL
 from core.parsers import loose_command, parse_command, parse_yes_no
 import core.admin_orders as O
-from core.paths import WEB, OUTPUT as ORDERS
+from core.paths import WHISPER_DEFAULT, WEB, OUTPUT as ORDERS
 
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -746,7 +746,7 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--no-browser", action="store_true", help="لا تفتح المتصفح تلقائياً")
-    ap.add_argument("--model", default=r"C:\whisper-small", help="مسار موديل faster-whisper للتعرف على الصوت")
+    ap.add_argument("--model", default=str(WHISPER_DEFAULT), help="مسار موديل faster-whisper للتعرف على الصوت")
     ap.add_argument("--no-whisper", action="store_true", help="بدون تعرف محلي (يستعمل تعرف المتصفح)")
     ap.add_argument("--no-tts", action="store_true", help="بدون صوت Piper (يستعمل صوت المتصفح)")
     a = ap.parse_args()

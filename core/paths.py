@@ -14,3 +14,5 @@ LEAVE_TEMPLATE = TEMPLATES / "template_leave.docx"
 ORDERS_TEMPLATE = TEMPLATES / "template_orders.docx"
 BASE_DOCX = TEMPLATES / "base.docx"
 PIPER_DEFAULT = MODELS / "ar_JO-kareem-medium.onnx"
+# موديل التعرف المحلي على الصوت: داخل مجلد النظام أولاً (فيكفي نسخ المجلد لحاسبة أخرى)، وإلا C:\whisper-small
+WHISPER_DEFAULT = MODELS / "whisper-small" if (MODELS / "whisper-small" / "model.bin").exists() else Path(r"C:\whisper-small")

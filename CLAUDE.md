@@ -22,6 +22,12 @@
 | `python core/router.py` | يطبع نتائج الموجّه لجمل تجريبية |
 | `python -m core.leave` / `python -m core.admin_orders` | يعيد بناء القوالب (`template_leave.docx` من `base.docx`، ثم `template_orders.docx` منه) — نادراً ما يلزم |
 
+### التثبيت على حاسبة أخرى
+`install.bat` (يتأكد من بايثون، يثبّت `requirements.txt` بالإصدارات المجرّبة، ينبّه إذا نقص موديل الصوت أو data.json، ويشغّل الاختبارات)،
+و`start.bat` يشغّل الويب. يُنسخ المجلد **بدون** `samples/` (1.9 GB) و`backups/` و`.git` إن أردت التخفيف.
+موديل whisper: `paths.WHISPER_DEFAULT` = `models/whisper-small` إن وُجد وإلا `C:\whisper-small` (464 MB؛ Google بكروم يعمل بدونه).
+يحتاج: Python 3.14 64-bit (Add to PATH)، Microsoft Word للطباعة والفحص، وكروم للتعرف عبر Google. ملفات .bat بنهايات CRLF وUTF-8 مع `chcp 65001`.
+
 ### الاختبارات — `python tests/run_all.py` يشغّلها كلها (شغّله بعد أي تعديل)
 | الأمر | يفحص |
 |---|---|

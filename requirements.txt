@@ -1,12 +1,15 @@
-faster-whisper
-sounddevice
-numpy
-rapidfuzz
-python-docx
-docxtpl
-arabic-reshaper
-python-bidi
-pyttsx3
-piper-tts
-text2tashkeel
-onnxruntime
+# الإصدارات المجرّبة على Python 3.14 (ويندوز 64 بت)
+faster-whisper==1.2.1
+ctranslate2==4.8.4
+av==19.0.2
+sounddevice==0.5.6
+numpy==2.5.4
+rapidfuzz==3.14.6
+python-docx==1.2.0
+docxtpl==0.20.2
+arabic-reshaper==3.0.1
+python-bidi==0.6.12
+pyttsx3==2.99
+piper-tts==1.8.0
+text2tashkeel==0.3.0a2
+onnxruntime==1.31.1

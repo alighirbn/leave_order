@@ -8,7 +8,7 @@ from core.constants import SAMPLE_RATE, TYPE_Q
 from core.data import load_data
 from core.dialog import QUESTIONS, TYPED_Q
 from core.admin_orders import g
-from core.paths import PIPER_DEFAULT
+from core.paths import WHISPER_DEFAULT, PIPER_DEFAULT
 
 FIXED_PROMPTS = [
     "مرحباً. تستطيع أن تقول في أي وقت: رجوع، إعادة، أو إلغاء.",
@@ -299,7 +299,7 @@ class VoiceAssistant(Assistant):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default=r"C:\whisper-small")
+    ap.add_argument("--model", default=str(WHISPER_DEFAULT))
     ap.add_argument("--device", type=int, default=None)
     ap.add_argument("--thr", type=float, default=None, help="عتبة الصوت يدوياً (الافتراضي: معايرة تلقائية)")
     ap.add_argument("--push", action="store_true", help="Enter للبدء والإيقاف")
