@@ -158,6 +158,7 @@
   function setAwaiting(on, hint = "") {
     const was = state.awaiting;
     state.awaiting = on;
+    if (on && !was) state.qid = (state.qid || 0) + 1;   // رقم السؤال الحالي: نتيجة مايك لسؤال سابق تُهمل
     if (!on) cancelAutoMic();
     if (on && !was) scheduleAutoMic();   // سؤال جديد: شغّل المايك تلقائياً
     if (on) {
@@ -308,6 +309,7 @@
     switch (ev.type) {
       case "say": {
         hideTyping();
+        if (listening || rec || recognizer) abortListening();   // لا نسجّل صوت القراءة أبداً
         addMessage("assistant", ev.text || "", ev);
         setOptions(ev.options || []);
         speak(ev.text || "");
@@ -355,6 +357,11 @@
     if (state.ended) { toast("ابدأ أمراً جديداً أولاً"); return; }
     if (!state.awaiting) { toast("انتظر رد المساعد…"); return; }
     if (!text) return;
+
+    // جاوب قبل ما تكمل القراءة (ضغط خيار أو كتب): نوقف الصوت ونسد المايك، وإلا يسجّل قراءة السؤال الجاي ويرسلها كجواب
+    stopSpeaking();
+    cancelAutoMic();
+    if (listening || rec || recognizer) abortListening();
 
     addMessage("user", text);
     input.value = "";
@@ -734,6 +741,13 @@
     if (recognizer) { try { recognizer.stop(); } catch {} }
   }
 
+  // يسد المايك ويهمل ما سُجّل (بدل stopListening التي ترسله كجواب)
+  function abortListening() {
+    restartLocal = false;
+    if (rec) { rec.discard = true; try { rec.recorder.stop(); } catch {} }
+    if (recognizer) { recognizer.discard = true; try { recognizer.abort(); } catch {} }
+  }
+
   /* الاختيار: بوجود الإنترنت تعرّف Google عبر كروم (أدق للعربي ويكتب أثناء الكلام)،
      وبدونه أو إذا فشل Google ← whisper المحلي. فشل الشبكة مرة يحوّل للمحلي حتى يرجع الاتصال. */
   let googleDown = false;
@@ -791,6 +805,8 @@
       }
     }
     const buf = new Float32Array(1024);
+    const myQ = state.qid;                 // السؤال الذي فُتح له المايك
+    const me = { recorder, discard: false };
     const t0 = performance.now();
     let heard = false, lastLoud = t0, noise = 0, nNoise = 0, peak = 0;
 
@@ -820,9 +836,10 @@
       clearInterval(timer);
       stream.getTracks().forEach((t) => t.stop());
       if (ctx) ctx.close().catch(() => {});
-      rec = null;
+      if (rec === me) rec = null;
       listening = false;
       micBtn.classList.remove("recording");
+      if (me.discard || state.qid !== myQ) return;      // أُلغي (جاوب بغيره) أو تغيّر السؤال
       if (!heard) {
         toast(peak < 0.003
           ? "المايك ما يوصله أي صوت. تأكد من اختيار المايك الصحيح بإعدادات كروم وويندوز."
@@ -830,17 +847,17 @@
         if (!state.ended) setStatus(state.awaiting ? "ينتظر ردك" : "يفكّر…", state.awaiting ? "" : "busy");
         return;
       }
-      upload(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }));
+      upload(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }), myQ);
     };
 
-    rec = { recorder };
+    rec = me;
     recorder.start(250);
     listening = true;
     micBtn.classList.add("recording");
     setStatus("أستمع… (محلي، يتوقف وحده لما تسكت)", "busy");
   }
 
-  async function upload(blob) {
+  async function upload(blob, myQ) {
     setStatus(local.ok ? "أحوّل الصوت لنص…" : "أحمّل موديل الصوت أول مرة، لحظات…", "busy");
     try {
       const res = await fetch("/api/transcribe", {
@@ -849,6 +866,7 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) { toast(data.error || "تعذر تحويل الصوت لنص."); return; }
       local.ok = true;
+      if (state.qid !== myQ) return;                    // التحويل خلص بعد ما تغيّر السؤال: نهمله
       const text = (data.text || "").trim();
       if (!text) { toast("ما فهمت الكلام. أعد أو اكتب الجواب."); return; }
       input.value = text;
@@ -874,7 +892,9 @@
   }
 
   function startRecognition() {
-    recognizer = new Recognition();
+    const r = new Recognition();
+    recognizer = r;
+    const myQ = state.qid;          // السؤال الذي فُتح له المايك
     let finished = false;           // بعد النص النهائي نتجاهل أي نتيجة متأخرة (كانت ترجع النص للخانة وتوقف المايك التلقائي)
     recognizer.lang = micLang;
     recognizer.interimResults = true;
@@ -888,7 +908,8 @@
     };
 
     recognizer.onresult = (e) => {
-      if (finished) return;
+      if (finished || r.discard || state.qid !== myQ) return;   // أُلغي أو تغيّر السؤال
+
       let text = "";
       let final = false;
       for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -900,7 +921,7 @@
         finished = true;
         const value = input.value;
         try { recognizer && recognizer.stop(); } catch {}   // نسد الجلسة فوراً حتى يگدر المايك يشتغل للسؤال الجاي
-        setTimeout(() => { if (state.awaiting && value) send(value); }, 100);   // كان 350 مللي ثانية: تأخير بلا داعي
+        setTimeout(() => { if (state.awaiting && value && state.qid === myQ && !r.discard) send(value); }, 100);   // كان 350 مللي ثانية: تأخير بلا داعي
       }
     };
 
@@ -922,7 +943,7 @@
     };
 
     recognizer.onend = () => {
-      recognizer = null;
+      if (recognizer === r) recognizer = null;
       listening = false;
       if (restartLocal) {                       // فشل Google: نبدأ التسجيل المحلي مباشرة
         restartLocal = false;
