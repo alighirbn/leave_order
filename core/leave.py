@@ -181,6 +181,9 @@ def build_template(src=BASE_DOCX, out=LEAVE_TEMPLATE):
                 for r in p.runs:
                     if r.text.strip() == "aa":
                         r.text = ""
+    # 6) السطر الأخير: خط «ـــ…» واسم الطابع (يُلغى من كل الكتب)
+    from core.docx_tools import drop_footer_line
+    drop_footer_line(d)
     d.save(str(out))
     return out
 

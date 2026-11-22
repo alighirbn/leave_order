@@ -76,3 +76,20 @@ def compact_blank_lines(path, keep=3, keeps=None):
     if removed:
         d.save(str(path))
     return removed
+
+
+def drop_footer_line(doc):
+    """يحذف السطر الأخير الموروث من ملف الورد الأصلي: خط «ـــ…» واسم الطابع «علاء المظفر» (طلب المستخدم 2026-11-22).
+    إذا كانت الفقرة تحمل فاصل مقطع (sectPr) تُفرَّغ بدل الحذف حتى لا يتغير إعداد الصفحة. يرجع عدد الفقرات المعالجة."""
+    import re
+    from docx.oxml.ns import qn
+    n = 0
+    for p in list(doc.paragraphs):
+        t = p.text.strip()
+        if t and ("علاء المظفر" in t or re.fullmatch(r"[ـ_\-\s]{20,}", t)):
+            if p._p.find(qn("w:pPr")) is not None and p._p.find(qn("w:pPr")).find(qn("w:sectPr")) is not None:
+                for r in list(p.runs): r._r.getparent().remove(r._r)
+            else:
+                p._p.getparent().remove(p._p)
+            n += 1
+    return n
