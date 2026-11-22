@@ -28,6 +28,7 @@
 | `python tests/test_parsers.py` | المحلّلات بجمل ثابتة: التاريخ، المدة، الأرقام، أرقام الاختيار، أوامر التحكم، الفئة، الجنس، جهة الملاك، الأسماء، الموجّه. **آخر تشغيل: 174 حالة، 0 مشاكل**. أي خطأ فهم يُصلَّح: أضف جملته هنا |
 | `python tests/test_people.py` | صفحة الموظفين (تعديل/إضافة/إعادة تسمية/حذف)، تسجيل `manual`، حفظ الحوار لا يمسح تعديل الويب، ودمج الاستيراد ودمج المكرر (32 فحصاً) |
 | `python tests/test_edit_similar.py` | «تعديل حقل» من المعاينة (أوامر وإجازة، ومع تغيير الاسم والرجوع)، و«أمر مشابه» من `archive.jsonl` (39 فحصاً: ومنها سؤال الطباعة بعد الحفظ بطابعة وهمية، الاعتماد التلقائي للملاك والتوقيع، والرجوع فوقهما، وتغيير الاسم يمسح «من مكان») |
+| `python tests/test_archive.py` | حذف الأرشيف = نقل الكتاب وسطوره في السجلات الثلاثة إلى مجلد احتياطي (واحد والكل، على مجلد مؤقت) |
 | `python tests/test_place_order.py` | أرقام الأماكن ثابتة: المكان الجديد في الآخر، والترتيب يبقى بعد إعادة التحميل (على نسخة مؤقتة من fixture) |
 | `python tests/test_all_clauses.py` | يولّد كل مقطع وكل زوج مسموح ويتأكد أنه لا تبقى رموز قالب. **آخر تشغيل 2026-11-18: 188 تركيبة، 0 مشاكل** |
 | `python tests/test_question_order.py` | كل الأوامر ومتغيّراتها والإجازة الاعتيادية تسأل الاسم أولاً ثم (الجنس) ثم الوصف/الفئة. **آخر تشغيل: 28 حالة، 0 مشاكل** |
@@ -50,6 +51,7 @@ core/
   constants.py       BACK/CANCEL, SAMPLE_RATE=16000, تلميحات whisper (HINT_*), سؤال النوع TYPE_Q
   arabic_io.py       P() طباعة عربية بالطرفية (reshape+bidi)، n2w/digits_to_words أرقام←كلمات للنطق
   data.py            load_data/save_data/update_data (قفل DATA_LOCK + قراءة أحدث نسخة + نسخة احتياطية)، place_rows/add_place، mark_manual
+  archive.py         حذف من الأرشيف = نقل إلى backups/orders_<وقت>/ مع سطوره من archive.csv/archive_orders.csv/archive.jsonl
   people.py          صفحة الموظفين: search/places/save_person/delete_person، ودمج الاستيراد merge_import
   parsers.py         المحلّلات: norm(), Parsed, أوامر التحكم, الأرقام والمدة والتاريخ, الفئة, الجنس, NameIndex
   choices.py         nums()/pick_num()/menu_parser(): اختيار بالأرقام «1»، «١»، «الثاني»، «خمسة وعشرين»، «5+4»
@@ -68,7 +70,7 @@ models/              ar_JO-kareem-medium.onnx (صوت Piper عربي)
 orders/              الملفات الناتجة + archive.csv (إجازات) + archive_orders.csv (أوامر) + archive.jsonl (إجابات كل أمر لـ «أمر مشابه»)
 backups/             نسخ مؤرخة من data.json قبل كل تعديل
 samples/             نماذج ورد حقيقية مرجعية (إجازات، انفكاك ومباشرة، تقاعد...) — ليست جزءاً من الكود
-tests/               run_all.py, test_parsers.py, test_place_order.py, test_people.py, test_edit_similar.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
+tests/               run_all.py, test_parsers.py, test_place_order.py, test_people.py, test_edit_similar.py, test_archive.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
 tools/               import_staff.py (استيراد xlsx بدون openpyxl — openpyxl غير مثبت)
 ```
 
@@ -311,7 +313,10 @@ regular (استناد الأمر الوزاري، مدير القسم)، sick (�
   `POST /api/session` (محادثة جديدة)، `GET /api/history`، `GET /api/file/<name>.docx`، `POST /api/open {name}` (يفتح في Word عبر os.startfile)،
   `POST /api/print {name}`، `POST /api/transcribe`، `GET /api/voice`، `POST /api/tts {text}`.
 - `GET /api/people?q=&limit=`، `GET /api/places`، `POST /api/people/save {original, person}`، `POST /api/people/delete {name}`،
-  `GET /api/archive?q=&from=&to=` (كل الأوامر مع `similar` إن كانت إجاباته محفوظة)، `POST /api/session {similar: اسم الملف}` (أمر مشابه).
+  `GET /api/archive?q=&from=&to=` (كل الأوامر مع `similar` إن كانت إجاباته محفوظة)، `POST /api/session {similar: اسم الملف}` (أمر مشابه)،
+  `POST /api/archive/delete {name}` أو `{all: true}` (زر سلة لكل كتاب و«حذف الكل» في لوحة الأرشيف، مع تأكيد): **لا حذف نهائي**،
+  `core.archive.remove` ينقل الكتب وسطورها إلى `backups/orders_<وقت>/` (الملف المفتوح في Word يتعذر نقله ويُبلَّغ).
+  في 2026-11-22 نُقل كل الأرشيف (40 كتاباً) بطلب المستخدم إلى `backups/orders_20261122_131120_742645/`.
 - لوحتا «الموظفون» و«الأرشيف» (`web/manage.js`، أزرار تحت «أمر جديد»)، والرابط `/#people` أو `/#archive` يفتحهما مباشرة. `app.js` يعرّض `window.App`.
 - `pretty_file` يقرأ نوع الأمر من اسم الملف بأطول معرّف أولاً (كان `release_start` يظهر «انفكاك» واسم الشخص «start …»).
 - الخيارات المرقمة التي يطبعها `emit_trace` بصيغة `1) نعم  2) لا` تُحوّل تلقائياً لأزرار (`parse_options`).

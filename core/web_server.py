@@ -652,6 +652,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "error": "النص فارغ"}, 400)
             ok = MANAGER.current().send(text)
             return self._json({"ok": ok})
+        if path == "/api/archive/delete":            # {name} لكتاب واحد، أو {all: true} لكل الأرشيف ← مجلد احتياطي
+            from core import archive
+            if data.get("all"):
+                names = None
+            else:
+                name = str(data.get("name") or "")
+                if "/" in name or "\\" in name or not name.lower().endswith(".docx"):
+                    return self._json({"ok": False, "error": "اسم غير صالح"}, 400)
+                names = [name]
+            n, dest, failed = archive.remove(names, folder=ORDERS)
+            if failed and not n:
+                return self._json({"ok": False, "error": "تعذر النقل: الملف مفتوح في Word؟ أغلقه وأعد المحاولة."}, 409)
+            msg = f"نُقل {n} إلى المجلد الاحتياطي" + (f" (تعذر {len(failed)}: مفتوح في Word؟)" if failed else "")
+            return self._json({"ok": True, "moved": n, "failed": failed, "folder": dest.name if dest else "", "message": msg})
         if path == "/api/print":
             name = str(data.get("name") or "")
             if "/" in name or "\\" in name or not name.lower().endswith(".docx"):

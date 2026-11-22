@@ -245,6 +245,8 @@ button { color: inherit; }
 }
 .h-dl svg { width: 14px; height: 14px; }
 .h-dl:hover { background: var(--surface-2); color: var(--accent); }
+.h-dl.h-del:hover { background: var(--danger-soft); color: var(--danger); }
+#archiveDeleteAll { margin-inline-start: auto; }
 button.h-dl { border: 0; background: transparent; padding: 0; cursor: pointer; font: inherit; }
 button.h-dl:disabled, .btn:disabled { opacity: .5; cursor: wait; }
 

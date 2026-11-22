@@ -210,10 +210,33 @@
         const dl = el("a", "h-dl"); dl.href = it.url; dl.download = it.name; dl.title = "تنزيل"; dl.innerHTML = App.ICON.download;
         acts.appendChild(dl);
       }
+      acts.appendChild(iconBtn("h-dl h-del", "حذف", TRASH, () => deleteArchive({ name: it.name },
+        `حذف «${it.kind}» لـ ${it.person}؟\nيُنقل الكتاب إلى مجلد احتياطي (backups) ويختفي من الأرشيف.`)));
       row.appendChild(acts);
       archiveList.appendChild(row);
     });
   }
+
+  const TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg>';
+
+  /* الحذف = نقل إلى مجلد احتياطي في backups (يمكن استرجاعه يدوياً) */
+  async function deleteArchive(body, question) {
+    if (!confirm(question)) return;
+    try {
+      const data = await api("/api/archive/delete", body);
+      toast(data.message || "تم الحذف");
+    } catch (e) {
+      toast(e.message || "تعذر الحذف");
+    }
+    searchArchive();
+    App.refreshHistory && App.refreshHistory();
+  }
+  $("#archiveDeleteAll").addEventListener("click", async () => {
+    let total = 0;
+    try { total = (await api("/api/archive")).total || 0; } catch (e) { /* يكمل بالسؤال العام */ }
+    if (!total) { toast("الأرشيف فارغ"); return; }
+    deleteArchive({ all: true }, `حذف كل الأرشيف (${total} كتاب)؟\nتُنقل كلها إلى مجلد احتياطي في backups ويصير الأرشيف فارغاً.`);
+  });
 
   const refreshArchive = debounce(searchArchive, 200);
   [aq, afrom, ato].forEach((x) => x.addEventListener("input", refreshArchive));
