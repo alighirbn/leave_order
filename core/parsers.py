@@ -135,13 +135,21 @@ def find_month(toks):
                 if score > best[0]: best = (score, num, (i, i + size))
     return best if best[0] >= 78 else None
 
+# أيام نسبية (بعد norm): الفصحى والعراقية. «امس الاول»/«اول امس» = قبل يومين
+REL_DAYS = {
+    **dict.fromkeys(["اليوم", "هذا اليوم", "هسه", "الان"], 0),
+    **dict.fromkeys(["امس", "البارحه", "بارحه", "البارح", "امس الماضي"], -1),
+    **dict.fromkeys(["قبل البارحه", "قبل امس", "اول امس", "امس الاول", "اول البارحه", "قبل يومين"], -2),
+    **dict.fromkeys(["غدا", "غد", "بكره", "باجر", "الغد"], 1),
+    **dict.fromkeys(["بعد غد", "بعد غدا", "بعد بكره", "بعد باجر", "عقب باجر"], 2),
+}
+
+
 def parse_date(text, today):
     n = norm(text)
     if not n: return retry("ما سمعت التاريخ.")
-    d = None
-    if n in ("اليوم",): d = today
-    elif n in ("غدا", "بكره", "باجر", "غدا"): d = today + timedelta(days=1)
-    elif n in ("بعد غد", "بعد بكره", "بعد باجر"): d = today + timedelta(days=2)
+    rel = REL_DAYS.get(re.sub(r"^(يوم|في) ", "", n))          # «يوم امس»، «في البارحه»
+    d = today + timedelta(days=rel) if rel is not None else None
     if d is None:
         m = re.fullmatch(r"(\d{1,2})\s*/\s*(\d{1,2})(?:\s*/\s*(\d{2,4}))?", n) \
             or re.fullmatch(r"(\d{1,2}) (\d{1,2})(?: (\d{4}))?", n)
@@ -171,7 +179,7 @@ def parse_date(text, today):
                 day = words_to_int(" ".join(toks)) if toks else None
             last = toks == ["اخر"]
         if day is None or mon is None or not 1 <= day <= 31 or not 1 <= mon <= 12:
-            return retry("ما فهمت التاريخ. قل مثلاً: ثلاثة وعشرين أيلول، أو أول الشهر.")
+            return retry("ما فهمت التاريخ. قل مثلاً: اليوم، أمس، قبل البارحة، ثلاثة وعشرين أيلول، أو أول الشهر.")
         if year is None:
             # السنة تُختار أولاً (الأقرب ±6 أشهر) ثم يُتحقق من اليوم، حتى يُقبل 29 شباط للسنة الكبيسة القادمة
             year = today.year
