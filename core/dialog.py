@@ -5,7 +5,7 @@ import csv, json, re
 from datetime import date, datetime
 from pathlib import Path
 
-from core.parsers import Parsed, NameIndex, parse_command, parse_date, parse_ref, parse_days, parse_gender, norm, retry, loose_command, _DIG
+from core.parsers import Parsed, NameIndex, parse_command, parse_date, parse_ref, is_skip, parse_days, parse_gender, norm, retry, loose_command, _DIG
 import core.admin_orders as O
 from core.router import route
 from core.choices import nums, pick_num, menu_parser
@@ -132,6 +132,7 @@ TYPED_Q = {  # أرقام الكتب: سؤالان قصيران (العدد ثم
     "st_ref": "ما رقم البيان؟",
 }
 REF_DATE_Q = "وما تاريخه؟"
+SKIP_TIP = " (أو قل: تخطي)"     # السؤال الاختياري: «تخطي»، «0»، «بدون»، «ماكو»… (parsers.is_skip)
 HINT_REF = "44113 في 20/10/2026"
 ORDER = ["person", "job_desc", "staff", "leave_type", "after", "specialty", "prev_ref", "prev_content", "hospital", "letter_from", "letter_ref",
          "letter_content", "st_text", "st_ref", "free_basis", "requester", "role", "from_place", "to_place",
@@ -395,7 +396,7 @@ class OrdersMixin:
             if not self._editing:          # الافتراضي بلا سؤال؛ يُغيَّر من «تعديل حقل»
                 return self.auto_answer("الموقّع", None, "الافتراضي", SIGNERS[d])
             self.emit_trace("   1) مدير القسم    2) المدير العام    3) بالوكالة    0) كما هو")
-            fb = lambda t: Parsed("ok", None, "كما هو") if parse_command(t, ["skip"]) else parse_signer(t)
+            fb = lambda t: Parsed("ok", None, "كما هو") if is_skip(t) else parse_signer(t)
             return self.ask(f"من يوقّع الأمر؟ (الافتراضي: {SIGNERS[d]})",
                             menu_parser([("مدير القسم", "dept"), ("المدير العام", "dg"), ("بالوكالة", "dg_acting")],
                                         fb, skip=True, skip_label="كما هو"),
@@ -433,7 +434,7 @@ class OrdersMixin:
                 if c == "yes":
                     return Parsed("ok", {"name": saved["name"], "kind": saved.get("kind") or None}, saved["name"])
                 if c in (BACK, CANCEL): return c
-        q = gq(QUESTIONS[key], A) + (" (0 للتخطي)" if optional else "")
+        q = gq(QUESTIONS[key], A) + (SKIP_TIP if optional else "")
         if key in PLACE_KEYS:
             if self.place_rows:
                 for i, r in enumerate(self.place_rows, 1): self.emit_trace(f"   {i:>2}) {r['kind']} {r['name']}")
@@ -445,7 +446,9 @@ class OrdersMixin:
         else: parser, hint = self._free, None
         if optional:
             base = parser
-            parser = lambda t: Parsed("ok", None, "تخطي") if (nums(t) == [0] or parse_command(t, ["skip"])) else base(t)
+            parser = lambda t: Parsed("ok", None, "تخطي") if is_skip(t) else base(t)
+        if optional:
+            self.emit_trace("    0) تخطي")
         r = self.ask(q, parser, hint)
         if isinstance(r, Parsed) and key in PLACE_KEYS and r.value and not r.value.get("kind"):
             self.emit_trace("   1) مدرسة    2) مركز    3) قسم    4) ديوان/مديرية    5) أخرى    0) بدون تحديد")
@@ -465,8 +468,10 @@ class OrdersMixin:
             c = self.confirm(gq(f"[اختصاصه/اختصاصها] المحفوظ: {saved}. هل هو صحيح؟", A))
             if c == "yes": return Parsed("ok", saved, saved)
             if c in (BACK, CANCEL): return c
-        q = gq(QUESTIONS["specialty"], A) + (" (0 للتخطي)" if optional else "")
-        p = lambda t: Parsed("ok", None, "تخطي") if (optional and (nums(t) == [0] or parse_command(t, ["skip"]))) else self._free(t)
+        q = gq(QUESTIONS["specialty"], A) + (" (أو قل: بدون اختصاص)" if optional else "")
+        p = lambda t: Parsed("ok", None, "تخطي") if (optional and is_skip(t)) else self._free(t)
+        if optional:
+            self.emit_trace("    0) بدون اختصاص")
         return self.ask(q, p, None)
 
     def _job_desc(self, A):
