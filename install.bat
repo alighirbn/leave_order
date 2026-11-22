@@ -1,39 +1,47 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-echo ==== تثبيت نظام الأوامر والإجازات ====
+set PYTHONIOENCODING=utf-8
+echo ==== Installing: Orders and Leave System ====
 where python >nul 2>nul && goto :have_python
 if exist "wheels\python-3.14.10-amd64.exe" (
-  echo بايثون غير مثبت. جارٍ تثبيته من مجلد wheels ...
+  echo Python is not installed. Installing it from the wheels folder...
   "wheels\python-3.14.10-amd64.exe" /passive PrependPath=1 Include_test=0
   echo.
-  echo تم تثبيت بايثون. اغلق هذه النافذة وشغل install.bat مرة ثانية.
+  echo Python installed. CLOSE this window and run install.bat again.
   pause
   exit /b 0
 )
-echo لم اجد بايثون. ثبت Python 3.14 64-bit مع خيار "Add python.exe to PATH" ثم شغل هذا الملف مرة ثانية.
+echo Python not found. Install Python 3.14 64-bit with "Add python.exe to PATH", then run this file again.
 pause
 exit /b 1
 
 :have_python
 python --version
 if exist "wheels\*.whl" (
-  echo تثبيت المكتبات من مجلد wheels - بدون انترنت ...
-  python -m pip install --no-index --find-links wheels -r requirements.txt || goto :fail
+  echo Installing libraries from the wheels folder - no internet needed...
+  python -m pip install --no-index --find-links wheels -r requirements.txt -q || goto :fail
 ) else (
-  echo تثبيت المكتبات من الانترنت ...
-  python -m pip install -r requirements.txt || goto :fail
+  echo Installing libraries from the internet...
+  python -m pip install -r requirements.txt -q || goto :fail
 )
-if not exist "models\whisper-small\model.bin" if not exist "C:\whisper-small\model.bin" echo تنبيه: موديل الصوت المحلي غير موجود. انسخ مجلد whisper-small الى models\ (الصوت عبر Google بكروم يعمل بدونه).
-if not exist "data.json" echo تنبيه: data.json غير موجود. انسخه من الحاسبة القديمة (بيانات الموظفين).
-echo ---- فحص النظام ----
-python tests\run_all.py
+echo Libraries: OK
+if not exist "models\whisper-small\model.bin" if not exist "C:\whisper-small\model.bin" echo WARNING: local speech model missing. Copy the whisper-small folder into models\ (Google voice in Chrome works without it).
+if not exist "data.json" echo WARNING: data.json missing. Copy it from the old computer (staff data).
+echo Checking the system...
+python tests\run_all.py > install_log.txt 2>&1
+if errorlevel 1 (
+  echo System check: FAILED - open install_log.txt and send it.
+  pause
+  exit /b 1
+)
+echo System check: OK - all tests passed.
 echo.
-echo تم التثبيت. للتشغيل: اضغط مرتين على start.bat
+echo DONE. To start: double-click start.bat
 pause
 exit /b 0
 
 :fail
-echo فشل تثبيت المكتبات. اذا كان مجلد wheels غير موجود تأكد من الانترنت.
+echo Installing libraries FAILED. If the wheels folder is missing, check the internet connection.
 pause
 exit /b 1

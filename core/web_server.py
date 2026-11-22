@@ -60,10 +60,10 @@ class Transcriber:
                 from faster_whisper import WhisperModel
                 self.model = WhisperModel(self.path, device="cpu", compute_type="int8",
                                           cpu_threads=min(6, os.cpu_count() or 4))
-                print("  [voice] whisper جاهز", flush=True)
+                print("  [voice] local speech model ready", flush=True)     # الطرفية لا تعرض العربي (معكوس)
             except Exception as e:
                 self.error = f"تعذر تحميل موديل الصوت ({self.path}): {e}"
-                print("  [voice] " + self.error, flush=True)
+                print(f"  [voice] could not load speech model ({self.path}): {e}", flush=True)
             finally:
                 self.ready.set()
         threading.Thread(target=run, name="whisper-load", daemon=True).start()
@@ -144,14 +144,14 @@ class Narrator:
                 for t in FIXED_PROMPTS[:2]:
                     for x in split_sentences(t):
                         sp._synth(x)
-                print(f"  [tts] {sp.name} جاهز" + ("" if sp.tashkeel else " (بدون تشكيل)"), flush=True)
+                print("  [tts] reading voice ready" + ("" if sp.tashkeel else " (no tashkeel)"), flush=True)
                 self._first.set()
                 # الأسئلة الثابتة تُجهَّز مسبقاً جملةً جملة (المتصفح يطلب الصوت بالجمل) فتُقرأ فوراً
                 lead = [f"{a}:" for a in ("وصفه المحفوظ", "وصفها المحفوظ", "اختصاصه المحفوظ", "اختصاصها المحفوظ",
                         "مكان دوامه المحفوظ", "مكان دوامها المحفوظ", "مدرسته المحفوظة", "مدرستها المحفوظة", "جهة الملاك",
                         "فئته حسب وصفه المحفوظ", "فئتها حسب وصفها المحفوظ", "المعاينة", "الملف")]   # بدايات الأسئلة المتغيرة
                 sents = list(dict.fromkeys(lead + [x for t in FIXED_PROMPTS for x in split_sentences(t)]))
-                sp.prewarm(sents, on_done=lambda n, dt: print(f"  [tts] تجهّزت {n} جملة ثابتة مسبقاً ({dt:.0f} ث)", flush=True))
+                sp.prewarm(sents, on_done=lambda n, dt: print(f"  [tts] {n} fixed sentences prepared ({dt:.0f}s)", flush=True))
             except Exception as e:
                 self.error = str(e)
                 print("  [tts] " + self.error, flush=True)
@@ -772,14 +772,14 @@ def main():
     print("=" * 58, flush=True)
     if not a.no_browser:
         if NARRATOR:
-            print("  جارٍ تحميل الصوت… تنفتح الصفحة لما يجهز (~6 ث)", flush=True)
+            print("  Loading voice... the page opens when ready (~6s)", flush=True)
             NARRATOR.on_first_ready(lambda: webbrowser.open(url))
         else:
             threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\nإلى اللقاء.")
+        print("\nStopped.")
     finally:
         httpd.server_close()
 
