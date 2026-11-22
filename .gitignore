@@ -23,3 +23,5 @@ models/
 # مكتبات التثبيت بدون انترنت ومثبّت بايثون (141 MB + 33 MB)
 wheels/
 install_log.txt
+# ملف التثبيت الناتج (LeaveOrder_Setup.exe)
+dist/

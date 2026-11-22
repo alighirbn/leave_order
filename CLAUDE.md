@@ -29,7 +29,16 @@
 موديل whisper: `paths.WHISPER_DEFAULT` = `models/whisper-small` إن وُجد وإلا `C:\whisper-small` (464 MB؛ Google بكروم يعمل بدونه).
 يحتاج: Python 3.14 64-bit (Add to PATH)، Microsoft Word للطباعة والفحص، وكروم للتعرف عبر Google. ملفات .bat **بالإنجليزية فقط** (ASCII، CRLF): طرفية ويندوز تعرض العربي معكوساً. `install.bat` يكتب نتيجة الفحص سطراً واحداً
 ويحفظ التفاصيل في `install_log.txt` (UTF-8، يُفتح بالمفكرة). رسائل تشغيل الخادم بالطرفية بالإنجليزية أيضاً. اكتب ملفات .bat عبر سكربت
-(bytes) لا عبر heredoc: `` في `testsun_all.py` صار حرف رجوع وخرّب السطر.
+(bytes) لا عبر heredoc: الشرطة المائلة قبل r في مسار run_all صارت حرف رجوع وخرّبت السطر.
+` في `tests
+un_all.py` صار حرف رجوع وخرّب السطر.
+
+**حزمة التثبيت (الطريقة المعتمدة)**: `python tools/make_package.py` ← `dist/LeaveOrder.zip` (746 MB: البرنامج + wheels + مثبّت بايثون + الموديلات + data.json وsettings.json؛
+بدون .git/samples/backups/orders). على الحاسبة الجديدة: فك الضغط ← `install.bat` (يثبّت بايثون والمكتبات بدون إنترنت، يفحص، ويصنع اختصار سطح المكتب
+«نظام الأوامر والإجازات» بأيقونة النسر عبر `tools/make_shortcut.py` بـ pywin32). جُرّبت: فك الضغط بمجلد مؤقت، الاختبارات، وتشغيل الخادم منه.
+`installer/leave_order.iss` (Inno Setup 6، `ISCC.exe` في `%LOCALAPPDATA%\Programs\Inno Setup 6`) يبني `dist/LeaveOrder_Setup.exe` بواجهة عربية،
+**لكن ويندوز 11 بـ Smart App Control (مفعّل على هذه الحاسبة) يمنع أي exe غير موقّع** فلم يُجرَّب التثبيت به؛ يعمل فقط حيث الميزة مطفأة.
+`.bat` و`start.bat` يبحثان عن python.exe في مكانه أولاً (`%LOCALAPPDATA%\Programs\Python\Python314`) لأن «python» في PATH بويندوز جديد اختصار يفتح المتجر.
 
 ### الاختبارات — `python tests/run_all.py` يشغّلها كلها (شغّله بعد أي تعديل)
 | الأمر | يفحص |
