@@ -117,6 +117,41 @@ def delete_person(name, path=None):
         return True, "تم الحذف."
 
 
+# ---------------- التكرار ----------------
+def person_key(name):
+    """مفتاح الشخص: الاسم بعد norm وبدون مسافات («نعمة»=«نعمه»، «عبد الله»=«عبدالله»)."""
+    return norm(name or "").replace(" ", "")
+
+
+def _primary_rank(p):
+    """أيّ السطور المكررة هو الأساسي: من له منصب (مدير/معاون)، ثم المركز (الدوام الأصلي) قبل المدرسة (اكمال نصاب).
+    قرار المستخدم 2026-11-22: المكرر = معلم باكمال نصاب في مكانين."""
+    return (0 if p.get("position") else 1, 0 if (p.get("place") or {}).get("kind") == "مركز" else 1)
+
+
+def dedupe_people(people):
+    """يدمج الأشخاص المكررين (نفس person_key) في سطر واحد: الأساسي بقيمه، والحقول الفارغة فيه تُكمَّل من الباقي.
+    يرجع (القائمة بترتيبها الأصلي، [(الاسم الباقي، [الأسماء المدموجة])])."""
+    groups = {}
+    for i, p in enumerate(people):
+        groups.setdefault(person_key(p["name"]), []).append((i, p))
+    out, merged = [], []
+    for k, rows in groups.items():
+        if len(rows) == 1:
+            out.append(rows[0]); continue
+        ranked = sorted(rows, key=lambda r: (_primary_rank(r[1]), r[0]))
+        keep = dict(ranked[0][1])
+        for _, o in ranked[1:]:
+            for f, v in o.items():
+                if f == "manual":
+                    keep["manual"] = sorted(set(keep.get("manual", [])) | set(v))
+                elif keep.get(f) in (None, "", {}) and v not in (None, "", {}):
+                    keep[f] = v
+        out.append((min(i for i, _ in rows), keep))
+        merged.append((keep["name"], [o["name"] for _, o in ranked[1:]]))
+    return [p for _, p in sorted(out, key=lambda r: r[0])], merged
+
+
 # ---------------- الاستيراد ----------------
 def merge_import(new, old):
     """يدمج بيانات ملف المحافظة (new) مع الحالية (old) دون فقدان التصحيحات اليدوية:
@@ -125,14 +160,16 @@ def merge_import(new, old):
     - ترتيب الأماكن: القديم الموجود كما هو، والجديد في الآخر (الأرقام المعروفة لا تتغير).
     - الأماكن غير الموجودة بالملف (أُضيفت في الحوار) تبقى.
     يرجع (data, stats)."""
-    stats = {"kept_fields": 0, "kept_people": 0, "added_people": 0, "skipped_deleted": 0, "renamed": 0}
+    stats = {"kept_fields": 0, "kept_people": 0, "added_people": 0, "skipped_deleted": 0, "renamed": 0, "merged_dups": 0}
     old = old or {}
     old_people = old.get("people", [])
-    by_src = {norm(p.get("import_name") or p["name"]): p for p in old_people}
-    deleted = {norm(n) for n in old.get("deleted_people", [])}
+    by_src = {person_key(p.get("import_name") or p["name"]): p for p in old_people}
+    deleted = {person_key(n) for n in old.get("deleted_people", [])}
+    new_people, dups = dedupe_people(new.get("people", []))      # الملف نفسه فيه المكرر بسطرين
+    stats["merged_dups"] = len(dups)
     matched, people = set(), []
-    for p in new.get("people", []):
-        key = norm(p["name"])
+    for p in new_people:
+        key = person_key(p["name"])
         if key in deleted:
             stats["skipped_deleted"] += 1
             continue

@@ -86,6 +86,22 @@ try:
     check("الاستيراد: المكان الجديد في الآخر", new_places[-1], "مدرسة جديدة من الملف")
     check("الاستيراد: إحصاء", (st["renamed"], st["skipped_deleted"], st["added_people"]), (1, 1, 3))
     check("الاستيراد: شخص بلا تعديل يأخذ قيم الملف", by[fixture["people"][3]["name"]].get("manual"), None)
+    # ---- المكرر (اكمال نصاب: سطران بإملاء مختلف قليلاً) يُدمج ----
+    dup = {"people": [
+        {"name": "زينب منذر نعمه خضير", "gender": "f", "staff": "general", "place": {"name": "س", "kind": "مدرسة"}, "specialty": "انكليزي"},
+        {"name": "ميناء شهيد كاظم عبد الساده", "gender": "f", "staff": "general", "place": {"name": "هاجر", "kind": "مدرسة"}},
+        {"name": "زينب منذر نعمة خضير", "gender": "f", "staff": "general", "place": {"name": "السلام", "kind": "مركز"}, "position": "مدير"},
+        {"name": "ميناء شهيد كاظم عبدالسادة", "gender": "f", "staff": "literacy", "place": {"name": "اسوان", "kind": "مركز"}, "specialty": "عربي"},
+        {"name": "علي حسن", "gender": "m"}]}
+    out, pairs = PE.dedupe_people(dup["people"])
+    byn = {p["name"]: p for p in out}
+    check("المكرر: بقي سطر واحد لكل شخص", len(out), 3)
+    check("المكرر: صاحب المنصب أساسي", (byn["زينب منذر نعمة خضير"]["position"], byn["زينب منذر نعمة خضير"]["place"]["name"]), ("مدير", "السلام"))
+    check("المكرر: الحقل الفارغ يُكمَّل من الآخر", byn["زينب منذر نعمة خضير"].get("specialty"), "انكليزي")
+    check("المكرر: المركز قبل المدرسة", (byn["ميناء شهيد كاظم عبدالسادة"]["staff"], byn["ميناء شهيد كاظم عبدالسادة"]["place"]["name"]), ("literacy", "اسوان"))
+    check("المكرر: الترتيب يبقى", [p["name"] for p in out], ["زينب منذر نعمة خضير", "ميناء شهيد كاظم عبدالسادة", "علي حسن"])
+    m2, st2 = PE.merge_import(copy.deepcopy(dup), {"people": out, "deleted_people": []})
+    check("المكرر: الاستيراد يدمجه أيضاً", (len(m2["people"]), st2["merged_dups"]), (3, 2))
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

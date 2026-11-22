@@ -187,7 +187,7 @@ def main():
     ppl = data["people"]
     print(f"الدمج مع البيانات الحالية: {st['kept_fields']} حقلاً مصحّحاً يدوياً محفوظ لـ {st['kept_people']} شخصاً، "
           f"{st['renamed']} اسماً معدّلاً، {st['added_people']} شخصاً مضافاً يدوياً باقٍ، "
-          f"{st['skipped_deleted']} محذوفاً لا يرجع.")
+          f"{st['skipped_deleted']} محذوفاً لا يرجع، {st['merged_dups']} شخصاً مكرراً (اكمال نصاب) دُمج في سطر واحد.")
     print(f"الأشخاص: {len(ppl)} | المدارس: {len(data['schools'])} | المراكز: {len(data['centers'])}")
     print("الجنس:", dict(Counter(p["gender"] or "غير محسوم" for p in ppl)))
     print("جهة الملاك:", dict(Counter(p["staff"] or "غير محسوم" for p in ppl)))
