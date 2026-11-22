@@ -70,6 +70,18 @@ try:
     m.remember({"person": {"name": nog, "gender": "m"}})
     check("الجنس الذي سُئل عنه في الحوار يُحفظ", find(nog)["gender"], "m")
 
+    # ---- أمر بدأ قبل تعديل الصفحة وأكّد القيمة القديمة كما هي: لا يرجعها (كان يرجع «المديرية العربية») ----
+    snap = {"name": nog, "gender": "m", "job_desc": "موظف قديم", "staff": "general", "place": {}}
+    PE.save_person(nog, {"name": nog, "gender": "m", "job_desc": "موظف مصحّح", "staff": "literacy"}, path=path)
+    m.remember({"person": dict(snap), "job_desc": "موظف قديم", "staff": "general"})
+    check("القيمة المؤكَّدة القديمة لا تمسح التصحيح", (find(nog)["job_desc"], find(nog)["staff"]), ("موظف مصحّح", "literacy"))
+    m.remember({"person": dict(snap), "job_desc": "موظف بوصف جديد من الحوار"})
+    check("ما غيّره المستخدم في الحوار يُحفظ", find(nog)["job_desc"], "موظف بوصف جديد من الحوار")
+    snap2 = {"name": nog, "gender": "m", "job_desc": "[معلم/معلمة] مدرسة (س)"}
+    PE.save_person(nog, {"name": nog, "gender": "m", "job_desc": "معلم مدرسة (ص)"}, path=path)
+    m.remember({"person": snap2, "job_desc": "معلم مدرسة (س)"})       # المؤكَّد = القالب المحسوم بالجنس
+    check("القالب المحسوم بالجنس يُعدّ نفس القيمة", find(nog)["job_desc"], "معلم مدرسة (ص)")
+
     # ---- الاستيراد ----
     xlsx = copy.deepcopy(fixture)                 # «ملف المحافظة» = البيانات الأصلية (بدون التعديلات)
     xlsx["schools"].append("مدرسة جديدة من الملف")

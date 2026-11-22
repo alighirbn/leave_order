@@ -26,9 +26,10 @@
 | الأمر | يفحص |
 |---|---|
 | `python tests/test_parsers.py` | المحلّلات بجمل ثابتة: التاريخ، المدة، الأرقام، أرقام الاختيار، أوامر التحكم، الفئة، الجنس، جهة الملاك، الأسماء، الموجّه. **آخر تشغيل: 266 حالة، 0 مشاكل**. أي خطأ فهم يُصلَّح: أضف جملته هنا |
-| `python tests/test_people.py` | صفحة الموظفين (تعديل/إضافة/إعادة تسمية/حذف)، تسجيل `manual`، حفظ الحوار لا يمسح تعديل الويب، ودمج الاستيراد ودمج المكرر (32 فحصاً) |
+| `python tests/test_people.py` | صفحة الموظفين (تعديل/إضافة/إعادة تسمية/حذف)، تسجيل `manual`، حفظ الحوار لا يمسح تعديل الويب، ودمج الاستيراد ودمج المكرر، والقيمة المؤكَّدة القديمة لا تمسح التصحيح (35 فحصاً) |
 | `python tests/test_edit_similar.py` | «تعديل حقل» من المعاينة (أوامر وإجازة، ومع تغيير الاسم والرجوع)، و«أمر مشابه» من `archive.jsonl` (43 فحصاً: ومنها «رجوع» من أول سؤال ← قائمة الأنواع، سؤال الطباعة و«رجوع» عنده بعد الحفظ بطابعة وهمية، الاعتماد التلقائي للملاك والتوقيع، والرجوع فوقهما، وتغيير الاسم يمسح «من مكان») |
 | `python tests/test_archive.py` | حذف الأرشيف = نقل الكتاب وسطوره في السجلات الثلاثة إلى مجلد احتياطي (واحد والكل، على مجلد مؤقت) |
+| `python tests/test_places_refs.py` | صفحتا الأماكن (إضافة/تعديل/حذف، الرقم ثابت، الموظفون المربوطون، الاستيراد لا يرجع المحذوف/القديم) والمراجع (تحقق، حفظ، تطبيق فوري) على نسخ مؤقتة (23 فحصاً) |
 | `python tests/test_place_order.py` | أرقام الأماكن ثابتة: المكان الجديد في الآخر، والترتيب يبقى بعد إعادة التحميل (على نسخة مؤقتة من fixture) |
 | `python tests/test_all_clauses.py` | يولّد كل مقطع وكل زوج مسموح ويتأكد أنه لا تبقى رموز قالب. **آخر تشغيل 2026-11-18: 188 تركيبة، 0 مشاكل** |
 | `python tests/test_question_order.py` | كل الأوامر ومتغيّراتها والإجازة الاعتيادية تسأل الاسم أولاً ثم (الجنس) ثم الوصف/الفئة. **آخر تشغيل: 28 حالة، 0 مشاكل** |
@@ -52,6 +53,8 @@ core/
   arabic_io.py       P() طباعة عربية بالطرفية (reshape+bidi)، n2w/digits_to_words أرقام←كلمات للنطق
   data.py            load_data/save_data/update_data (قفل DATA_LOCK + قراءة أحدث نسخة + نسخة احتياطية)، place_rows/add_place، mark_manual
   archive.py         حذف من الأرشيف = نقل إلى backups/orders_<وقت>/ مع سطوره من archive.csv/archive_orders.csv/archive.jsonl
+  places.py          صفحة الأماكن: list_places/save_place/delete_place (الرقم ثابت، والتعديل ينتقل للموظفين المربوطين)، apply_to_import
+  refs.py            صفحة المراجع والموقّعين: قوائم settings.json بالتاريخ (get_all/save_section)، تحدّث الذاكرة بلا إعادة تشغيل
   people.py          صفحة الموظفين: search/places/save_person/delete_person، ودمج الاستيراد merge_import
   parsers.py         المحلّلات: norm(), Parsed, أوامر التحكم, الأرقام والمدة والتاريخ, الفئة, الجنس, NameIndex
   choices.py         nums()/pick_num()/menu_parser(): اختيار بالأرقام «1»، «١»، «الثاني»، «خمسة وعشرين»، «5+4»
@@ -70,7 +73,7 @@ models/              ar_JO-kareem-medium.onnx (صوت Piper عربي)
 orders/              الملفات الناتجة + archive.csv (إجازات) + archive_orders.csv (أوامر) + archive.jsonl (إجابات كل أمر لـ «أمر مشابه»)
 backups/             نسخ مؤرخة من data.json قبل كل تعديل
 samples/             نماذج ورد حقيقية مرجعية (إجازات، انفكاك ومباشرة، تقاعد...) — ليست جزءاً من الكود
-tests/               run_all.py, test_draft.py, test_parsers.py, test_place_order.py, test_people.py, test_edit_similar.py, test_archive.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
+tests/               run_all.py, test_places_refs.py, test_draft.py, test_parsers.py, test_place_order.py, test_people.py, test_edit_similar.py, test_archive.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
 tools/               import_staff.py (استيراد xlsx بدون openpyxl — openpyxl غير مثبت)
 ```
 
@@ -105,6 +108,7 @@ tools/               import_staff.py (استيراد xlsx بدون openpyxl — 
 6. الحفظ: ملف في `orders/` باسم `YYYYMMDD_HHMMSS_[ids+]_الاسم.docx` + سطر في CSV الأرشيف + سطر في `archive.jsonl`
    (`dialog.log_answers`: كل الإجابات بقيمها، والتواريخ `{"__date": ...}`) + `remember()` يضيف الشخص/الجنس/الوصف/جهة الملاك/الاختصاص/المكان
    والأماكن الجديدة إلى `data.json` عبر `update_data` (يقرأ أحدث نسخة من القرص فلا يمسح تعديلات صفحة الموظفين)، ويسجّل الحقول المتغيّرة في `manual`.
+   **لا يكتب قيمة أكّدها المستخدم كما حُمّلت مع الشخص** (`loaded` في `remember`): أمر بدأ قبل تعديل في الصفحة كان يرجع الوصف القديم.
 7. **أمر مشابه**: `Assistant.run(similar=سجل)` ← `prefill_from` (الشخص يُحدَّث من القاعدة) ← `run_orders(ids, prefill)`/`run_one(prefill)`
    تذهب للمعاينة مباشرة ويُسأل فقط ما نقص. `run()` يستدعي `refresh_data()` قبل كل أمر فتظهر تعديلات صفحة الموظفين.
 
@@ -325,7 +329,10 @@ regular (استناد الأمر الوزاري، مدير القسم)، sick (�
   `POST /api/archive/delete {name}` أو `{all: true}` (زر سلة لكل كتاب و«حذف الكل» في لوحة الأرشيف، مع تأكيد): **لا حذف نهائي**،
   `core.archive.remove` ينقل الكتب وسطورها إلى `backups/orders_<وقت>/` (الملف المفتوح في Word يتعذر نقله ويُبلَّغ).
   في 2026-11-22 نُقل كل الأرشيف (40 كتاباً) بطلب المستخدم إلى `backups/orders_20261122_131120_742645/`.
-- لوحتا «الموظفون» و«الأرشيف» (`web/manage.js`، أزرار تحت «أمر جديد»)، والرابط `/#people` أو `/#archive` يفتحهما مباشرة. `app.js` يعرّض `window.App`.
+- لوحات «الموظفون» و«الأرشيف» و«الأماكن» و«المراجع» (`web/manage.js`، أزرار تحت «أمر جديد»)، والرابط `/#people` `/#archive` `/#places` `/#refs` يفتحها مباشرة.
+  الأماكن: `GET /api/places/list`، `POST /api/places/save {original, name, kind}`، `POST /api/places/delete {name}`؛ تعديل الاسم/النوع يتحدث في `place` و`job_desc` لموظفيه،
+  والحذف يجعلهم بلا مكان؛ `deleted_places` و`place_renames` في data.json يمنعان الاستيراد من إرجاع المحذوف/القديم.
+  المراجع: `GET /api/refs`، `POST /api/refs/save {key, items}` (المدير العام، مدير القسم، الأمر الوزاري، الأمر الإداري؛ سطر جديد بتاريخ بدايته بدل حذف القديم). `app.js` يعرّض `window.App`.
 - `pretty_file` يقرأ نوع الأمر من اسم الملف بأطول معرّف أولاً (كان `release_start` يظهر «انفكاك» واسم الشخص «start …»).
 - الخيارات المرقمة التي يطبعها `emit_trace` بصيغة `1) نعم  2) لا` تُحوّل تلقائياً لأزرار (`parse_options`).
 - **الكتاب الحي** (طلب المستخدم 2026-11-22): المحادثة بنصف الشاشة والكتاب بالنصف الآخر (`#docPane`، ورقة بترويسة القالب: نصوص header2.xml + النسر `web/eagle.jpg`)،

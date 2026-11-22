@@ -197,6 +197,8 @@ def merge_import(new, old):
     data["people"] = people
     if old.get("deleted_people"):
         data["deleted_people"] = list(old["deleted_people"])
+    from core.places import apply_to_import
+    apply_to_import(data, old)        # صفحة الأماكن: المحذوف لا يرجع، والاسم القديم لمعاد التسمية يُزال
     # أماكن أُضيفت يدوياً (غير موجودة بالملف) تبقى
     for key in ("schools", "centers", "other_places"):
         for n in old.get(key, []):

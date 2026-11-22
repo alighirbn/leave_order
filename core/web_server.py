@@ -602,6 +602,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(PEOPLE.search(arg("q"), limit=int(arg("limit") or 100)))
         if path == "/api/places":
             return self._json({"items": PEOPLE.places()})
+        if path == "/api/places/list":                # صفحة الأماكن: مع عدد الموظفين لكل مكان
+            from core import places
+            return self._json({"items": places.list_places()})
+        if path == "/api/refs":                       # صفحة المراجع والموقّعين
+            from core import refs
+            return self._json({"sections": refs.get_all()})
         if path == "/api/archive":
             return self._json(list_archive(arg("q"), arg("from"), arg("to")))
         if path == "/api/voice":
@@ -652,6 +658,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": ok, "message" if ok else "error": msg, "person": person}, 200 if ok else 400)
         if path == "/api/people/delete":
             ok, msg = PEOPLE.delete_person(str(data.get("name") or ""))
+            return self._json({"ok": ok, "message" if ok else "error": msg}, 200 if ok else 400)
+        if path == "/api/places/save":
+            from core import places
+            ok, msg, _ = places.save_place(str(data.get("original") or ""), data.get("name"), data.get("kind"))
+            return self._json({"ok": ok, "message" if ok else "error": msg}, 200 if ok else 400)
+        if path == "/api/places/delete":
+            from core import places
+            ok, msg = places.delete_place(str(data.get("name") or ""))
+            return self._json({"ok": ok, "message" if ok else "error": msg}, 200 if ok else 400)
+        if path == "/api/refs/save":
+            from core import refs
+            ok, msg = refs.save_section(str(data.get("key") or ""), data.get("items") or [])
             return self._json({"ok": ok, "message" if ok else "error": msg}, 200 if ok else 400)
         if path == "/api/input":
             text = str(data.get("text") or "").strip()

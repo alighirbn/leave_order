@@ -610,9 +610,19 @@ class OrdersMixin:
                 row = {"name": p["name"], "gender": p.get("gender", "")}; d["people"].append(row); changed = True
                 mark_manual(row, ADDED)
 
+            fem = p.get("gender") == "f"
+
+            def loaded(field, value):
+                """نفس القيمة التي حُمّلت مع الشخص عند بدء الأمر (أكّدها المستخدم ولم يغيّرها)؟
+                عندها لا تُكتب، حتى لا تمسح تعديلاً أحدث من صفحة الموظفين أو الأماكن (كان الأمر يرجع الوصف القديم)."""
+                snap = p.get(field)
+                if field == "place":
+                    return isinstance(snap, dict) and snap.get("name") == (value or {}).get("name")
+                return bool(snap) and value in (snap, O.g(snap, fem))
+
             def put(field, value):
                 nonlocal changed
-                if value not in (None, "", {}) and row.get(field) != value:
+                if value not in (None, "", {}) and row.get(field) != value and (field == "gender" or not loaded(field, value)):
                     row[field] = value; mark_manual(row, field); changed = True
             if row.get("gender") not in ("m", "f"):
                 put("gender", p.get("gender"))          # الجنس الذي سُئل عنه يُحفظ فلا يُسأل مرة ثانية

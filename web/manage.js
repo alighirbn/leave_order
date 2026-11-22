@@ -163,6 +163,141 @@
     loadPlaces();
   });
 
+  /* ----------------------------- الأماكن ----------------------------- */
+  const placesPanel = $("#placesPanel");
+  const placesBox = $("#placesListBox");
+  const placesSearch = $("#placesSearch");
+  const pform = $("#placeForm");
+  let allPlaces = [];
+  let editingPlace = null;        // الاسم الأصلي (أو "" لمكان جديد)
+
+  async function loadPlacesList() {
+    try {
+      allPlaces = (await api("/api/places/list")).items || [];
+      renderPlaces();
+    } catch (e) { toast(e.message); }
+  }
+
+  function renderPlaces() {
+    const toks = placesSearch.value.trim().split(/\s+/).filter(Boolean);
+    const items = allPlaces.filter((p) => toks.every((t) => (p.kind + " " + p.name).includes(t)));
+    $("#placesCount").textContent = items.length === allPlaces.length ? `${allPlaces.length}` : `${items.length} من ${allPlaces.length}`;
+    placesBox.innerHTML = "";
+    if (!items.length) { placesBox.appendChild(el("div", "list-empty", "لا توجد نتائج")); return; }
+    items.forEach((p) => {
+      const row = el("button", "list-row" + (editingPlace === p.name ? " active" : ""));
+      row.type = "button";
+      row.appendChild(el("span", "place-n", String(p.n)));
+      const main = el("span", "lr-main");
+      main.appendChild(el("b", null, p.name));
+      main.appendChild(el("span", null, p.people ? `${p.people} موظف مربوط به` : "لا موظفين مربوطين"));
+      row.appendChild(main);
+      const tags = el("span", "lr-tags");
+      tags.appendChild(el("span", "tag" + (p.kind === "مدرسة" || p.kind === "مركز" ? " accent" : ""), p.kind));
+      row.appendChild(tags);
+      row.addEventListener("click", () => openPlace(p));
+      placesBox.appendChild(row);
+    });
+  }
+
+  function openPlace(p) {
+    editingPlace = p ? p.name : "";
+    pform.hidden = false;
+    $("#placeFormTitle").textContent = p ? `تعديل المكان رقم ${p.n}` : "إضافة مكان جديد";
+    pform.name.value = p ? p.name : "";
+    pform.kind.value = p ? p.kind : "مدرسة";
+    $("#placeNote").textContent = p
+      ? (p.people ? `مربوط بـ ${p.people} موظف: تعديل الاسم أو النوع يتحدث عندهم أيضاً (في مكانهم ووصفهم). الرقم ${p.n} يبقى كما هو.`
+                  : `الرقم ${p.n} يبقى كما هو بعد التعديل.`)
+      : "يُضاف في آخر القائمة فلا تتغير أرقام الأماكن الموجودة.";
+    $("#deletePlace").hidden = !p;
+    renderPlaces();
+    pform.name.focus();
+  }
+
+  pform.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const data = await api("/api/places/save", { original: editingPlace, name: pform.name.value, kind: pform.kind.value });
+      toast(data.message || "تم الحفظ");
+      await loadPlacesList();
+      const name = pform.name.value.trim().replace(/^(مدرسة|مدرسه|مركز)\s+/, "");
+      const now = allPlaces.find((p) => p.name === name);
+      if (now) openPlace(now); else { pform.hidden = true; editingPlace = null; }
+    } catch (err) { toast(err.message); }
+  });
+  $("#cancelPlace").addEventListener("click", () => { pform.hidden = true; editingPlace = null; renderPlaces(); });
+  $("#deletePlace").addEventListener("click", async () => {
+    const p = allPlaces.find((x) => x.name === editingPlace);
+    if (!p) return;
+    const warn = p.people ? `\n${p.people} موظف مربوط به سيصير بلا مكان محفوظ (يُسأل عنه في الأمر).` : "";
+    if (!confirm(`حذف «${p.kind} ${p.name}» (رقم ${p.n})؟${warn}\nالأماكن بعده تتقدم رقماً واحداً، ولن يرجع مع الاستيراد القادم.`)) return;
+    try {
+      const data = await api("/api/places/delete", { name: p.name });
+      toast(data.message || "تم الحذف");
+      pform.hidden = true; editingPlace = null;
+      loadPlacesList();
+    } catch (err) { toast(err.message); }
+  });
+  $("#addPlace").addEventListener("click", () => openPlace(null));
+  placesSearch.addEventListener("input", debounce(renderPlaces, 120));
+  $("#openPlaces").addEventListener("click", () => { openPanel(placesPanel, "#placesSearch"); loadPlacesList(); });
+
+  /* ------------------------- المراجع والموقّعون ------------------------- */
+  const refsPanel = $("#refsPanel");
+  const refsBody = $("#refsBody");
+  const todayIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+  async function loadRefs() {
+    try {
+      const data = await api("/api/refs");
+      refsBody.innerHTML = "";
+      (data.sections || []).forEach(renderRefSection);
+    } catch (e) { toast(e.message); }
+  }
+
+  function refRow(item, field) {
+    const r = el("div", "ref-row");
+    const d = document.createElement("input"); d.type = "date"; d.value = item.from || ""; d.dir = "ltr";
+    const v = document.createElement("input"); v.value = item.value || "";
+    v.placeholder = field === "name" ? "الاسم كما يُكتب في التوقيع" : "الرقم والتاريخ، مثل: 4/1/4124 في 3/9/2026";
+    const del = el("button", "icon-btn ref-del"); del.type = "button"; del.title = "حذف السطر"; del.textContent = "✕";
+    del.addEventListener("click", () => r.remove());
+    r.append(d, v, del);
+    return r;
+  }
+
+  function renderRefSection(sec) {
+    const box = el("section", "ref-sec");
+    const head = el("div", "ref-head");
+    head.appendChild(el("h3", null, sec.title));
+    head.appendChild(el("span", "tag accent", sec.current ? "الساري اليوم: " + sec.current : "لا يوجد سطر ساري اليوم"));
+    box.appendChild(head);
+    box.appendChild(el("p", "form-note", sec.hint));
+    const rows = el("div", "ref-rows");
+    sec.items.forEach((it) => rows.appendChild(refRow(it, sec.field)));
+    box.appendChild(rows);
+    const acts = el("div", "ref-acts");
+    const add = el("button", "btn ghost sm", "+ سطر جديد"); add.type = "button";
+    add.addEventListener("click", () => { const r = refRow({ from: todayIso(), value: "" }, sec.field); rows.appendChild(r); r.querySelectorAll("input")[1].focus(); });
+    const save = el("button", "btn primary sm", "حفظ"); save.type = "button";
+    save.addEventListener("click", async () => {
+      const items = [...rows.querySelectorAll(".ref-row")].map((r) => {
+        const [d, v] = r.querySelectorAll("input");
+        return { from: d.value, value: v.value };
+      });
+      try {
+        const data = await api("/api/refs/save", { key: sec.key, items });
+        toast(data.message || "تم الحفظ");
+        loadRefs();
+      } catch (err) { toast(err.message); }
+    });
+    acts.append(add, save);
+    box.appendChild(acts);
+    refsBody.appendChild(box);
+  }
+  $("#openRefs").addEventListener("click", () => { openPanel(refsPanel); loadRefs(); });
+
   /* ----------------------------- الأرشيف ----------------------------- */
   const archivePanel = $("#archivePanel");
   const archiveList = $("#archiveList");
@@ -246,6 +381,8 @@
   const fromHash = () => {
     if (location.hash === "#people") $("#openPeople").click();
     else if (location.hash === "#archive") $("#openArchive").click();
+    else if (location.hash === "#places") $("#openPlaces").click();
+    else if (location.hash === "#refs") $("#openRefs").click();
   };
   window.addEventListener("hashchange", fromHash);
   fromHash();
