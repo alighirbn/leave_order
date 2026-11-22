@@ -974,6 +974,11 @@
 
   micBtn.addEventListener("click", toggleMic);
   newChatBtn.addEventListener("click", () => startNewChat());
+  // مسح رسائل المحادثة والبدء من جديد (الكتب المحفوظة لا تُمس). يسأل فقط إذا كتب المستخدم شيئاً
+  $("#clearChatBtn").addEventListener("click", () => {
+    if (chat.querySelector(".msg.user") && !confirm("مسح المحادثة والبدء من جديد؟\nالكتب المحفوظة لا تُمس، والأمر غير المحفوظ يضيع.")) return;
+    startNewChat();
+  });
   // لـ manage.js (صفحتا الموظفين والأرشيف)
   window.App = { toast, printFile, openInWord, startNewChat, closeSidebar, refreshHistory: loadHistory, ICON };
   $("#refreshHistory").addEventListener("click", loadHistory);

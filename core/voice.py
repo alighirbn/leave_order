@@ -4,7 +4,7 @@ import argparse, collections, importlib.util, os, subprocess, sys, threading, ti
 
 from core.arabic_io import P, digits_to_words
 from core.assistant import Assistant
-from core.constants import SAMPLE_RATE
+from core.constants import SAMPLE_RATE, TYPE_Q
 from core.data import load_data
 from core.dialog import QUESTIONS, TYPED_Q
 from core.admin_orders import g
@@ -12,7 +12,7 @@ from core.paths import PIPER_DEFAULT
 
 FIXED_PROMPTS = [
     "مرحباً. تستطيع أن تقول في أي وقت: رجوع، إعادة، أو إلغاء.",
-    "أي نوع أمر تريد؟ مثلاً: إجازة، تكليف، نقل، اكمال نصاب، اعفاء، انفكاك، أو مباشرة.",
+    TYPE_Q,
     "ما اسم صاحب الأمر؟", "إلى أي مدرسة أو مركز؟", "من أي مدرسة أو مركز؟", "كم يوماً في الأسبوع؟",
     "هل هو ذكر أم أنثى؟", "هل تريد كتابة أمر جديد؟",
     "ما فئة صاحب الطلب؟ معلم، معلم مكلف، مدير مدرسة، أو موظف في المديرية.",
