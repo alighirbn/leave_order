@@ -180,6 +180,15 @@ def _ref_num(toks):
     if not toks: return None
     if len(toks) == 1 and re.fullmatch(r"\w+(?:/\w+)*", toks[0]) and re.search(r"\d", toks[0]):
         return toks[0]                                              # 44113 أو 1/19/344 أو ث/11324
+    # إملاء رقماً رقماً: «واحد ثلاثة اربعة صفر ثمانية» أو «1 3 4 0 8» ← 13408 (أضمن طريقة للأرقام الطويلة بالصوت)
+    digits = []
+    for t in toks:
+        t2 = t[1:] if t.startswith("و") and len(t) > 1 else t
+        if len(t2) == 1 and t2.isdigit(): digits.append(t2)
+        elif t2 == "صفر" or (t2 in UNITS and UNITS[t2] < 10): digits.append(str(UNITS.get(t2, 0)))
+        else: break
+    if len(toks) >= 3 and len(digits) == len(toks):
+        return "".join(digits)
     if sum(t.isdigit() for t in toks) > 1:                         # «13000 4 7 2026»: عدد ثم تاريخ، لا عدد واحد
         return None
     v = spoken_int(" ".join(toks))

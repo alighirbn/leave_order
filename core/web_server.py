@@ -657,6 +657,8 @@ class Handler(BaseHTTPRequestHandler):
             text = str(data.get("text") or "").strip()
             if not text:
                 return self._json({"ok": False, "error": "النص فارغ"}, 400)
+            via = str(data.get("via") or "typed")[:10]
+            sys.stderr.write(f"[input:{via}] «{text}»\n")     # النص كما وصل (لتشخيص أخطاء التعرف على الصوت)
             ok = MANAGER.current().send(text)
             return self._json({"ok": ok})
         if path == "/api/archive/delete":            # {name} لكتاب واحد، أو {all: true} لكل الأرشيف ← مجلد احتياطي

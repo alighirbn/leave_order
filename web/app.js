@@ -452,7 +452,7 @@
 
   /* ----------------------------- الإرسال ----------------------------- */
 
-  async function send(value) {
+  async function send(value, via = "typed") {
     const text = String(value == null ? input.value : value).trim();
     if (state.ended) { toast("ابدأ أمراً جديداً أولاً"); return; }
     if (!state.awaiting) { toast("انتظر رد المساعد…"); return; }
@@ -476,7 +476,7 @@
       const res = await fetch("/api/input", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, via }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.ok === false) throw new Error(data.error || "فشل الإرسال");
@@ -971,7 +971,7 @@
       const text = (data.text || "").trim();
       if (!text) { toast("ما فهمت الكلام. أعد أو اكتب الجواب."); return; }
       input.value = text;
-      if (state.awaiting) send(text);
+      if (state.awaiting) send(text, "local");
     } catch {
       toast("انقطع الاتصال بالخادم أثناء إرسال الصوت.");
     } finally {
@@ -1022,7 +1022,7 @@
         finished = true;
         const value = input.value;
         try { recognizer && recognizer.stop(); } catch {}   // نسد الجلسة فوراً حتى يگدر المايك يشتغل للسؤال الجاي
-        setTimeout(() => { if (state.awaiting && value && state.qid === myQ && !r.discard) send(value); }, 100);   // كان 350 مللي ثانية: تأخير بلا داعي
+        setTimeout(() => { if (state.awaiting && value && state.qid === myQ && !r.discard) send(value, "google"); }, 100);   // كان 350 مللي ثانية: تأخير بلا داعي
       }
     };
 
