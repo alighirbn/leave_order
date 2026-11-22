@@ -20,3 +20,5 @@ models/
 
 # إعدادات محلية لـ Claude Code
 .claude/settings.local.json
+# مكتبات التثبيت بدون انترنت ومثبّت بايثون (141 MB + 33 MB)
+wheels/

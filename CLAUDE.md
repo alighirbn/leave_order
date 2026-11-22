@@ -24,7 +24,8 @@
 
 ### التثبيت على حاسبة أخرى
 `install.bat` (يتأكد من بايثون، يثبّت `requirements.txt` بالإصدارات المجرّبة، ينبّه إذا نقص موديل الصوت أو data.json، ويشغّل الاختبارات)،
-و`start.bat` يشغّل الويب. يُنسخ المجلد **بدون** `samples/` (1.9 GB) و`backups/` و`.git` إن أردت التخفيف.
+و`start.bat` يشغّل الويب. **بدون إنترنت**: مجلد `wheels/` (في .gitignore، 141 MB + مثبّت بايثون 33 MB) فيه كل المكتبات (`pip download -r requirements.txt -d wheels --only-binary=:all: --platform win_amd64 --python-version 3.14`)
+و`python-3.14.10-amd64.exe` (توقيع PSF مُتحقق منه)؛ `install.bat` يثبّت بايثون منه إن لم يوجد، ويثبّت المكتبات منه بـ `--no-index`. جُرّب على venv فارغ: الاختبارات وwhisper وPiper تعمل. يُنسخ المجلد **بدون** `samples/` (1.9 GB) و`backups/` و`.git` إن أردت التخفيف.
 موديل whisper: `paths.WHISPER_DEFAULT` = `models/whisper-small` إن وُجد وإلا `C:\whisper-small` (464 MB؛ Google بكروم يعمل بدونه).
 يحتاج: Python 3.14 64-bit (Add to PATH)، Microsoft Word للطباعة والفحص، وكروم للتعرف عبر Google. ملفات .bat بنهايات CRLF وUTF-8 مع `chcp 65001`.
 
