@@ -905,6 +905,72 @@
             "leave_days",
             "work_place"
           ]
+        },
+        "regular": {
+          "label": "بعد إجازة اعتيادية",
+          "preamble": "بناءً على الامر الإداري المرقم ({prev_ref}) المتضمن (إجازة اعتيادية)<< مدتها {leave_days_text}>> {who_for} :",
+          "text": [
+            "انفك[/ت] الموما [اليه/اليها] أعلاه يوم {rel_date_day} الموافق ({rel_date}) .",
+            "باشر[/ت] يوم {start_date_day} الموافق ({start_date}) ."
+          ],
+          "copies": [
+            "staff",
+            "literacy_ref",
+            "admins",
+            "file"
+          ],
+          "ask_opt": [
+            "leave_days",
+            "work_place"
+          ]
+        },
+        "transfer": {
+          "label": "بعد النقل",
+          "preamble": "بناءً على الامر الاداري المرقم ({prev_ref}) المتضمن ({prev_content}) {who_named} :-",
+          "text": [
+            "انفك[/ت] الموما [اليه/اليها] أعلاه من {from_place} يوم {rel_date_day} الموافق ({rel_date}) .",
+            "باشر[/ت] في {to_place} يوم {start_date_day} الموافق ({start_date}) ."
+          ],
+          "copies": [
+            "staff",
+            "literacy_action",
+            "admins",
+            "file"
+          ],
+          "staff_copies": {
+            "general": "قسم التعليم العام والملاك ... للعلم مع التقدير."
+          },
+          "ask_opt": [
+            "specialty"
+          ],
+          "moves_to": "to_place",
+          "defaults": {
+            "prev_content": "نقل"
+          }
+        },
+        "contract_post": {
+          "label": "بعد التنسيب",
+          "preamble": "بناءً على الامر الاداري المرقم ({prev_ref}) المتضمن ({prev_content}) {who_named} :-",
+          "text": [
+            "انفك[/ت] الموما [اليه/اليها] أعلاه من {from_place} يوم {rel_date_day} الموافق ({rel_date}) .",
+            "باشر[/ت] في {to_place} يوم {start_date_day} الموافق ({start_date}) ."
+          ],
+          "copies": [
+            "staff",
+            "literacy_action",
+            "admins",
+            "file"
+          ],
+          "staff_copies": {
+            "general": "قسم التعليم العام والملاك ... للعلم مع التقدير."
+          },
+          "ask_opt": [
+            "specialty"
+          ],
+          "moves_to": "to_place",
+          "defaults": {
+            "prev_content": "تنسيب"
+          }
         }
       }
     }
