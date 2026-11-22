@@ -7,7 +7,8 @@ from core.arabic_io import P
 from core.choices import pick_num, menu_parser
 from core.constants import BACK, CANCEL, HINT_CAT, HINT_DAYS, HINT_DATE, HINT_G, HINT_YN
 from core.dialog import OrdersMixin, EDIT, PERSON_DEPENDENTS, STAFF_LABEL, log_answers
-from core.leave import CATEGORIES, STAFF_DEFAULT, cat_label, render, build_body, duration_words, day_name, signer_for
+from core.leave import CATEGORIES, STAFF_DEFAULT, cat_label, render, build_body, duration_words, day_name, signer_for, at_place
+from core.admin_orders import place_text
 from core.parsers import (
     NameIndex, Parsed, norm, parse_category, parse_command, parse_date,
     parse_days, parse_gender, parse_choice, loose_command, parse_yes_no, MONTHS,
@@ -83,8 +84,9 @@ class Assistant(OrdersMixin):
     def open_file(self, path):
         return open_file(path)
 
-    def confirm(self, q, yes_extra=()):
-        """yes_extra: كلمات موافقة خاصة بالسؤال (مثل «اطبع»)."""
+    def confirm(self, q, yes_extra=(), free=False):
+        """yes_extra: كلمات موافقة خاصة بالسؤال (مثل «اطبع»).
+        free: جواب ليس نعم/لا (مثل قول القيمة الصحيحة مباشرة بدل «لا») يرجع ("text", الجواب) بدل «قل نعم أو لا»."""
         for _ in range(3):
             self.say(q)
             self.emit_trace("   1) نعم    2) لا")
@@ -100,15 +102,21 @@ class Assistant(OrdersMixin):
             yn = parse_yes_no(text or "", yes_extra)
             if yn:
                 return yn
+            if free and (text or "").strip():
+                return ("text", text)
             self.say("قل نعم أو لا.")
         return "no"
 
-    def ask(self, question, parser, hint, fmt=None):
-        """يرجع Parsed بعد التأكيد، أو BACK، أو CANCEL."""
+    def ask(self, question, parser, hint, fmt=None, first=None):
+        """يرجع Parsed بعد التأكيد، أو BACK، أو CANCEL.
+        first: جواب قيل مسبقاً (مثلاً بدل «نعم/لا» على قيمة محفوظة) يُفهم دون إعادة السؤال."""
         silent = 0
         while True:
-            self.say(question)
-            text = self.listen(hint, silence=1.0 if hint is None else 0.7)
+            if first is not None:
+                text, first = first, None
+            else:
+                self.say(question)
+                text = self.listen(hint, silence=1.0 if hint is None else 0.7)
             if not text:
                 silent += 1
                 self.say("ما سمعت شيئاً، أعد من فضلك." if silent < 3
@@ -190,13 +198,16 @@ class Assistant(OrdersMixin):
     def step(self, key, A):
         if key == "category":
             f = self.female_of(A["name"].value, A, "gender") if "name" in A else False
-            label = lambda c: cat_label(c, f)
+            kind = ((A["name"].value.get("place") or {}).get("kind")) if "name" in A else None
+            label = lambda c: at_place(cat_label(c, f), kind)          # «مديرة مركز» لمن مكانها المحفوظ مركز
             guess = guess_category(A["name"].value) if "name" in A else None
+            first = None
             if guess:
                 q = "فئتها حسب وصفها المحفوظ" if f else "فئته حسب وصفه المحفوظ"
-                c = self.confirm(f"{q}: {label(guess)}. هل هذا صحيح؟")
+                c = self.confirm(f"{q}: {label(guess)}. هل هذا صحيح؟", free=True)
                 if c == "yes": return Parsed("ok", guess, label(guess))
                 if c in (BACK, CANCEL): return c
+                if isinstance(c, tuple): first = c[1]               # قال الفئة الصحيحة مباشرة
             opts = [(label(k), k) for k in ("teacher", "assigned", "principal", "employee")]
             for i, (lab, _) in enumerate(opts, 1): self.emit_trace(f"   {i}) {lab}")
             def parse(t):                         # الرقم أو الكلام، والعرض بجنس صاحب الطلب
@@ -205,7 +216,7 @@ class Assistant(OrdersMixin):
                 return r
             return self.ask("ما فئة صاحبة الطلب؟ " + "، ".join(lab for lab, _ in opts[:3]) + "، أو " + opts[3][0] + "."
                             if f else "ما فئة صاحب الطلب؟ معلم، معلم مكلف، مدير مدرسة، أو موظف في المديرية.",
-                            parse, HINT_CAT)
+                            parse, HINT_CAT, first=first)
         if key == "name":
             return self.ask("ما اسم صاحب الطلب؟", self.people.match, None)     # بحث في القاعدة، أو إدخال جديد
         if key == "gender":
@@ -217,12 +228,16 @@ class Assistant(OrdersMixin):
             return self.ask_staff(saved or STAFF_DEFAULT[A["category"].value],
                                   self.female_of(A["name"].value, A, "gender"))
         if key == "place":
+            # المدرسة أو المركز: المحفوظ يُقترح، وإلا القائمة المرقّمة نفسها في الأوامر (رقم أو اسم)
             saved = A["name"].value.get("place") or {}
-            if saved.get("name") and saved.get("kind") in ("مدرسة", "", None):     # مدرسته المحفوظة في القاعدة
-                c = self.confirm(f"{'مدرستها' if self.female_of(A['name'].value, A, 'gender') else 'مدرسته'} المحفوظة: {saved['name']}. هل هي المقصودة؟")
-                if c == "yes": return Parsed("ok", {"name": saved["name"], "gender": ""}, saved["name"])
+            first = None
+            if saved.get("name") and saved.get("kind") in ("مدرسة", "مركز", "", None):
+                fem = self.female_of(A["name"].value, A, "gender")
+                c = self.confirm(f"{'مكان دوامها' if fem else 'مكان دوامه'} المحفوظ: {place_text(saved)}. هل هو المقصود؟", free=True)
+                if c == "yes": return Parsed("ok", {"name": saved["name"], "kind": saved.get("kind") or "مدرسة"}, saved["name"])
                 if c in (BACK, CANCEL): return c
-            return self.ask("ما اسم المدرسة؟", self.schools.match, self.hint_schools)
+                if isinstance(c, tuple): first = c[1]
+            return self.ask_place("ما اسم المدرسة أو المركز؟", first=first)
         if key == "days":
             return self.ask("كم يوماً مدة الإجازة؟", parse_days, HINT_DAYS,
                             fmt=lambda r: duration_words(r.value))
@@ -231,7 +246,8 @@ class Assistant(OrdersMixin):
                             lambda t: parse_date(t, date.today()), HINT_DATE,
                             fmt=lambda r: spoken_date(r.value))
         if key == "deputy":
-            return self.ask("ما اسم معاون المدرسة الذي سيدير المدرسة خلال الإجازة؟",
+            kind = (A["place"].value or {}).get("kind") if "place" in A else None
+            return self.ask(at_place("ما اسم معاون المدرسة الذي سيدير المدرسة خلال الإجازة؟", kind),
                             self.people.match, None)
         if key == "deputy_gender":
             return self.ask("هل المعاون ذكر أم أنثى؟", parse_gender, HINT_G)
@@ -264,6 +280,7 @@ class Assistant(OrdersMixin):
                   category=cat, start=A["start"].value, days=A["days"].value, staff=A["staff"].value)
         if CATEGORIES[cat]["place"]:
             kw["place"] = A["place"].value["name"]
+            kw["place_kind"] = A["place"].value.get("kind") or "مدرسة"      # سجلات قديمة بلا نوع = مدرسة
         if CATEGORIES[cat]["deputy"]:
             d = A["deputy"].value
             kw.update(deputy_name=d["name"], deputy_female=self.female_of(d, A, "deputy_gender"))
@@ -282,11 +299,12 @@ class Assistant(OrdersMixin):
                               place=(place or {}).get("name", ""), deputy_name=(dep or {}).get("name", ""),
                               deputy_female=bool(dep and (dep.get("gender") or "deputy_gender" in A)
                                                  and self.female_of(dep, A, "deputy_gender")),
-                              ph=lambda k: ph_mark(k.lstrip("~"), k.startswith("~")))
+                              ph=lambda k: ph_mark(k.lstrip("~"), k.startswith("~")),
+                              place_kind=(place or {}).get("kind") or "مدرسة")
             sname, stitle = signer_for(days, date.today()) if days else ("", "")
             self.show_draft({"kind": "leave", "subject": "إجازة اعتيادية", "preamble": "", "paras": [body], "exec": "",
                              "signer_name": sname, "signer_title": stitle,
-                             "copies": copies_for(cat, val("staff")) if cat else [],
+                             "copies": copies_for(cat, val("staff"), (place or {}).get("kind") or "مدرسة") if cat else [],
                              "current": current, "labels": FIELD_LABELS})
         except Exception as e:                 # المسودة للعرض فقط
             sys.stderr.write(f"[draft] {type(e).__name__}: {e}\n")
@@ -300,7 +318,7 @@ class Assistant(OrdersMixin):
             return BACK
         self.emit_trace("\n" + "=" * 60 + "\n" + body + "\n" + "=" * 60)
         c = CATEGORIES[kw["category"]]
-        parts = [f"الاسم {kw['name']}", cat_label(kw["category"], kw["female"])]
+        parts = [f"الاسم {kw['name']}", at_place(cat_label(kw["category"], kw["female"]), kw.get("place_kind"))]
         if "place" in kw:
             parts.append(f"في {kw['place']}")
         parts += [f"المدة {duration_words(kw['days'])}", f"ابتداءً من {spoken_date(kw['start'])}",
@@ -324,12 +342,12 @@ class Assistant(OrdersMixin):
             w.writerow([f"{datetime.now():%Y-%m-%d %H:%M}", kw["category"], kw["name"], kw.get("place", ""),
                         kw["days"], kw["start"].isoformat(), path.name])
         log_answers(path, "leave", None, A)
-        place = kw.get("place")
+        place, kind = kw.get("place"), kw.get("place_kind") or "مدرسة"
         self.remember({
             "person": {"name": kw["name"], "gender": "f" if kw["female"] else "m"},
             "staff": kw["staff"],
-            "place": {"name": place, "kind": "مدرسة"} if place else None,
-            "work_place": {"name": place, "kind": "مدرسة"} if place else None,   # مدرسة الإجازة تصير مكانه المحفوظ
+            "place": {"name": place, "kind": kind} if place else None,
+            "work_place": {"name": place, "kind": kind} if place else None,   # مكان الإجازة يصير مكانه المحفوظ
         })
         return path
 

@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlparse, parse_qs
 
 from core.choices import pick_num
-from core.leave import CATEGORIES, build_body, cat_label, duration_words, signer_for
+from core.leave import CATEGORIES, build_body, cat_label, duration_words, signer_for, at_place
 from core.dialog import STAFF_LABEL, preview_pick, read_answers
 from core import people as PEOPLE
 from core.assistant import Assistant, spoken_date
@@ -259,6 +259,7 @@ class Session:
                 return False
             self.awaiting = False
             self.cond.notify_all()
+        self.push("user", text=str(text))        # يُعاد عرضه إذا حُدّثت الصفحة (كانت إجابات المستخدم تختفي)
         self.inbox.put(str(text))
         return True
 
@@ -351,7 +352,7 @@ class WebAssistant(Assistant):
         return False          # الويب يعرض زر «فتح في Word» بدل الفتح التلقائي
 
     # ---- تأكيد نعم/لا ----
-    def confirm(self, q, yes_extra=()):
+    def confirm(self, q, yes_extra=(), free=False):
         opts = [_opt("نعم", "نعم"), _opt("لا", "لا"), _opt("إلغاء", "إلغاء")]
         for _ in range(3):
             t = self.session.ask(q, "نعم أو لا", options=opts)
@@ -366,6 +367,8 @@ class WebAssistant(Assistant):
             yn = parse_yes_no(t or "", yes_extra)
             if yn:
                 return yn
+            if free and (t or "").strip():
+                return ("text", t)               # القيمة الصحيحة قيلت مباشرة بدل «لا»
             self.say("قل نعم أو لا.")
         return "no"
 
@@ -388,9 +391,9 @@ class WebAssistant(Assistant):
             self.say(f"لا يمكن إكمال الأمر: {e}")
             return BACK
         c = CATEGORIES[kw["category"]]
-        meta = [f"الاسم: {kw['name']}", f"الصفة: {cat_label(kw['category'], kw['female'])}"]
+        meta = [f"الاسم: {kw['name']}", f"الصفة: {at_place(cat_label(kw['category'], kw['female']), kw.get('place_kind'))}"]
         if "place" in kw:
-            meta.append(f"المكان: {kw['place']}")
+            meta.append(f"المكان: {kw.get('place_kind') or 'مدرسة'} {kw['place']}")
         meta += [f"الملاك: {STAFF_LABEL[kw['staff']]}", f"المدة: {duration_words(kw['days'])}",
                  f"تبدأ: {spoken_date(kw['start'])}", f"التوقيع: {signer_for(kw['days'], date.today())[1]}"]
         if "deputy_name" in kw:

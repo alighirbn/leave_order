@@ -202,5 +202,30 @@ check("رجوع من أول سؤال: رجع لقائمة الأنواع", ("ر�
 q = Scripted(["رجوع"])
 check("الإجازة: رجوع من أول سؤال", q.run_one(), BACK)
 
+# ---- 13) إجازة اعتيادية: المكان من القائمة المرقّمة (رقم)، ومن دوامه في مركز يُكتب «مركز» ----
+v = Scripted([])
+n_sadeer = next(i for i, r in enumerate(v.place_rows, 1) if r["name"] == "السدير لمحو الامية")   # رقمه في القائمة المرقّمة
+v.script = ["1", "زينب عبد الحسين ابراهيم", "1", "نعم", str(n_sadeer), "3", "اليوم", "1"]
+kind, _ = v.choose_type()
+pv = v.run_one()
+rec = last_record()
+check("إجازة بمكان مرقّم: كل الكلام مستهلك", v.script, [])
+check("إجازة بمكان مرقّم: المكان ونوعه", rec["answers"]["place"]["v"], {"name": "السدير لمحو الامية", "kind": "مركز"})
+import docx as _docx
+txt = "\n".join(p.text for p in _docx.Document(pv).paragraphs)
+check("إجازة في مركز: «معلمة مركز» و«إدارة المركز»", ("معلمة مركز (السدير لمحو الامية)" in txt, "إدارة المركز" in txt), (True, True))
+
+# ---- 14) قول القيمة الصحيحة مباشرة بدل «لا» على المحفوظ ----
+row = {"name": "س ص", "gender": "f", "job_desc": "معلمة", "specialty": "الرياضيات", "staff": "general", "place": {}}
+A = {"person": Parsed("ok", row, "س ص")}
+w = Scripted(["اللغة العربية"]); r = w._specialty(A, True)
+check("الاختصاص يُقال مباشرة", (r.value, w.script), ("اللغة العربية", []))
+w = Scripted(["معلمة مكلفة في مركز (س)"]); r = w._job_desc(A)
+check("الوصف يُقال مباشرة", (r.value, w.script), ("معلمة مكلفة في مركز (س)", []))
+w = Scripted(["عقد"]); r = w.ask_staff("general", True)
+check("الملاك يُقال مباشرة", (r.value, w.script), ("contract", []))
+w = Scripted(["نعم"]); r = w._specialty(A, True)
+check("«نعم» تبقى تعتمد المحفوظ", r.value, "الرياضيات")
+
 print(f"تعديل حقل وأمر مشابه: {total} فحص، المشاكل: {bad}")
 sys.exit(1 if bad else 0)

@@ -423,6 +423,12 @@
         renderDraft(ev.doc);
         break;
       }
+      case "user": {
+        // الجواب الذي أرسلته هذه الصفحة معروض أصلاً؛ غيره (بعد تحديث الصفحة) يُعرض من السجل
+        if (state.echo > 0) state.echo--;
+        else addMessage("user", ev.text || "");
+        break;
+      }
       case "file": {
         hideTyping();
         addFile(ev);
@@ -464,6 +470,7 @@
     if (listening || rec || recognizer) abortListening();
 
     addMessage("user", text);
+    state.echo = (state.echo || 0) + 1;      // سيصل من الخادم كحدث «user»: لا نعرضه مرتين
     input.value = "";
     setOptions([]);
     state.awaiting = false;
@@ -481,6 +488,7 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.ok === false) throw new Error(data.error || "فشل الإرسال");
     } catch (err) {
+      state.echo = Math.max(0, (state.echo || 0) - 1);   // لم يصل للخادم: لا حدث «user» قادم
       hideTyping();
       state.busy = false;
       setAwaiting(true);
@@ -493,6 +501,7 @@
 
   function hardReset(started) {
     chat.innerHTML = "";
+    state.echo = 0;
     renderDraft(null);
     typingEl = null;
     cancelAutoMic();

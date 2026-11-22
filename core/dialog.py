@@ -427,19 +427,21 @@ class OrdersMixin:
                 return self._free(t)            # نوع إجازة آخر يُكتب كما هو
             return self.ask(QUESTIONS[key] + " اختر رقماً أو اكتب النوع.", menu_parser(vs, fb), None)
 
+        first = None                       # جواب قيل بدل «نعم/لا» على المحفوظ (مثل اسم مكان آخر) يُعتمد كجواب للسؤال
         if key in SUGGEST_PLACE:
             saved = (A["person"].value.get("place") or {}) if "person" in A else {}
             if saved.get("name"):
-                c = self.confirm(gq(f"مكان [دوامه/دوامها] المحفوظ: {O.place_text(saved)}. هل هو المقصود؟", A))
+                sq = (f"من مكان [دوامه/دوامها] المحفوظ: {O.place_text(saved)}؟" if key == "from_place"
+                      else f"مكان [دوامه/دوامها] المحفوظ: {O.place_text(saved)}. هل هو المقصود؟")
+                c = self.confirm(gq(sq, A), free=True)
                 if c == "yes":
                     return Parsed("ok", {"name": saved["name"], "kind": saved.get("kind") or None}, saved["name"])
                 if c in (BACK, CANCEL): return c
+                if isinstance(c, tuple): first = c[1]
         q = gq(QUESTIONS[key], A) + (SKIP_TIP if optional else "")
         if key in PLACE_KEYS:
-            if self.place_rows:
-                for i, r in enumerate(self.place_rows, 1): self.emit_trace(f"   {i:>2}) {r['kind']} {r['name']}")
-            parser, hint = self.parse_place, self.hint_places
-        elif key == "days": parser, hint = self._days7, HINT_DAYS
+            return self.ask_place(q, optional, first)
+        if key == "days": parser, hint = self._days7, HINT_DAYS
         elif key == "leave_days": parser, hint = parse_days, HINT_DAYS
         elif key in DATE_KEYS:
             parser, hint = (lambda t: parse_date(t, date.today())), HINT_DATE
@@ -447,10 +449,19 @@ class OrdersMixin:
         if optional:
             base = parser
             parser = lambda t: Parsed("ok", None, "تخطي") if is_skip(t) else base(t)
-        if optional:
             self.emit_trace("    0) تخطي")
-        r = self.ask(q, parser, hint)
-        if isinstance(r, Parsed) and key in PLACE_KEYS and r.value and not r.value.get("kind"):
+        return self.ask(q, parser, hint, first=first)
+
+    def ask_place(self, q, optional=False, first=None):
+        """سؤال مكان: القائمة المرقّمة (رقم أو اسم)، ومكان جديد يُسأل عن نوعه. مشترك بين الأوامر والإجازة الاعتيادية."""
+        if self.place_rows:
+            for i, r in enumerate(self.place_rows, 1): self.emit_trace(f"   {i:>2}) {r['kind']} {r['name']}")
+        parser = self.parse_place
+        if optional:
+            parser = lambda t: Parsed("ok", None, "تخطي") if is_skip(t) else self.parse_place(t)
+            self.emit_trace("    0) تخطي")
+        r = self.ask(q, parser, self.hint_places, first=first)
+        if isinstance(r, Parsed) and r.value and not r.value.get("kind"):
             self.emit_trace("   1) مدرسة    2) مركز    3) قسم    4) ديوان/مديرية    5) أخرى    0) بدون تحديد")
             k = self.ask("هل هو مدرسة أم مركز أم جهة أخرى؟", menu_parser([("مدرسة", "مدرسة"), ("مركز", "مركز"), ("قسم", "قسم"), ("ديوان", "ديوان"), ("أخرى", "جهة")], parse_kind, skip=True, skip_label="بدون تحديد"), HINT_KIND)
             if not isinstance(k, Parsed): return k
@@ -464,15 +475,17 @@ class OrdersMixin:
         if "اختصاص" in norm(job or ""):
             return Parsed("ok", None, "مذكور بالوصف")        # لا نكرر «اختصاص (…)» مرتين
         saved = A["person"].value.get("specialty", "") if "person" in A else ""
+        first = None
         if saved:
-            c = self.confirm(gq(f"[اختصاصه/اختصاصها] المحفوظ: {saved}. هل هو صحيح؟", A))
+            c = self.confirm(gq(f"[اختصاصه/اختصاصها] المحفوظ: {saved}. هل هو صحيح؟", A), free=True)
             if c == "yes": return Parsed("ok", saved, saved)
             if c in (BACK, CANCEL): return c
+            if isinstance(c, tuple): first = c[1]          # قال الاختصاص الصحيح مباشرة
         q = gq(QUESTIONS["specialty"], A) + (" (أو قل: بدون اختصاص)" if optional else "")
         p = lambda t: Parsed("ok", None, "تخطي") if (optional and is_skip(t)) else self._free(t)
         if optional:
             self.emit_trace("    0) بدون اختصاص")
-        return self.ask(q, p, None)
+        return self.ask(q, p, None, first=first)
 
     def _job_desc(self, A):
         known = A["person"].value.get("job_desc", "") if "person" in A else ""
@@ -480,11 +493,13 @@ class OrdersMixin:
         female = (g == "f") if g else bool(A["gender"].value) if "gender" in A else None
         if known and "[" in known and female is not None:   # وصف مستورد بصيغة [مذكر/مؤنث]: يُحسم بالجنس قبل العرض
             known = O.g(known, female)
+        first = None
         if known:
-            c = self.confirm(f"{'وصفها' if female else 'وصفه'} المحفوظ: {known}. هل هو صحيح؟")
+            c = self.confirm(f"{'وصفها' if female else 'وصفه'} المحفوظ: {known}. هل هو صحيح؟", free=True)
             if c == "yes": return Parsed("ok", known, known)
             if c in (BACK, CANCEL): return c
-        return self.ask(gq(QUESTIONS["job_desc"], A), self._free, None)
+            if isinstance(c, tuple): first = c[1]          # قال الوصف الصحيح مباشرة
+        return self.ask(gq(QUESTIONS["job_desc"], A), self._free, None, first=first)
 
     def _staff(self, A):
         """جهة الملاك: تحدد «نسخة منه إلى» (العقود / الموارد البشرية / لا شيء إضافي)."""
@@ -502,12 +517,14 @@ class OrdersMixin:
 
     def ask_staff(self, known, female=False):
         """يقترح القيمة المعروفة/المخمّنة للتأكيد، وإلا يعرض القائمة."""
+        first = None
         if known in STAFF_LABEL:
-            c = self.confirm(f"جهة الملاك: {STAFF_LABEL[known]}. هل هذا صحيح؟")
+            c = self.confirm(f"جهة الملاك: {STAFF_LABEL[known]}. هل هذا صحيح؟", free=True)
             if c == "yes": return Parsed("ok", known, STAFF_LABEL[known])
             if c in (BACK, CANCEL): return c
+            if isinstance(c, tuple): first = c[1]          # قال الجهة الصحيحة مباشرة («عقد»)
         for i, (lab, _) in enumerate(STAFF, 1): self.emit_trace(f"   {i}) {lab}")
-        return self.ask("ما جهة ملاكها؟" if female else "ما جهة ملاكه؟", menu_parser(STAFF, parse_staff), None)
+        return self.ask("ما جهة ملاكها؟" if female else "ما جهة ملاكه؟", menu_parser(STAFF, parse_staff), None, first=first)
 
     # ---------- الحوار ----------
     def active_o(self, A, need, opt):

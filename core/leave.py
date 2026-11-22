@@ -66,9 +66,10 @@ def academic_year(d: date) -> str:
     y = d.year if d.month >= s else d.year - 1
     return f"{y}-{y + 1}"
 
-def copies_for(category, staff):
+def copies_for(category, staff, place_kind="مدرسة"):
     c = CATEGORIES[category]
-    out = [STAFF_COPY.get(staff or STAFF_DEFAULT[category]), COPY_DEPT, COPY_SCHOOL if c["place"] else None, COPY_FILE]
+    admin = (COPY_CENTER if place_kind == "مركز" else COPY_SCHOOL) if c["place"] else None
+    out = [STAFF_COPY.get(staff or STAFF_DEFAULT[category]), COPY_DEPT, admin, COPY_FILE]
     return [x for x in out if x]
 
 def director_general(d: date, key="directors_general") -> str:
@@ -95,7 +96,13 @@ def ministerial_ref(d: date) -> str:
     return ref
 
 # ---------- توليد النص ----------
-def build_body(*, name, female, category, start, days, place="", deputy_name="", deputy_female=False, ph=None):
+def at_place(text, place_kind):
+    """«معلم مدرسة»/«مدير مدرسة»/«المدرسة» ← «مركز» لمن دوامه في مركز محو أمية."""
+    return text.replace("مدرسة", "مركز").replace("المدرسة", "المركز") if place_kind == "مركز" else text
+
+
+def build_body(*, name, female, category, start, days, place="", deputy_name="", deputy_female=False, ph=None,
+               place_kind="مدرسة"):
     """ph (مسودة حية في الويب): key → علامة للحقل الناقص بدل الخطأ. بدونه كل الحقول مطلوبة."""
     if ph is not None and category not in CATEGORIES:       # الفئة بعد ما اختيرت: الصيغة العامة
         c = dict(job=(ph("category"), ph("category")), place=True, has_year=True, deputy=False, ref_extra="")
@@ -107,7 +114,7 @@ def build_body(*, name, female, category, start, days, place="", deputy_name="",
     sir = "السيدة" if female else "السيد"
     mnh = "منحها" if female else "منحه"
     rsd = "رصيدها" if female else "رصيده"
-    job = c["job"][1 if female else 0]
+    job = at_place(c["job"][1 if female else 0], place_kind)
     if c["place"]:
         if not place:
             if ph is None: raise ValueError("اسم المدرسة/المركز مطلوب لهذه الفئة")
@@ -128,7 +135,7 @@ def build_body(*, name, female, category, start, days, place="", deputy_name="",
             deputy_name = ph("deputy")
         d_sir = "السيدة" if deputy_female else "السيد"
         d_job = "معاونة" if deputy_female else "معاون"
-        s += f" وتخويل {d_sir} ({deputy_name}) {d_job} المدرسة بإدارة شؤون المدرسة خلال مدة الاجازة"
+        s += at_place(f" وتخويل {d_sir} ({deputy_name}) {d_job} المدرسة بإدارة شؤون المدرسة خلال مدة الاجازة", place_kind)
     return s + " ."
 
 # ---------- بناء القالب من ملف الورد القديم (مرة واحدة) ----------
@@ -196,7 +203,7 @@ def render(out_path, **kw):
         "body": build_body(**{k: v for k, v in kw.items() if k not in ("issue_date", "staff")}),
         "sign_month": str(issue.month), "sign_year": str(issue.year),
         "signer_name": sname, "signer_title": stitle,
-        "copies": copies_for(kw["category"], kw.get("staff")),
+        "copies": copies_for(kw["category"], kw.get("staff"), kw.get("place_kind") or "مدرسة"),
     })
     tpl.save(str(out_path))
     # إجازة يوقّعها مدير القسم: نسختان (صفحتان) تُطبعان على ورقة واحدة بخيار «2 pages per sheet»
