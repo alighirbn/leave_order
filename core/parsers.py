@@ -60,6 +60,33 @@ def parse_command(text, allowed):
     # 90 لا 85: الكلمات القصيرة بفرق حرف واحد كانت تُفهم أوامر («الاء» ← إلغاء، «كرار»/«سعيد» ← إعادة)
     return best_cmd if best >= 90 else None
 
+# جواب نعم/لا بجملة قصيرة («اي اطبعه»، «توكل على الله»، «لا هسه لا»). بعد norm.
+YES_WORDS = {"نعم", "نام", "ايوه", "ايو", "اي", "ايه", "اه", "صح", "صحيح", "تمام", "اكيد", "طبعا", "توكل", "توكلنا",
+             "يلا", "يالله", "اوكي", "اوك", "ok", "okay", "موافق", "ماشي", "زين", "حاضر", "بلي", "بلى", "اكيدا", "اجل"}
+NO_WORDS = {"لا", "كلا", "لاء", "غلط", "مو", "ماكو", "ما", "بعدين", "لاحقا", "مابي", "ماريد", "كافي", "اتركه", "اتركها"}
+YES_PHRASES = ("على الله", "توكل على الله", "خلي يطبع")
+# فيها كلمة نفي لكنها موافقة: تُفحص قبل «لا»
+YES_DESPITE_NO = ("مو مشكله", "ما مشكله", "ماكو مشكله", "لا مشكله", "ما عندي مانع", "ماكو مانع", "لا مانع", "لا باس", "ما يخالف", "مايخالف")
+
+
+def parse_yes_no(text, yes_extra=()):
+    """'yes' | 'no' | None من جواب قصير (حتى 6 كلمات). «لا» بأي مكان تغلب (‏«لا تطبع»‏).
+    yes_extra: كلمات «نعم» خاصة بالسؤال (مثل «اطبع» لسؤال الطباعة)."""
+    n = norm(text)
+    if not n or len(n.split()) > 6:
+        return None
+    toks = [t[1:] if t.startswith("و") and t[1:] in YES_WORDS | NO_WORDS else t for t in n.split()]
+    if any(norm(p) in n for p in YES_DESPITE_NO):
+        return "yes"
+    if any(t in NO_WORDS for t in toks):
+        return "no"
+    extra = {norm(w) for w in yes_extra}
+    if any(t in YES_WORDS or t in extra for t in toks) or any(norm(p) in n for p in YES_PHRASES):
+        return "yes"
+    cmd = parse_command(n, ["yes", "no"])               # أخطاء نطق بسيطة لكلمة واحدة («نعمم»)
+    return cmd
+
+
 def loose_command(text, allowed):
     """يلتقط أمر التحكم من داخل جملة (مثل «اعتماد للحفظ») ويتسامح مع أخطاء النطق البسيطة."""
     best, best_cmd = 0, None

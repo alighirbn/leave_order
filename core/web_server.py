@@ -22,7 +22,7 @@ from core import people as PEOPLE
 from core.assistant import Assistant, spoken_date
 from core.data import load_data
 from core.constants import BACK, CANCEL
-from core.parsers import loose_command, parse_command
+from core.parsers import loose_command, parse_command, parse_yes_no
 import core.admin_orders as O
 from core.paths import WEB, OUTPUT as ORDERS
 
@@ -351,18 +351,21 @@ class WebAssistant(Assistant):
         return False          # الويب يعرض زر «فتح في Word» بدل الفتح التلقائي
 
     # ---- تأكيد نعم/لا ----
-    def confirm(self, q):
+    def confirm(self, q, yes_extra=()):
         opts = [_opt("نعم", "نعم"), _opt("لا", "لا"), _opt("إلغاء", "إلغاء")]
         for _ in range(3):
             t = self.session.ask(q, "نعم أو لا", options=opts)
             k = pick_num(t or "", 2)
             if k:
                 return "yes" if k == 1 else "no"
-            cmd = parse_command(t or "", ["yes", "no", "back", "cancel", "repeat"])
+            cmd = parse_command(t or "", ["back", "cancel", "repeat"])
             if cmd == "repeat":
                 continue
             if cmd:
                 return cmd
+            yn = parse_yes_no(t or "", yes_extra)
+            if yn:
+                return yn
             self.say("قل نعم أو لا.")
         return "no"
 

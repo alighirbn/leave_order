@@ -10,9 +10,12 @@ from core.dialog import OrdersMixin, EDIT, PERSON_DEPENDENTS, STAFF_LABEL, log_a
 from core.leave import CATEGORIES, STAFF_DEFAULT, cat_label, render, build_body, duration_words, day_name, signer_for
 from core.parsers import (
     NameIndex, Parsed, norm, parse_category, parse_command, parse_date,
-    parse_days, parse_gender, parse_choice, loose_command, MONTHS,
+    parse_days, parse_gender, parse_choice, loose_command, parse_yes_no, MONTHS,
 )
 from core.paths import DATA_FILE, OUTPUT
+
+# «نعم» لسؤال الطباعة: اطبع، اطبعه، اطبعها، اطبعلي، طباعة…
+PRINT_YES = ("اطبع", "اطبعه", "اطبعها", "اطبعلي", "اطبعه لي", "طباعه", "اطبعو", "يطبع")
 
 
 
@@ -80,7 +83,8 @@ class Assistant(OrdersMixin):
     def open_file(self, path):
         return open_file(path)
 
-    def confirm(self, q):
+    def confirm(self, q, yes_extra=()):
+        """yes_extra: كلمات موافقة خاصة بالسؤال (مثل «اطبع»)."""
         for _ in range(3):
             self.say(q)
             self.emit_trace("   1) نعم    2) لا")
@@ -88,11 +92,14 @@ class Assistant(OrdersMixin):
             k = pick_num(text or "", 2)
             if k:
                 return "yes" if k == 1 else "no"
-            cmd = parse_command(text or "", ["yes", "no", "back", "cancel", "repeat"])
+            cmd = parse_command(text or "", ["back", "cancel", "repeat"])
             if cmd == "repeat":
                 continue
             if cmd:
                 return cmd
+            yn = parse_yes_no(text or "", yes_extra)
+            if yn:
+                return yn
             self.say("قل نعم أو لا.")
         return "no"
 
@@ -394,17 +401,17 @@ class Assistant(OrdersMixin):
         opened = self.open_file(path)
         self.say("تم الحفظ، وفتحت لك ملف الورد جاهزاً للطباعة." if opened
                  else "تم الحفظ. الملف في مجلد أوردرز.")
-        if self.can_print() and self.confirm_saved(self.PRINT_Q) == "yes":
+        if self.can_print() and self.confirm_saved(self.PRINT_Q, PRINT_YES) == "yes":
             self.say("جارٍ الطباعة…")
             ok, msg = self.print_file(path)
             self.say(msg)
 
     SAVED_BACK = "لا يوجد سؤال قبل هذا. لتعديل أمر محفوظ افتح الأرشيف واختر «أمر مشابه»."
 
-    def confirm_saved(self, q):
+    def confirm_saved(self, q, yes_extra=()):
         """سؤال نعم/لا بعد انتهاء الأمر (حفظ أو إلغاء): «رجوع» لا معنى له هنا، فيُشرح ويُعاد السؤال (كان «رجوع» ينهي الجلسة)."""
         for _ in range(3):
-            c = self.confirm(q)
+            c = self.confirm(q, yes_extra)
             if c != BACK:
                 return c
             self.say(self.SAVED_BACK)

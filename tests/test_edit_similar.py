@@ -179,7 +179,7 @@ class Printer(Scripted):
     def open_file(self, path): return False
     def print_file(self, path):
         self.printed = path; return True, "تمت الطباعة."
-for said, expect in ((["1"], True), (["2"], False)):
+for said, expect in ((["1"], True), (["2"], False), (["اي اطبعه"], True), (["توكل على الله"], True), (["لا تطبع"], False)):
     pr = Printer(list(said))
     pr.after_save(p1)
     check(f"سؤال الطباعة «{said[0]}»", (pr.printed == p1, pr.script), (expect, []))
