@@ -213,11 +213,14 @@ def parse_ref(text, today):
         num, date_t = _ref_num(toks[:1]), toks[1:]
     if num is None:
         return retry("ما فهمت الرقم. قل الرقم فقط، مثل: 44113، أو اكتبه.")
-    d = None
+    d, r = None, None
     if date_t:
         r = parse_date(" ".join(date_t), today)
-        d = r.value if r.status == "ok" else None
-    return Parsed("ok", (num, d), num + (f" في {d.day}/{d.month}/{d.year}" if d else ""))
+        d = r.value if r.status in ("ok", "confirm") else None
+    shown = num + (f" في {d.day}/{d.month}/{d.year}" if d else "")
+    if d and r.status == "confirm":                 # تاريخ بعيد عن اليوم: يُؤكَّد (وعند «لا» يُعاد السؤال)
+        return Parsed("confirm", (num, d), shown, f"«{shown}»: التاريخ بعيد عن اليوم. هل هو صحيح؟")
+    return Parsed("ok", (num, d), shown)
 
 
 # ---------------- المدة ----------------
@@ -266,8 +269,8 @@ def parse_date(text, today):
     rel = REL_DAYS.get(re.sub(r"^(يوم|في) ", "", n))          # «يوم امس»، «في البارحه»
     d = today + timedelta(days=rel) if rel is not None else None
     if d is None:
-        m = re.fullmatch(r"(\d{1,2})\s*/\s*(\d{1,2})(?:\s*/\s*(\d{2,4}))?", n) \
-            or re.fullmatch(r"(\d{1,2}) (\d{1,2})(?: (\d{4}))?", n)
+        # أي خليط من الفواصل: «18/10 2016»، «18 10/2026»، «18-10-2026» (التعرف على الصوت يخلطها)
+        m = re.fullmatch(r"(\d{1,2})\s*[/ .\-]\s*(\d{1,2})(?:\s*[/ .\-]\s*(\d{2,4}))?", n)
         last = False
         if m:
             day, mon, yr = int(m[1]), int(m[2]), m[3]
@@ -307,7 +310,12 @@ def parse_date(text, today):
             d = date(year, mon, day)
         except ValueError:
             return retry("هذا التاريخ غير صحيح (اليوم غير موجود في الشهر). أعد التاريخ.")
-    return Parsed("ok", d, f"{day_name(d)} {fmt_date(d)}")
+    shown = f"{day_name(d)} {fmt_date(d)}"
+    if abs(d.year - today.year) >= FAR_YEARS:       # سنة خطأ من التعرف على الصوت غالباً (قال 2026 فكُتبت 2016)
+        return Parsed("confirm", d, shown, f"التاريخ {fmt_date(d)} بعيد عن اليوم. هل هو صحيح؟")
+    return Parsed("ok", d, shown)
+
+FAR_YEARS = 2       # سنة تبعد سنتين فأكثر عن السنة الحالية تُؤكَّد مرة (أمر سابق من السنة الماضية طبيعي)
 
 # ---------------- القوائم المغلقة: الفئة والجنس ----------------
 _STEMS = [("employee", "موظف"), ("principal", "مدير"), ("assigned", "مكلف"), ("teacher", "معلم"), ("teacher", "مدرس")]
