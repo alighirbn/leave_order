@@ -926,7 +926,7 @@
         },
         "transfer": {
           "label": "بعد النقل",
-          "preamble": "بناءً على الامر الاداري المرقم ({prev_ref}) المتضمن ({prev_content}) {who_named} :-",
+          "preamble": "بناءً على الامر الاداري المرقم ({prev_ref}) المتضمن ({prev_content}) {who_for} :-",
           "text": [
             "انفك[/ت] الموما [اليه/اليها] أعلاه من {from_place} يوم {rel_date_day} الموافق ({rel_date}) .",
             "باشر[/ت] في {to_place} يوم {start_date_day} الموافق ({start_date}) ."
@@ -945,7 +945,7 @@
           ],
           "moves_to": "to_place",
           "defaults": {
-            "prev_content": "نقل"
+            "prev_content": "نقل داخلي"
           }
         },
         "contract_post": {
