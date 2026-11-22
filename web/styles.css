@@ -638,6 +638,23 @@ html[data-theme="light"] .icon-moon { display: none; }
 .composer input::placeholder { color: var(--faint); }
 
 .composer .icon-btn { border: 0; background: transparent; width: 40px; height: 40px; }
+/* زر «رجوع» دائم الظهور: يرسل «رجوع» فيعيد السؤال السابق */
+.back-btn {
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 40px; padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit; font-size: .86rem; font-weight: 600;
+  cursor: pointer;
+  transition: color .15s, border-color .15s, background .15s;
+}
+.back-btn svg { width: 17px; height: 17px; transform: scaleX(-1); }   /* السهم نحو اليمين = للخلف في العربية */
+.back-btn:hover:not(:disabled) { color: var(--text); border-color: var(--accent); }
+.back-btn:disabled { opacity: .45; cursor: default; }
+@media (max-width: 520px) { .back-btn span { display: none; } .back-btn { padding: 0 10px; } }
 .composer .icon-btn:hover { background: var(--surface); }
 .composer .icon-btn.recording {
   color: var(--danger);

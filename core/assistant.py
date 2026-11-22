@@ -370,10 +370,21 @@ class Assistant(OrdersMixin):
         opened = self.open_file(path)
         self.say("تم الحفظ، وفتحت لك ملف الورد جاهزاً للطباعة." if opened
                  else "تم الحفظ. الملف في مجلد أوردرز.")
-        if self.can_print() and self.confirm(self.PRINT_Q) == "yes":
+        if self.can_print() and self.confirm_saved(self.PRINT_Q) == "yes":
             self.say("جارٍ الطباعة…")
             ok, msg = self.print_file(path)
             self.say(msg)
+
+    SAVED_BACK = "لا يوجد سؤال قبل هذا. لتعديل أمر محفوظ افتح الأرشيف واختر «أمر مشابه»."
+
+    def confirm_saved(self, q):
+        """سؤال نعم/لا بعد انتهاء الأمر (حفظ أو إلغاء): «رجوع» لا معنى له هنا، فيُشرح ويُعاد السؤال (كان «رجوع» ينهي الجلسة)."""
+        for _ in range(3):
+            c = self.confirm(q)
+            if c != BACK:
+                return c
+            self.say(self.SAVED_BACK)
+        return "no"
 
     def run(self, similar=None):
         """similar: سجل أمر سابق من الأرشيف ← يبدأ بإجاباته (أمر مشابه)."""
@@ -397,7 +408,7 @@ class Assistant(OrdersMixin):
                 self.after_save(path)
             else:
                 self.say("تم الإلغاء.")
-            ans = self.confirm("هل تريد كتابة أمر جديد؟")
+            ans = self.confirm_saved("هل تريد كتابة أمر جديد؟")
             if ans != "yes":
                 self.say("إلى اللقاء.")
                 return

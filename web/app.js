@@ -20,6 +20,7 @@
   const autoMicBtn = $("#autoMicBtn");
   const themeBtn = $("#themeBtn");
   const newChatBtn = $("#newChat");
+  const backBtn = $("#backBtn");
   const menuBtn = $("#menuBtn");
   const scrim = $("#scrim");
   const app = $("#app");
@@ -151,6 +152,7 @@
   function refreshEnabled() {
     const on = state.awaiting && !state.ended;
     sendBtn.disabled = !on;
+    backBtn.disabled = !on;
     optionBar.querySelectorAll("button").forEach((b) => { b.disabled = !on; });
     document.querySelectorAll(".card [data-opt]").forEach((b) => { b.disabled = !on; });
   }
@@ -995,6 +997,7 @@
 
   micBtn.addEventListener("click", toggleMic);
   newChatBtn.addEventListener("click", () => startNewChat());
+  backBtn.addEventListener("click", () => send("رجوع"));     // نفس قول «رجوع»: الحوار يرجع للسؤال السابق
   // مسح رسائل المحادثة والبدء من جديد (الكتب المحفوظة لا تُمس). يسأل فقط إذا كتب المستخدم شيئاً
   $("#clearChatBtn").addEventListener("click", () => {
     if (chat.querySelector(".msg.user") && !confirm("مسح المحادثة والبدء من جديد؟\nالكتب المحفوظة لا تُمس، والأمر غير المحفوظ يضيع.")) return;

@@ -60,8 +60,10 @@ def pick(label):
 
 
 def last_record():
-    recs = read_answers(D.OUTPUT)
-    return max(recs.values(), key=lambda r: r["file"]) if recs else None
+    """آخر سطر كُتب في archive.jsonl (الترتيب بالاسم يخطئ إذا حُفظ أمران في نفس الثانية)."""
+    p = D.OUTPUT / D.ANSWERS_LOG
+    lines = p.read_text(encoding="utf-8").splitlines() if p.exists() else []
+    return json.loads(lines[-1]) if lines else None
 
 
 # ---- قراءة جواب المعاينة ----
@@ -181,6 +183,9 @@ for said, expect in ((["1"], True), (["2"], False)):
     pr = Printer(list(said))
     pr.after_save(p1)
     check(f"سؤال الطباعة «{said[0]}»", (pr.printed == p1, pr.script), (expect, []))
+pr = Printer(["رجوع", "1"])                         # «رجوع» بعد الحفظ: يُشرح ويُعاد السؤال (كان ينهي الجلسة)
+pr.after_save(p1)
+check("رجوع عند سؤال الطباعة يعيد السؤال", (pr.printed == p1, pr.script), (True, []))
 pr = Scripted([])                                   # واجهة لا تطبع (الطرفية): لا يُسأل
 pr.open_file = lambda path: False
 pr.after_save(p1)
