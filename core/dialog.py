@@ -9,6 +9,7 @@ from core.parsers import Parsed, NameIndex, parse_command, parse_date, parse_ref
 import core.admin_orders as O
 from core.router import route
 from core.choices import nums, pick_num, menu_parser
+from core.spelling import fix_taa, build_vocab
 from core.arabic_io import P
 from core.constants import (
     BACK, CANCEL, HINT_YN, HINT_DAYS, HINT_DATE, HINT_G, HINT_KIND, HINT_SIGN, HINT_TYPE, TYPE_Q,
@@ -143,6 +144,7 @@ TYPED_Q = {  # أرقام الكتب: سؤالان قصيران (العدد ثم
 REF_DATE_Q = "وما تاريخه؟"
 SKIP_TIP = " (أو قل: تخطي)"     # السؤال الاختياري: «تخطي»، «0»، «بدون»، «ماكو»… (parsers.is_skip)
 HINT_REF = "44113 في 20/10/2026"
+PARTIES_SHOWN = 15            # كم جهة محفوظة تُعرض مرقّمة في سؤال «إلى أي جهة؟» (الباقي يُطابق بالكلام)
 ORDER = ["person", "job_desc", "staff", "leave_type", "after", "endorse_type", "to_party", "purpose", "guaranteed", "first_start",
          "salary", "salary_net", "specialty", "prev_ref", "prev_content", "hospital", "letter_from", "letter_ref",
          "letter_content", "st_text", "st_ref", "free_basis", "requester", "role", "from_place", "to_place",
@@ -288,6 +290,8 @@ class OrdersMixin:
         self.place_rows = rows
         self.places = NameIndex([{**r, "gender": ""} for r in rows])
         self.hint_places = "الأماكن: " + "، ".join(self.places.names()[:20]) if self.places.names() else ""
+        self.parties = list(data.get("parties", []))      # جهات التأييد المحفوظة (الأحدث أولاً)
+        self.taa_vocab = build_vocab(*self.parties, *(r["name"] for r in rows))   # تصحيح «ه» ← «ة» بإملاء البيانات
 
     def typed(self, prompt):
         """إدخال بلوحة المفاتيح (تُستبدل في الاختبار)."""
@@ -365,8 +369,34 @@ class OrdersMixin:
     def _free(self, text):
         if norm(text) in ("كتابه", "اكتب"):
             text = self.typed("اكتب النص ثم Enter:")
-        s = re.sub(r"\s+", " ", text).strip(" .،")
+        s = fix_taa(re.sub(r"\s+", " ", text).strip(" .،"), getattr(self, "taa_vocab", None))   # «البشريه» ← «البشرية»
         return Parsed("ok", s, s) if s else retry("ما سمعت. أعد من فضلك.")
+
+    def ask_party(self, A):
+        """الجهة المرسل إليها (التأييد): قائمة الجهات المحفوظة مرقّمة (الأحدث أولاً)، أو جهة تُقال فتُطابق بالمحفوظ
+        (فتُكتب بإملائه الصحيح)، وإلا تُعتمد جديدة بعد تصحيح التاء المربوطة. تُحفظ بعد اعتماد الأمر (remember)."""
+        shown = self.parties[:PARTIES_SHOWN]
+        for i, n in enumerate(shown, 1): self.emit_trace(f"   {i:>2}) {n}")
+        norms = [norm(n) for n in self.parties]
+
+        def parser(t):
+            v = nums(t)
+            if v and len(v) == 1 and len(norm(t).split()) <= 2:        # «3» أو «خمسة عشر» (لا «قسم 817»)
+                if 1 <= v[0] <= len(shown): return Parsed("ok", shown[v[0] - 1], shown[v[0] - 1])
+                if shown: return retry(f"الرقم من 1 إلى {len(shown)}، أو قل اسم الجهة.")
+            r = self._free(t)
+            if r.status != "ok": return r
+            n = norm(r.value)
+            if n in norms:
+                s = self.parties[norms.index(n)]; return Parsed("ok", s, s)
+            if self.parties:
+                from rapidfuzz import fuzz
+                sc, i = max((fuzz.ratio(n, x), i) for i, x in enumerate(norms))
+                if sc >= 88:
+                    s = self.parties[i]
+                    return Parsed("confirm", s, s, f"تقصد «{s}»؟ (نعم / لا)", fallback=r)
+            return r
+        return self.ask(gq(QUESTIONS["to_party"], A), parser, None)
 
     def _days7(self, text):
         r = parse_days(text)
@@ -418,6 +448,8 @@ class OrdersMixin:
             return self._job_desc(A)
         if key == "staff":
             return self._staff(A)
+        if key == "to_party":
+            return self.ask_party(A)
         if key == O.SPEC["clauses"][self._ids[0]].get("variant_field"):     # نوع الإجازة، بعد ماذا…
             vs = [(v["label"], k) for k, v in O.SPEC["clauses"][self._ids[0]]["variants"].items()]
             for i, (lab, _) in enumerate(vs, 1): self.emit_trace(f"   {i}) {lab}")
@@ -662,6 +694,11 @@ class OrdersMixin:
             wp = ans.get("work_place")
             if wp and wp.get("name") and (row.get("place") or {}).get("name") != wp["name"]:
                 put("place", {"name": wp["name"], "kind": wp.get("kind") or ""})
+            party = ans.get("to_party")
+            if party:                                  # جهات التأييد: الأحدث أولاً بلا تكرار
+                old = d.get("parties", [])
+                new = [party] + [x for x in old if norm(x) != norm(party)]
+                if new != old: d["parties"] = new; changed = True
             for k in PLACE_KEYS | {"place"}:
                 pl = ans.get(k)
                 if pl and pl.get("name"):
