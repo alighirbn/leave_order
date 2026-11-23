@@ -1061,6 +1061,38 @@
         }
       },
       "one_copy": true
+    },
+    "start_principal": {
+      "title": "مباشرة مدير مدرسة",
+      "subject": "مباشرة [مدير/مديرة] مدرسة",
+      "kind": "followup",
+      "solo": true,
+      "aliases": [
+        "مباشرة مدير مدرسة",
+        "مباشرة مديرة مدرسة",
+        "مباشرة مدير",
+        "مباشرة مديرة",
+        "مباشرة المدير",
+        "مباشرة المديرة"
+      ],
+      "exec": "none",
+      "signer": "dept",
+      "preamble": "بناءً على الامر الإداري المرقم ({prev_ref}) المتضمن ({prev_content}):",
+      "copies": [
+        "literacy_ref",
+        "admins",
+        "file"
+      ],
+      "text": "باشر[/ت] {who_name} في إدارة {to_place} يوم {start_date_day} الموافق ({start_date}) .",
+      "ask": [
+        "prev_ref",
+        "to_place",
+        "start_date"
+      ],
+      "ask_opt": [],
+      "defaults": {
+        "prev_content": "تكليف مدراء مدارس التعليم المسرع"
+      }
     }
   },
   "staff_copies": {

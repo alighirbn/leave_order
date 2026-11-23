@@ -16,7 +16,7 @@ _GEN = re.compile(r"\[([^/\]]*)/([^\]]+)\]")
 _OPT = re.compile(r"<<(.*?)>>", re.S)
 _KEY = re.compile(r"\{(\w+)\}")
 # مفاتيح يحسبها المحرك بنفسه (لا تُسأل من المستخدم)
-DERIVED = {"who", "who_named", "who_nisab", "who_prev", "who_for", "who_staff", "days_text", "leave_days_text", "variant_title", "variant_phrase", "person", "admin_ref", "min_ref"}
+DERIVED = {"who", "who_named", "who_nisab", "who_prev", "who_for", "who_staff", "who_name", "days_text", "leave_days_text", "variant_title", "variant_phrase", "person", "admin_ref", "min_ref"}
 PLACES = ("to_place", "from_place", "keep_place", "home_place", "work_place")
 
 
@@ -177,6 +177,7 @@ def _prep(ids, ans, basis, issue):
     vr = variant(_clauses(ids)[0], ans)
     if vr: a["variant_title"], a["variant_phrase"] = vr.get("title", ""), vr.get("phrase", "")
     a["who_named"] = f"[السيد/السيدة] ({a['person']}) {a['job_desc']}".strip()
+    a["who_name"] = f"[السيد/السيدة] ({a['person']})"        # بلا وصف (مباشرة مدير مدرسة: الأمر الأصلي جماعي)
     in_pre = "request" in basis
     a["who"] = "الموما [اليه/اليها] اعلاه" if in_pre else a["who_named"]
     a["who_nisab"] = "نصاب[ه/ها]" if in_pre else "نصاب " + a["who_named"]
@@ -297,7 +298,7 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
             v = {**SPEC["staff_copies"], **vr.get("staff_copies", {})}.get(ans.get("staff") or "literacy")
         if v: copies.append(v)
     heading = re.sub(r"\s+", " ", fill(g(heading_of(cl[0]), female), g_all(a, female), draft)).strip()
-    return dict(heading=heading, subject=" و".join(fill(c.get("subject", c["title"]), a, draft) for c in cl), preamble=preamble, paras=paras,
+    return dict(heading=heading, subject=" و".join(g(fill(c.get("subject", c["title"]), a, draft), female) for c in cl), preamble=preamble, paras=paras,
                 exec=SPEC["exec"][ex], signer_title=sg["title"], signer_name=name or "",
                 sign_month=str(issue.month), sign_year=str(issue.year), copies=copies)
 
