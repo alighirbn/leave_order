@@ -19,7 +19,9 @@ ANS = dict(
     free_basis="نظراً لحاجة المركز", requester="السيد (س) مدير مركز", role="مدير", note="ملاحظة",
     rel_date=date(2026, 10, 20), start_date=date(2026, 10, 21),
     hospital="مستشفى الحكيم العام", leave_days=28, from_date=date(2026, 10, 18), staff="contract",
-    work_place={"name": "هاجر للتعليم المسرع", "kind": "مدرسة"}, leave_type="maternity")
+    work_place={"name": "هاجر للتعليم المسرع", "kind": "مدرسة"}, leave_type="maternity",
+    endorse_type="continuity", to_party="نقابة المعلمين", purpose="الحصول على قطعة ارض سكنية", guaranteed="السيد علي جاسم",
+    first_start=date(2013, 10, 1), salary="441000", salary_total="875350", salary_net="827647")
 RES = re.compile(r"[{}\[\]<>]|None")
 
 
@@ -44,7 +46,7 @@ def main():
             bad += 1
             continue
         for t in [o["subject"], o["preamble"], *o["paras"], *o["copies"]]:
-            if (RES if t in o["copies"] else BAD).search(t):
+            if (RES if t in o["copies"] else BAD).search(t.replace(" ...", "")):     # «تحية طيبة ...» كما في النماذج
                 print("✘", c, "→", t)
                 bad += 1
                 break

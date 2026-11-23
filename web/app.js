@@ -353,7 +353,7 @@
     (d.paras || []).forEach((t, i) => add("para" + i, "p-text", t));
     add("exec", "p-exec", d.exec);
 
-    let html = `<p class="p-title">أمر إداري</p>`;
+    let html = `<p class="p-title">${withMarks(d.heading || "أمر إداري", L, d.current)}</p>`;
     const changed = [];
     for (const b of blocks) {
       if (doc.active && doc.last[b.id] !== undefined && doc.last[b.id] !== b.raw) changed.push(b.id);

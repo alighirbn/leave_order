@@ -410,6 +410,7 @@ class WebAssistant(Assistant):
             self.say(f"لا يمكن إكمال الأمر: {e}")
             return BACK
         body = "\n\n".join(x for x in [ctx["preamble"], *ctx["paras"], ctx["exec"]] if x)
+        if ctx["heading"] != "أمر إداري": body = ctx["heading"] + "\n\n" + body       # كتاب التأييد: «إلى/ الجهة»
         signer = f"{ctx['signer_name']}  {ctx['signer_title']}".strip()
         meta = [f"النوع: {ctx['subject']}", f"المعني: {ans['person']['name']}", f"التوقيع: {signer}"]
         if ans.get("staff") in STAFF_LABEL:              # يُعتمد المحفوظ بلا سؤال، فيظهر هنا للمراجعة

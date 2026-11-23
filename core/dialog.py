@@ -29,6 +29,8 @@ FIELD_LABELS = {
     "keep_place": "مكان بقاء النصاب", "home_place": "الدوام الأصلي", "days": "عدد الأيام", "which_days": "الأيام",
     "leave_days": "مدة الإجازة", "from_date": "تاريخ بداية الإجازة", "work_place": "مكان الدوام", "rel_date": "تاريخ الانفكاك",
     "start_date": "تاريخ المباشرة", "note": "عبارة إضافية", "signer": "الموقّع",
+    "endorse_type": "نوع التأييد", "to_party": "الجهة المرسل إليها", "purpose": "الغرض", "guaranteed": "المكفول",
+    "first_start": "المباشرة لأول مرة", "salary": "الراتب الاسمي", "salary_total": "الراتب الكلي", "salary_net": "الراتب الصافي",
     "category": "الفئة", "place": "المدرسة", "start": "تاريخ البداية", "deputy": "المعاون", "deputy_gender": "جنس المعاون",
 }
 # عند تغيير الاسم من المعاينة: الحقول التابعة للشخص تُسأل من جديد
@@ -125,6 +127,14 @@ QUESTIONS = {
     "after": "الانفكاك والمباشرة بعد ماذا؟",
     "from_date": "من أي تاريخ تبدأ الإجازة؟",
     "start_date": "في أي تاريخ [باشر/باشرت]؟",
+    "endorse_type": "ما نوع التأييد؟",
+    "to_party": "إلى أي جهة يُرسل التأييد؟ مثال: نقابة المعلمين فرع النجف الاشرف. أو قل كتابة.",
+    "purpose": "ما الغرض من التأييد؟ مثال: الحصول على قطعة ارض سكنية. أو قل كتابة.",
+    "guaranteed": "ما اسم المكفول؟ مثال: السيد علي جاسم كريم.",
+    "first_start": "متى [باشر/باشرت] بالوظيفة لأول مرة؟",
+    "salary": "كم الراتب الاسمي؟",
+    "salary_total": "كم الراتب الكلي؟",
+    "salary_net": "كم الراتب الصافي؟",
 }
 TYPED_Q = {  # أرقام الكتب: سؤالان قصيران (العدد ثم «وما تاريخه؟») بالصوت أو الكتابة؛ «44113 في 20/10/2026» دفعة واحدة مقبولة
     "prev_ref": "ما رقم الأمر السابق؟",
@@ -134,14 +144,16 @@ TYPED_Q = {  # أرقام الكتب: سؤالان قصيران (العدد ثم
 REF_DATE_Q = "وما تاريخه؟"
 SKIP_TIP = " (أو قل: تخطي)"     # السؤال الاختياري: «تخطي»، «0»، «بدون»، «ماكو»… (parsers.is_skip)
 HINT_REF = "44113 في 20/10/2026"
-ORDER = ["person", "job_desc", "staff", "leave_type", "after", "specialty", "prev_ref", "prev_content", "hospital", "letter_from", "letter_ref",
+ORDER = ["person", "job_desc", "staff", "leave_type", "after", "endorse_type", "to_party", "purpose", "guaranteed", "first_start",
+         "salary", "salary_total", "salary_net", "specialty", "prev_ref", "prev_content", "hospital", "letter_from", "letter_ref",
          "letter_content", "st_text", "st_ref", "free_basis", "requester", "role", "from_place", "to_place",
          "home_place", "days", "which_days", "keep_place", "leave_days", "from_date", "rel_date", "start_date",
          "work_place", "note"]
 # keep_place بعد الأيام (كنص الأمر: «بواقع يومين (…) مع بقاء نصابه في …»)، و work_place بعد التواريخ (لسطر نسخة الإدارة فقط)
 PLACE_KEYS = {"to_place", "from_place", "keep_place", "home_place", "work_place"}
 SUGGEST_PLACE = {"work_place", "from_place"}     # يُقترح فيها مكان الدوام المحفوظ مع الشخص
-DATE_KEYS = {"rel_date", "start_date", "from_date"}
+DATE_KEYS = {"rel_date", "start_date", "from_date", "first_start"}
+OLD_DATE_KEYS = {"first_start"}       # تاريخ قديم طبيعي (مباشرة 2013): لا يُسأل «بعيد عن اليوم؟»
 STAFF = [("ملاك قسم محو الامية", "literacy"), ("ملاك المديرية العامة (مكلف في القسم أو المدارس أو المراكز)", "general"),
          ("موظف عقد", "contract")]
 STAFF_LABEL = {"literacy": "ملاك قسم محو الامية", "general": "ملاك المديرية العامة", "contract": "عقد"}
@@ -258,7 +270,7 @@ class OrdersMixin:
             sg = A["signer"].value if "signer" in A else None
             ctx = O.build_order(ids, ans, signer=sg, issue_date=date.today(),
                                 draft={"ph": lambda k: ph_mark(*src(k)), "show": lambda k: src(k)[0] == current})
-            self.show_draft({"kind": "orders", "subject": ctx["subject"], "preamble": ctx["preamble"],
+            self.show_draft({"kind": "orders", "heading": ctx["heading"], "subject": ctx["subject"], "preamble": ctx["preamble"],
                              "paras": ctx["paras"], "exec": ctx["exec"], "signer_name": ctx["signer_name"],
                              "signer_title": ctx["signer_title"], "copies": ctx["copies"],
                              "current": current, "labels": FIELD_LABELS})
@@ -422,7 +434,7 @@ class OrdersMixin:
                     common = len(({strip_al(w) for w in norm(lab).split()} - {"بعد", "اجازه"}) & said)
                     if common > best: best, hit = common, (lab, k)
                 if hit: return Parsed("ok", hit[1], hit[0])
-                if key == "after":
+                if key != "leave_type":         # نوع إجازة آخر فقط يُكتب حراً
                     return retry("اختر رقماً: " + "، ".join(f"{i} {lab}" for i, (lab, _) in enumerate(vs, 1)) + ".")
                 return self._free(t)            # نوع إجازة آخر يُكتب كما هو
             return self.ask(QUESTIONS[key] + " اختر رقماً أو اكتب النوع.", menu_parser(vs, fb), None)
@@ -445,6 +457,8 @@ class OrdersMixin:
         elif key == "leave_days": parser, hint = parse_days, HINT_DAYS
         elif key in DATE_KEYS:
             parser, hint = (lambda t: parse_date(t, date.today())), HINT_DATE
+            if key in OLD_DATE_KEYS:
+                parser = lambda t, _p=parser: (lambda r: Parsed("ok", r.value, r.display) if r.status == "confirm" else r)(_p(t))
         else: parser, hint = self._free, None
         if optional:
             base = parser
@@ -561,7 +575,7 @@ class OrdersMixin:
         except (KeyError, ValueError) as e:
             self.say(f"لا يمكن إكمال الأمر: {e}"); return BACK
         self.emit_trace("\n" + "=" * 60)
-        self.emit_trace(f"م / {ctx['subject']}"); self.emit_trace(ctx["preamble"])
+        self.emit_trace(ctx["heading"]); self.emit_trace(f"م / {ctx['subject']}"); self.emit_trace(ctx["preamble"])
         for p in ctx["paras"]: self.emit_trace(p)
         if ctx["exec"]: self.emit_trace(ctx["exec"])
         self.emit_trace(f"{ctx['signer_name']}  {ctx['signer_title']}".strip()); self.emit_trace("=" * 60)

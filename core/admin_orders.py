@@ -117,7 +117,13 @@ def text_of(c, ans):
 
 
 def preamble_of(c, ans):
-    return variant(c, ans).get("preamble") or SPEC["followup_preamble"]
+    """ديباجة بدل الاستناد: الانفكاك/المباشرة (followup_preamble أو المتغيّر)، والكتاب (letter) «تحية طيبة ...»."""
+    return variant(c, ans).get("preamble") or c.get("preamble") or SPEC["followup_preamble"]
+
+
+def heading_of(c):
+    """السطر الأول: «أمر إداري»، أو «إلى/ {الجهة}» للكتاب (تأييد)."""
+    return c.get("heading") or "أمر إداري"
 
 
 def needed_fields(ids, basis=None, ans=None):
@@ -126,7 +132,8 @@ def needed_fields(ids, basis=None, ans=None):
     cl = _clauses(ids)
     vr = variant(cl[0], ans)
     texts = [t for c in cl for t in text_of(c, ans)]
-    if cl[0]["kind"] == "followup":
+    texts.append(heading_of(cl[0]))
+    if cl[0]["kind"] in ("followup", "letter"):
         texts.append(preamble_of(cl[0], ans))
     else:
         texts += [SPEC["basis"][b] for b in resolve_basis(ids, basis, ans)]
@@ -162,6 +169,7 @@ def _prep(ids, ans, basis, issue):
         n = int(a["days"]); a["days_text"] = {1: "يوم واحد", 2: "يومين"}.get(n, f"({n} أيام)")
     if a.get("leave_days"):
         a["leave_days_text"] = leave_days_text(int(a["leave_days"]))
+    if a.get("guaranteed"): a["guaranteed"] = guaranteed_text(a["guaranteed"])
     if a.get("free_basis"): a["free_basis"] = a["free_basis"].lstrip("و")
     for c in _clauses(ids):
         for k, v in c.get("defaults", {}).items(): a.setdefault(k, v)
@@ -177,6 +185,13 @@ def _prep(ids, ans, basis, issue):
     for k, src, b in (("admin_ref", "admin_orders", "admin_order"), ("min_ref", "ministerial_orders", "ministerial")):
         if b in basis: a[k] = ref_by_date(src, issue)     # فقط إذا كان الاستناد مستعملاً
     return a, female
+
+
+def guaranteed_text(v):
+    """المكفول كما في النماذج: «السيد علي جاسم» ← «السيد (علي جاسم)»؛ الاسم وحده ← «(علي جاسم)»."""
+    v = re.sub(r"\s+", " ", str(v).replace("(", " ").replace(")", " ")).strip()
+    m = re.match(r"^((?:ال)?(?:سيد|سيدة|سيده|طالب|طالبة|طالبه|موقوف|موقوفة|موقوفه|مواطن|مواطنة|موظف|موظفة))\s+(.+)$", v)
+    return f"{m[1]} ({m[2]})" if m else f"({v})"
 
 
 def leave_days_text(n):
@@ -207,7 +222,7 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
     """draft: مسودة من إجابات ناقصة (انظر fill) — للعرض الحي فقط، لا للحفظ."""
     issue = issue_date or date.today()
     cl = _clauses(ids)
-    follow = cl[0]["kind"] == "followup"
+    follow = cl[0]["kind"] in ("followup", "letter")      # ديباجة ثابتة بدل الاستناد
     bs = [] if follow else resolve_basis(ids, basis, ans)
     a, female = _prep(ids, ans, bs, issue)
 
@@ -220,6 +235,7 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
     paras = [fill(g(t, female), g_all(a if i == last else {k: v for k, v in a.items() if k != "note"}, female), draft)
              for i, c in enumerate(cl) for t in text_of(c, ans)]
     paras = [re.sub(r"\s+\.", ".", re.sub(r"\s+", " ", p)).strip() for p in paras]
+    paras = [p for p in paras if p]                       # فقرة اختيارية كلها (مثل «الراتب الاسمي») سقطت
     preamble = re.sub(r"\s+", " ", g(preamble, female)).strip()
 
     ex = exec_ or max((c["exec"] for c in cl), key=SPEC["exec_rank"].index)
@@ -243,7 +259,8 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
         elif v == "AUTO_STAFF":
             v = {**SPEC["staff_copies"], **vr.get("staff_copies", {})}.get(ans.get("staff") or "literacy")
         if v: copies.append(v)
-    return dict(subject=" و".join(fill(c.get("subject", c["title"]), a, draft) for c in cl), preamble=preamble, paras=paras,
+    heading = re.sub(r"\s+", " ", fill(g(heading_of(cl[0]), female), g_all(a, female), draft)).strip()
+    return dict(heading=heading, subject=" و".join(fill(c.get("subject", c["title"]), a, draft) for c in cl), preamble=preamble, paras=paras,
                 exec=SPEC["exec"][ex], signer_title=sg["title"], signer_name=name or "",
                 sign_month=str(issue.month), sign_year=str(issue.year), copies=copies)
 
@@ -259,6 +276,8 @@ def build_template(src=LEAVE_TEMPLATE, out=ORDERS_TEMPLATE):
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     d = docx.Document(str(src))
     P = d.paragraphs
+    P[0].runs[0].text = "{{ heading }}"          # «أمر إداري» أو «إلى/ الجهة» (التأييد)
+    for r in P[0].runs[1:]: r._r.getparent().remove(r._r)
     P[1].runs[0].text = "م / {{ subject }}"
     for r in P[1].runs[1:]: r._r.getparent().remove(r._r)
     pre = P[3]; pre.runs[0].text = "{{ preamble }}"

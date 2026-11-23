@@ -31,7 +31,7 @@ class Cap(OrdersMixin):
 
 
 def text(doc):
-    return " ".join([doc["subject"], doc["preamble"], *doc["paras"], *doc["copies"]])
+    return " ".join([doc["heading"], doc["subject"], doc["preamble"], *doc["paras"], *doc["copies"]])
 
 
 m = Cap()
