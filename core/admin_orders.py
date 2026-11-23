@@ -319,8 +319,8 @@ def render(out_path, ids, ans, **kw):
     tpl.render(ctx); tpl.save(str(out_path))
     from core.docx_tools import compact_blank_lines
     compact_blank_lines(out_path, keeps=list(blank_lines_for(ctx)))   # صفحة وحدة ومتزنة
-    # أوامر مدير القسم: نسختان (صفحتان) تُطبعان على ورقة واحدة بخيار «2 pages per sheet»
-    if SETTINGS.get("dept_two_copies", True) and ctx["signer_title"] == SPEC["signers"]["dept"]["title"]:
+    # أوامر مدير القسم (إلا one_copy مثل التأييد: يخرج لجهة خارج القسم فيُطبع A4 كاملة): نسختان (صفحتان) تُطبعان على ورقة واحدة بخيار «2 pages per sheet»
+    if SETTINGS.get("dept_two_copies", True) and not SPEC["clauses"][ids[0]].get("one_copy") and ctx["signer_title"] == SPEC["signers"]["dept"]["title"]:
         from core.docx_tools import duplicate_as_second_page
         duplicate_as_second_page(out_path)
         ctx["two_copies"] = True
