@@ -243,6 +243,82 @@
   placesSearch.addEventListener("input", debounce(renderPlaces, 120));
   $("#openPlaces").addEventListener("click", () => { openPanel(placesPanel, "#placesSearch"); loadPlacesList(); });
 
+  /* ----------------------------- الجهات (التأييد) ----------------------------- */
+  const partiesPanel = $("#partiesPanel");
+  const partiesBox = $("#partiesListBox");
+  const partiesSearch = $("#partiesSearch");
+  const tform = $("#partyForm");
+  let allParties = [];
+  let editingParty = null;        // الاسم الأصلي (أو "" لجهة جديدة)
+
+  async function loadParties() {
+    try {
+      allParties = (await api("/api/parties")).items || [];
+      renderParties();
+    } catch (e) { toast(e.message); }
+  }
+
+  function renderParties() {
+    const toks = partiesSearch.value.trim().split(/\s+/).filter(Boolean);
+    const items = allParties.filter((p) => toks.every((t) => p.name.includes(t)));
+    $("#partiesCount").textContent = items.length === allParties.length ? `${allParties.length}` : `${items.length} من ${allParties.length}`;
+    partiesBox.innerHTML = "";
+    if (!items.length) {
+      partiesBox.appendChild(el("div", "list-empty", allParties.length ? "لا توجد نتائج"
+        : "لا توجد جهات بعد. تُحفظ تلقائياً بعد كل تأييد، أو أضفها من «+ إضافة جهة»."));
+      return;
+    }
+    items.forEach((p) => {
+      const row = el("button", "list-row" + (editingParty === p.name ? " active" : ""));
+      row.type = "button";
+      row.appendChild(el("span", "place-n", String(p.n)));
+      const main = el("span", "lr-main");
+      main.appendChild(el("b", null, p.name));
+      row.appendChild(main);
+      row.addEventListener("click", () => openParty(p));
+      partiesBox.appendChild(row);
+    });
+  }
+
+  function openParty(p) {
+    editingParty = p ? p.name : "";
+    tform.hidden = false;
+    $("#partyFormTitle").textContent = p ? `تعديل الجهة رقم ${p.n}` : "إضافة جهة جديدة";
+    tform.name.value = p ? p.name : "";
+    $("#partyNote").textContent = p
+      ? "تُكتب في التأييد بعد «إلى/» كما هي هنا. الرقم = رقمها في سؤال الجهة (المستعملة مؤخراً تطلع أولاً)."
+      : "تُضاف في أول القائمة. اكتبها بدون «إلى/».";
+    $("#deleteParty").hidden = !p;
+    renderParties();
+    tform.name.focus();
+  }
+
+  tform.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const data = await api("/api/parties/save", { original: editingParty, name: tform.name.value });
+      toast(data.message || "تم الحفظ");
+      await loadParties();
+      const name = tform.name.value.trim().replace(/^(إلى|الى)\s*\/\s*/, "");
+      const now = allParties.find((p) => p.name === name);
+      if (now) openParty(now); else { tform.hidden = true; editingParty = null; }
+    } catch (err) { toast(err.message); }
+  });
+  $("#cancelParty").addEventListener("click", () => { tform.hidden = true; editingParty = null; renderParties(); });
+  $("#deleteParty").addEventListener("click", async () => {
+    const p = allParties.find((x) => x.name === editingParty);
+    if (!p || !confirm(`حذف الجهة «${p.name}»؟`)) return;
+    try {
+      const data = await api("/api/parties/delete", { name: p.name });
+      toast(data.message || "تم الحذف");
+      tform.hidden = true; editingParty = null;
+      loadParties();
+    } catch (err) { toast(err.message); }
+  });
+  $("#addParty").addEventListener("click", () => openParty(null));
+  partiesSearch.addEventListener("input", debounce(renderParties, 120));
+  $("#openParties").addEventListener("click", () => { openPanel(partiesPanel, "#partiesSearch"); loadParties(); });
+
   /* ------------------------- المراجع والموقّعون ------------------------- */
   const refsPanel = $("#refsPanel");
   const refsBody = $("#refsBody");
@@ -382,6 +458,7 @@
     if (location.hash === "#people") $("#openPeople").click();
     else if (location.hash === "#archive") $("#openArchive").click();
     else if (location.hash === "#places") $("#openPlaces").click();
+    else if (location.hash === "#parties") $("#openParties").click();
     else if (location.hash === "#refs") $("#openRefs").click();
   };
   window.addEventListener("hashchange", fromHash);

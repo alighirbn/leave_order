@@ -606,6 +606,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(PEOPLE.search(arg("q"), limit=int(arg("limit") or 100)))
         if path == "/api/places":
             return self._json({"items": PEOPLE.places()})
+        if path == "/api/parties":                    # صفحة الجهات (التأييد)
+            from core import parties
+            return self._json({"items": parties.list_parties()})
         if path == "/api/places/list":                # صفحة الأماكن: مع عدد الموظفين لكل مكان
             from core import places
             return self._json({"items": places.list_places()})
@@ -666,6 +669,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/places/save":
             from core import places
             ok, msg, _ = places.save_place(str(data.get("original") or ""), data.get("name"), data.get("kind"))
+            return self._json({"ok": ok, "message" if ok else "error": msg}, 200 if ok else 400)
+        if path == "/api/parties/save":
+            from core import parties
+            ok, msg = parties.save_party(str(data.get("original") or ""), data.get("name"))
+            return self._json({"ok": ok, "message" if ok else "error": msg}, 200 if ok else 400)
+        if path == "/api/parties/delete":
+            from core import parties
+            ok, msg = parties.delete_party(str(data.get("name") or ""))
             return self._json({"ok": ok, "message" if ok else "error": msg}, 200 if ok else 400)
         if path == "/api/places/delete":
             from core import places

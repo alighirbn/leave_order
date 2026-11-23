@@ -84,6 +84,22 @@ try:
     check("المراجع: يُطبَّق فوراً على الأوامر", O.ref_by_date("dept_heads", date(2026, 11, 22)), "مدير جديد للاختبار")
     check("المراجع: الكتب القديمة تبقى بالقديم", O.ref_by_date("dept_heads", date(2026, 1, 1)), secs["dept_heads"]["items"][0]["value"])
     check("المراجع: نسخة احتياطية", len(list((tmp / "backups").glob("settings_*.json"))) >= 1, True)
+
+    # ---------------- الجهات (التأييد) ----------------
+    from core import parties as PA
+    pl = lambda: [x["name"] for x in PA.list_parties(path)]
+    check("الجهات: فارغة", pl(), [])
+    check("الجهات: إضافة بدون «إلى/»", (PA.save_party("", "إلى/ نقابة المعلمين", path)[0], pl()), (True, ["نقابة المعلمين"]))
+    PA.save_party("", "هيئة التقاعد الوطنية", path)
+    check("الجهات: الجديدة في الأول", pl(), ["هيئة التقاعد الوطنية", "نقابة المعلمين"])
+    check("الجهات: التكرار بإملاء آخر يُرفض", PA.save_party("", "هيئه  التقاعد الوطنيه", path)[0], False)
+    check("الجهات: التعديل بمكانها", (PA.save_party("نقابة المعلمين", "نقابة المعلمين/ فرع النجف الاشرف", path)[0], pl()),
+          (True, ["هيئة التقاعد الوطنية", "نقابة المعلمين/ فرع النجف الاشرف"]))
+    check("الجهات: حذف", (PA.delete_party("هيئة التقاعد الوطنية", path)[0], pl()), (True, ["نقابة المعلمين/ فرع النجف الاشرف"]))
+    check("الجهات: حذف غير الموجود", PA.delete_party("لا شيء", path)[0], False)
+    old = load_data(path)
+    merged, _ = PE.merge_import({"people": [], "schools": [], "centers": []}, old)
+    check("الجهات: الاستيراد يبقيها", merged.get("parties"), ["نقابة المعلمين/ فرع النجف الاشرف"])
 finally:
     O.SETTINGS.clear(); O.SETTINGS.update(saved_settings)          # لا نترك إعدادات الاختبار في الذاكرة
     import core.leave as L
