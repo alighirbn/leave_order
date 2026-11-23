@@ -16,7 +16,7 @@ _GEN = re.compile(r"\[([^/\]]*)/([^\]]+)\]")
 _OPT = re.compile(r"<<(.*?)>>", re.S)
 _KEY = re.compile(r"\{(\w+)\}")
 # مفاتيح يحسبها المحرك بنفسه (لا تُسأل من المستخدم)
-DERIVED = {"who", "who_named", "who_nisab", "who_prev", "who_for", "days_text", "leave_days_text", "variant_title", "variant_phrase", "person", "admin_ref", "min_ref"}
+DERIVED = {"who", "who_named", "who_nisab", "who_prev", "who_for", "who_staff", "days_text", "leave_days_text", "variant_title", "variant_phrase", "person", "admin_ref", "min_ref"}
 PLACES = ("to_place", "from_place", "keep_place", "home_place", "work_place")
 
 
@@ -180,11 +180,48 @@ def _prep(ids, ans, basis, issue):
     in_pre = "request" in basis
     a["who"] = "الموما [اليه/اليها] اعلاه" if in_pre else a["who_named"]
     a["who_nisab"] = "نصاب[ه/ها]" if in_pre else "نصاب " + a["who_named"]
+    a["who_staff"] = f"[السيد/السيدة] ({a['person']}) {staff_desc(a['job_desc'], ans.get('staff'))}".strip()
     a["who_for"] = a["who_named"].replace("[السيد/السيدة]", "[للسيد/للسيدة]")
     a["who_prev"] = a["who_named"].replace("[السيد/السيدة]", "[للسيد/للسيدة]") if a.get("prev_for") else a["who_named"]
     for k, src, b in (("admin_ref", "admin_orders", "admin_order"), ("min_ref", "ministerial_orders", "ministerial")):
         if b in basis: a[k] = ref_by_date(src, issue)     # فقط إذا كان الاستناد مستعملاً
     return a, female
+
+
+_PLACE_RE = re.compile(r"(?:مدرسة|مدرسه|مركز)\s*\([^)]*\)")
+_ROLE_TAIL = {"في", "مكلف", "مكلفة", "مكلفه", "منسب", "منسبة", "منسبه", "بعقد", "عقد", "و"}
+STAFF_PHRASE = {"literacy": "على ملاك قسم محو الامية",
+                "general": "على ملاك المديرية العامة للتربية في النجف الاشرف",
+                "contract": "بصفة (عقد)"}
+
+
+def staff_desc(job, staff):
+    """الوصف مع جهة الملاك (التأييد يخرج لجهات خارج القسم فيُذكر الملاك صراحة):
+    «معلمة مكلفة في مدرسة (X)» + general ← «معلمة على ملاك المديرية العامة للتربية في النجف الاشرف [ومكلف/ومكلفة] في مدرسة (X)»؛
+    literacy ← «معلمة على ملاك قسم محو الامية في مركز (X)»؛ contract ← «معلمة بصفة (عقد) [ومكلف/ومكلفة] في مدرسة (X)».
+    المدير: «مديرة مدرسة (X) على ملاك …». وصف فيه «ملاك» مكتوب صراحة، أو بلا جهة ملاك، يبقى كما هو."""
+    from core.parsers import norm
+    job = (job or "").strip()
+    if staff not in STAFF_PHRASE or not job or "ملاك" in norm(job) or "صفه (عقد)" in norm(job):
+        return job
+    ph = STAFF_PHRASE[staff]
+    found = list(_PLACE_RE.finditer(job)) or list(re.finditer(r"(?:مدرسة|مدرسه|مركز)\s+.+$", job))   # «في مدرسة X» بلا أقواس
+    if not found:
+        return f"{job} {ph}"
+    m = found[-1]
+    words = job[:m.start()].split()
+    while words and words[-1] in _ROLE_TAIL: words.pop()
+    rest = job[m.end():].strip()            # مثل «اختصاص (…)»
+    if not words:
+        return f"{job} {ph}"
+    role = " ".join(words)
+    if norm(words[-1]) in ("مدير", "مديره", "معاون", "معاونه"):
+        out = f"{role} {m[0]} {ph}"
+    elif staff == "literacy":
+        out = f"{role} {ph} في {m[0]}"
+    else:
+        out = f"{role} {ph} [ومكلف/ومكلفة] في {m[0]}"
+    return f"{out} {rest}".strip()
 
 
 def guaranteed_text(v):
