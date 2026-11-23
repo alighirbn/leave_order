@@ -144,6 +144,7 @@ TYPED_Q = {  # أرقام الكتب: سؤالان قصيران (العدد ثم
 REF_DATE_Q = "وما تاريخه؟"
 SKIP_TIP = " (أو قل: تخطي)"     # السؤال الاختياري: «تخطي»، «0»، «بدون»، «ماكو»… (parsers.is_skip)
 HINT_REF = "44113 في 20/10/2026"
+SAVED_LISTS = {"to_party": "parties", "purpose": "purposes"}   # حقل ← قائمة محفوظة في data.json (صفحة «الجهات»)
 PARTIES_SHOWN = 15            # كم جهة محفوظة تُعرض مرقّمة في سؤال «إلى أي جهة؟» (الباقي يُطابق بالكلام)
 ORDER = ["person", "job_desc", "staff", "leave_type", "after", "endorse_type", "to_party", "purpose", "guaranteed", "first_start",
          "salary", "salary_net", "specialty", "prev_ref", "prev_content", "hospital", "letter_from", "letter_ref",
@@ -296,7 +297,7 @@ class OrdersMixin:
         self.places = NameIndex([{**r, "gender": ""} for r in rows])
         self.hint_places = "الأماكن: " + "، ".join(self.places.names()[:20]) if self.places.names() else ""
         self.parties = list(data.get("parties", []))      # جهات التأييد المحفوظة (الأحدث أولاً)
-        self.taa_vocab = build_vocab(*self.parties, *(r["name"] for r in rows))   # تصحيح «ه» ← «ة» بإملاء البيانات
+        self.taa_vocab = build_vocab(*self.parties, *data.get("purposes", []), *(r["name"] for r in rows))   # تصحيح «ه» ← «ة» بإملاء البيانات
 
     def typed(self, prompt):
         """إدخال بلوحة المفاتيح (تُستبدل في الاختبار)."""
@@ -377,37 +378,40 @@ class OrdersMixin:
         s = fix_taa(re.sub(r"\s+", " ", text).strip(" .،"), getattr(self, "taa_vocab", None))   # «البشريه» ← «البشرية»
         return Parsed("ok", s, s) if s else retry("ما سمعت. أعد من فضلك.")
 
-    def ask_party(self, A):
-        """الجهة المرسل إليها (التأييد): قائمة الجهات المحفوظة مرقّمة (الأحدث أولاً)، أو جهة تُقال فتُطابق بالمحفوظ
+    def ask_party(self, A, field="to_party"):
+        """الجهة المرسل إليها أو الغرض (التأييد): القائمة المحفوظة مرقّمة (الأحدث أولاً)، أو قيمة تُقال فتُطابق بالمحفوظ
         (فتُكتب بإملائه الصحيح)، وإلا تُعتمد جديدة بعد تصحيح التاء المربوطة. تُحفظ بعد اعتماد الأمر (remember)."""
+        lk = SAVED_LISTS[field]
         try:                                   # أحدث نسخة: قد تكون أُضيفت من صفحة «الجهات» والأمر مفتوح
-            self.parties = list(load_data(self.data_path).get("parties", []))
+            items = list(load_data(self.data_path).get(lk, []))
         except Exception:
-            pass
-        shown = self.parties[:PARTIES_SHOWN]
+            items = list(self.data.get(lk, []))
+        if lk == "parties": self.parties = items
+        shown = items[:PARTIES_SHOWN]
         for i, n in enumerate(shown, 1): self.emit_trace(f"   {i:>2}) {n}")
-        keys = [party_key(n) for n in self.parties]
+        keys = [party_key(n) for n in items]
+        what = "الجهة" if field == "to_party" else "الغرض"
 
         def parser(t):
             v = nums(t)
             if v and len(v) == 1 and len(norm(t).split()) <= 2:        # «3» أو «خمسة عشر» (لا «قسم 817»)
                 if 1 <= v[0] <= len(shown): return Parsed("ok", shown[v[0] - 1], shown[v[0] - 1])
-                if shown: return retry(f"الرقم من 1 إلى {len(shown)}، أو قل اسم الجهة.")
+                if shown: return retry(f"الرقم من 1 إلى {len(shown)}، أو قل {what}.")
             r = self._free(t)
             if r.status != "ok": return r
             k = party_key(r.value)
             if k in keys:                      # نفس الجهة (الصوت لا يقول «/» ولا يميّز ة/ه): بإملاء المحفوظ بلا سؤال
-                s = self.parties[keys.index(k)]; return Parsed("ok", s, s)
-            if self.parties:
+                s = items[keys.index(k)]; return Parsed("ok", s, s)
+            if items:
                 from rapidfuzz import fuzz
                 said = norm(r.value)
-                sc, i = max((max(fuzz.ratio(k, x), fuzz.token_set_ratio(said, norm(self.parties[j]))), j)
+                sc, i = max((max(fuzz.ratio(k, x), fuzz.token_set_ratio(said, norm(items[j]))), j)
                             for j, x in enumerate(keys))
                 if sc >= 88:                   # قريبة (كلمة ناقصة أو خطأ تعرّف): تُعرض للتأكيد
-                    s = self.parties[i]
+                    s = items[i]
                     return Parsed("confirm", s, s, f"تقصد «{s}»؟ (نعم / لا)", fallback=r)
             return r
-        return self.ask(gq(QUESTIONS["to_party"], A), parser, None)
+        return self.ask(gq(QUESTIONS[field], A), parser, None)
 
     def _days7(self, text):
         r = parse_days(text)
@@ -459,8 +463,8 @@ class OrdersMixin:
             return self._job_desc(A)
         if key == "staff":
             return self._staff(A)
-        if key == "to_party":
-            return self.ask_party(A)
+        if key in SAVED_LISTS:                 # الجهة والغرض (التأييد): قوائم محفوظة
+            return self.ask_party(A, key)
         if key == O.SPEC["clauses"][self._ids[0]].get("variant_field"):     # نوع الإجازة، بعد ماذا…
             vs = [(v["label"], k) for k, v in O.SPEC["clauses"][self._ids[0]]["variants"].items()]
             for i, (lab, _) in enumerate(vs, 1): self.emit_trace(f"   {i}) {lab}")
@@ -705,11 +709,12 @@ class OrdersMixin:
             wp = ans.get("work_place")
             if wp and wp.get("name") and (row.get("place") or {}).get("name") != wp["name"]:
                 put("place", {"name": wp["name"], "kind": wp.get("kind") or ""})
-            party = ans.get("to_party")
-            if party:                                  # جهات التأييد: الأحدث أولاً بلا تكرار
-                old = d.get("parties", [])
-                new = [party] + [x for x in old if norm(x) != norm(party)]
-                if new != old: d["parties"] = new; changed = True
+            for field, lk in SAVED_LISTS.items():      # جهات التأييد وأغراضه: الأحدث أولاً بلا تكرار
+                val = ans.get(field)
+                if isinstance(val, str) and val:
+                    old = d.get(lk, [])
+                    new = [val] + [x for x in old if party_key(x) != party_key(val)]
+                    if new != old: d[lk] = new; changed = True
             for k in PLACE_KEYS | {"place"}:
                 pl = ans.get(k)
                 if pl and pl.get("name"):

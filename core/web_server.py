@@ -190,6 +190,11 @@ def parse_options(line):
     return out
 
 
+def _lk(v):
+    """قائمة صفحة الجهات: parties (الجهات) أو purposes (أغراض التأييد)."""
+    return v if v in ("parties", "purposes") else "parties"
+
+
 def pretty_file(name):
     """اسم ملف ← (عنوان مقروء، اسم الشخص، وقت الحفظ)."""
     stem = name[:-5] if name.lower().endswith(".docx") else name
@@ -608,7 +613,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"items": PEOPLE.places()})
         if path == "/api/parties":                    # صفحة الجهات (التأييد)
             from core import parties
-            return self._json({"items": parties.list_parties()})
+            return self._json({"items": parties.list_parties(key=_lk(arg("list")))})
         if path == "/api/places/list":                # صفحة الأماكن: مع عدد الموظفين لكل مكان
             from core import places
             return self._json({"items": places.list_places()})
@@ -672,11 +677,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": ok, "message" if ok else "error": msg}, 200 if ok else 400)
         if path == "/api/parties/save":
             from core import parties
-            ok, msg = parties.save_party(str(data.get("original") or ""), data.get("name"))
+            ok, msg = parties.save_party(str(data.get("original") or ""), data.get("name"), key=_lk(data.get("list")))
             return self._json({"ok": ok, "message" if ok else "error": msg}, 200 if ok else 400)
         if path == "/api/parties/delete":
             from core import parties
-            ok, msg = parties.delete_party(str(data.get("name") or ""))
+            ok, msg = parties.delete_party(str(data.get("name") or ""), key=_lk(data.get("list")))
             return self._json({"ok": ok, "message" if ok else "error": msg}, 200 if ok else 400)
         if path == "/api/places/delete":
             from core import places

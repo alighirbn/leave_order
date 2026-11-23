@@ -243,31 +243,37 @@
   placesSearch.addEventListener("input", debounce(renderPlaces, 120));
   $("#openPlaces").addEventListener("click", () => { openPanel(placesPanel, "#placesSearch"); loadPlacesList(); });
 
-  /* ----------------------------- الجهات (التأييد) ----------------------------- */
+  /* ------------------- الجهات وأغراض التأييد (قائمتان محفوظتان) ------------------- */
   const partiesPanel = $("#partiesPanel");
   const partiesBox = $("#partiesListBox");
   const partiesSearch = $("#partiesSearch");
   const tform = $("#partyForm");
+  const LISTS = {
+    parties: { one: "الجهة", label: "اسم الجهة", ph: "مثل: نقابة المعلمين/ فرع النجف الاشرف",
+               note: "تُكتب في التأييد بعد «إلى/» كما هي هنا.", newNote: "تُضاف في أول القائمة. اكتبها بدون «إلى/».",
+               empty: "لا توجد جهات بعد. تُحفظ تلقائياً بعد كل تأييد، أو أضفها من «+ إضافة»." },
+    purposes: { one: "الغرض", label: "الغرض", ph: "مثل: احتساب شهادة (البكالوريوس)",
+                note: "يُكتب في التأييد بعد «لغرض» كما هو هنا.", newNote: "يُضاف في أول القائمة. اكتبه بدون «لغرض».",
+                empty: "لا توجد أغراض بعد. تُحفظ تلقائياً بعد كل تأييد، أو أضفها من «+ إضافة»." },
+  };
+  let listKey = "parties";
   let allParties = [];
-  let editingParty = null;        // الاسم الأصلي (أو "" لجهة جديدة)
+  let editingParty = null;        // القيمة الأصلية (أو "" لجديدة)
 
   async function loadParties() {
     try {
-      allParties = (await api("/api/parties")).items || [];
+      allParties = (await api("/api/parties?list=" + listKey)).items || [];
       renderParties();
     } catch (e) { toast(e.message); }
   }
 
   function renderParties() {
+    const L = LISTS[listKey];
     const toks = partiesSearch.value.trim().split(/\s+/).filter(Boolean);
     const items = allParties.filter((p) => toks.every((t) => p.name.includes(t)));
     $("#partiesCount").textContent = items.length === allParties.length ? `${allParties.length}` : `${items.length} من ${allParties.length}`;
     partiesBox.innerHTML = "";
-    if (!items.length) {
-      partiesBox.appendChild(el("div", "list-empty", allParties.length ? "لا توجد نتائج"
-        : "لا توجد جهات بعد. تُحفظ تلقائياً بعد كل تأييد، أو أضفها من «+ إضافة جهة»."));
-      return;
-    }
+    if (!items.length) { partiesBox.appendChild(el("div", "list-empty", allParties.length ? "لا توجد نتائج" : L.empty)); return; }
     items.forEach((p) => {
       const row = el("button", "list-row" + (editingParty === p.name ? " active" : ""));
       row.type = "button";
@@ -281,25 +287,34 @@
   }
 
   function openParty(p) {
+    const L = LISTS[listKey];
     editingParty = p ? p.name : "";
     tform.hidden = false;
-    $("#partyFormTitle").textContent = p ? `تعديل الجهة رقم ${p.n}` : "إضافة جهة جديدة";
+    $("#partyFormTitle").textContent = p ? `تعديل ${L.one} رقم ${p.n}` : `إضافة ${L.one}`;
+    $("#partyLabel").textContent = L.label;
+    tform.name.placeholder = L.ph;
     tform.name.value = p ? p.name : "";
-    $("#partyNote").textContent = p
-      ? "تُكتب في التأييد بعد «إلى/» كما هي هنا. الرقم = رقمها في سؤال الجهة (المستعملة مؤخراً تطلع أولاً)."
-      : "تُضاف في أول القائمة. اكتبها بدون «إلى/».";
+    $("#partyNote").textContent = p ? `${L.note} الرقم = رقمه في سؤال التأييد (المستعمل مؤخراً يطلع أولاً).` : L.newNote;
     $("#deleteParty").hidden = !p;
     renderParties();
     tform.name.focus();
   }
 
+  function switchList(key) {
+    listKey = key;
+    $("#partiesTabs").querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.list === key)));
+    tform.hidden = true; editingParty = null; partiesSearch.value = "";
+    loadParties();
+  }
+  $("#partiesTabs").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => switchList(b.dataset.list)));
+
   tform.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
-      const data = await api("/api/parties/save", { original: editingParty, name: tform.name.value });
+      const data = await api("/api/parties/save", { list: listKey, original: editingParty, name: tform.name.value });
       toast(data.message || "تم الحفظ");
       await loadParties();
-      const name = tform.name.value.trim().replace(/^(إلى|الى)\s*\/\s*/, "");
+      const name = tform.name.value.trim().replace(/^(إلى|الى)\s*\/\s*/, "").replace(/^لغرض\s+/, "");
       const now = allParties.find((p) => p.name === name);
       if (now) openParty(now); else { tform.hidden = true; editingParty = null; }
     } catch (err) { toast(err.message); }
@@ -307,9 +322,9 @@
   $("#cancelParty").addEventListener("click", () => { tform.hidden = true; editingParty = null; renderParties(); });
   $("#deleteParty").addEventListener("click", async () => {
     const p = allParties.find((x) => x.name === editingParty);
-    if (!p || !confirm(`حذف الجهة «${p.name}»؟`)) return;
+    if (!p || !confirm(`حذف «${p.name}»؟`)) return;
     try {
-      const data = await api("/api/parties/delete", { name: p.name });
+      const data = await api("/api/parties/delete", { list: listKey, name: p.name });
       toast(data.message || "تم الحذف");
       tform.hidden = true; editingParty = null;
       loadParties();
@@ -317,7 +332,7 @@
   });
   $("#addParty").addEventListener("click", () => openParty(null));
   partiesSearch.addEventListener("input", debounce(renderParties, 120));
-  $("#openParties").addEventListener("click", () => { openPanel(partiesPanel, "#partiesSearch"); loadParties(); });
+  $("#openParties").addEventListener("click", () => { openPanel(partiesPanel, "#partiesSearch"); switchList("parties"); });
 
   /* ------------------------- المراجع والموقّعون ------------------------- */
   const refsPanel = $("#refsPanel");
@@ -459,6 +474,7 @@
     else if (location.hash === "#archive") $("#openArchive").click();
     else if (location.hash === "#places") $("#openPlaces").click();
     else if (location.hash === "#parties") $("#openParties").click();
+    else if (location.hash === "#purposes") { $("#openParties").click(); switchList("purposes"); }
     else if (location.hash === "#refs") $("#openRefs").click();
   };
   window.addEventListener("hashchange", fromHash);

@@ -256,17 +256,21 @@
     <header class="panel-head">
       <h2 id="partiesTitle">الجهات</h2>
       <span class="panel-count" id="partiesCount"></span>
-      <button class="btn primary sm" id="addParty" type="button">+ إضافة جهة</button>
+      <button class="btn primary sm" id="addParty" type="button">+ إضافة</button>
       <button class="icon-btn" data-close aria-label="إغلاق">✕</button>
     </header>
     <div class="panel-tools">
-      <input id="partiesSearch" type="search" placeholder="ابحث باسم الجهة…" autocomplete="off">
+      <div class="seg" role="tablist" id="partiesTabs">
+        <button type="button" role="tab" data-list="parties" aria-selected="true">الجهات</button>
+        <button type="button" role="tab" data-list="purposes" aria-selected="false">أغراض التأييد</button>
+      </div>
+      <input id="partiesSearch" type="search" placeholder="ابحث…" autocomplete="off">
     </div>
     <div class="panel-body">
       <div class="people-list" id="partiesListBox"></div>
       <form class="person-form" id="partyForm" hidden autocomplete="off">
         <h3 id="partyFormTitle">تعديل</h3>
-        <label>اسم الجهة<input name="name" required placeholder="مثل: نقابة المعلمين/ فرع النجف الاشرف"></label>
+        <label><span id="partyLabel">اسم الجهة</span><input name="name" required placeholder="مثل: نقابة المعلمين/ فرع النجف الاشرف"></label>
         <p class="form-note" id="partyNote"></p>
         <div class="form-actions">
           <button class="btn primary" type="submit">حفظ</button>

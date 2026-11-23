@@ -97,9 +97,15 @@ try:
           (True, ["هيئة التقاعد الوطنية", "نقابة المعلمين/ فرع النجف الاشرف"]))
     check("الجهات: حذف", (PA.delete_party("هيئة التقاعد الوطنية", path)[0], pl()), (True, ["نقابة المعلمين/ فرع النجف الاشرف"]))
     check("الجهات: حذف غير الموجود", PA.delete_party("لا شيء", path)[0], False)
+    pu = lambda: [x["name"] for x in PA.list_parties(path, key="purposes")]
+    check("الأغراض: إضافة بدون «لغرض»", (PA.save_party("", "لغرض احتساب شهادة (البكالوريوس)", path, key="purposes")[0], pu()),
+          (True, ["احتساب شهادة (البكالوريوس)"]))
+    check("الأغراض: التكرار بلا أقواس وبالهاء يُرفض", PA.save_party("", "احتساب شهاده البكالوريوس", path, key="purposes")[0], False)
+    check("الأغراض: منفصلة عن الجهات", pl(), ["نقابة المعلمين/ فرع النجف الاشرف"])
     old = load_data(path)
     merged, _ = PE.merge_import({"people": [], "schools": [], "centers": []}, old)
-    check("الجهات: الاستيراد يبقيها", merged.get("parties"), ["نقابة المعلمين/ فرع النجف الاشرف"])
+    check("الجهات: الاستيراد يبقيها", (merged.get("parties"), merged.get("purposes")),
+          (["نقابة المعلمين/ فرع النجف الاشرف"], ["احتساب شهادة (البكالوريوس)"]))
 finally:
     O.SETTINGS.clear(); O.SETTINGS.update(saved_settings)          # لا نترك إعدادات الاختبار في الذاكرة
     import core.leave as L

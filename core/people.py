@@ -195,8 +195,8 @@ def merge_import(new, old):
             stats["added_people"] += 1
     data = dict(new)
     data["people"] = people
-    if old.get("parties"):
-        data["parties"] = list(old["parties"])          # جهات التأييد المحفوظة (ليست في ملف المحافظة)
+    for k in ("parties", "purposes"):                  # جهات التأييد وأغراضه المحفوظة (ليست في ملف المحافظة)
+        if old.get(k): data[k] = list(old[k])
     if old.get("deleted_people"):
         data["deleted_people"] = list(old["deleted_people"])
     from core.places import apply_to_import
