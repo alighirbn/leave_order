@@ -233,6 +233,11 @@ def parse_signer(text):
     return retry("قل: مدير القسم، المدير العام، أو بالوكالة. أو تخطي.")
 
 
+def party_key(s):
+    """مفتاح مقارنة الجهات: بلا ترقيم ولا مسافات (الصوت لا يقول «/»)، وnorm يساوي ة/ه والهمزات."""
+    return re.sub(r"[^\w]|_", "", norm(s))
+
+
 def ph_mark(key, mute=False):
     """علامة حقل ناقص في المسودة الحية: ⟦حقل⟧ (و⟦~حقل⟧ لحقل مشتق يُعرض خافتاً، مثل اسم اليوم)."""
     return f"⟦{'~' if mute else ''}{key}⟧"
@@ -375,9 +380,13 @@ class OrdersMixin:
     def ask_party(self, A):
         """الجهة المرسل إليها (التأييد): قائمة الجهات المحفوظة مرقّمة (الأحدث أولاً)، أو جهة تُقال فتُطابق بالمحفوظ
         (فتُكتب بإملائه الصحيح)، وإلا تُعتمد جديدة بعد تصحيح التاء المربوطة. تُحفظ بعد اعتماد الأمر (remember)."""
+        try:                                   # أحدث نسخة: قد تكون أُضيفت من صفحة «الجهات» والأمر مفتوح
+            self.parties = list(load_data(self.data_path).get("parties", []))
+        except Exception:
+            pass
         shown = self.parties[:PARTIES_SHOWN]
         for i, n in enumerate(shown, 1): self.emit_trace(f"   {i:>2}) {n}")
-        norms = [norm(n) for n in self.parties]
+        keys = [party_key(n) for n in self.parties]
 
         def parser(t):
             v = nums(t)
@@ -386,13 +395,15 @@ class OrdersMixin:
                 if shown: return retry(f"الرقم من 1 إلى {len(shown)}، أو قل اسم الجهة.")
             r = self._free(t)
             if r.status != "ok": return r
-            n = norm(r.value)
-            if n in norms:
-                s = self.parties[norms.index(n)]; return Parsed("ok", s, s)
+            k = party_key(r.value)
+            if k in keys:                      # نفس الجهة (الصوت لا يقول «/» ولا يميّز ة/ه): بإملاء المحفوظ بلا سؤال
+                s = self.parties[keys.index(k)]; return Parsed("ok", s, s)
             if self.parties:
                 from rapidfuzz import fuzz
-                sc, i = max((fuzz.ratio(n, x), i) for i, x in enumerate(norms))
-                if sc >= 88:
+                said = norm(r.value)
+                sc, i = max((max(fuzz.ratio(k, x), fuzz.token_set_ratio(said, norm(self.parties[j]))), j)
+                            for j, x in enumerate(keys))
+                if sc >= 88:                   # قريبة (كلمة ناقصة أو خطأ تعرّف): تُعرض للتأكيد
                     s = self.parties[i]
                     return Parsed("confirm", s, s, f"تقصد «{s}»؟ (نعم / لا)", fallback=r)
             return r

@@ -109,6 +109,16 @@ if __name__ == "__main__":
     assert not a2.script, a2.script
     txt = [x.text for x in docx.Document(str(p)).paragraphs if x.text.strip()]
     assert txt[0] == "إلى/ قسم الموارد البشرية لجنة احتساب الشهادات الاولية", txt[0]
+    # عُدّلت من صفحة «الجهات» (بشرطة وهمزة) أثناء أمر مفتوح، ثم قيلت بالصوت بدون «/» وبالهاء ← المحفوظة بلا سؤال
+    a3 = Scripted(saved, ["20", "وليد عباس كاظم", "1", "1", "قسم الموارد البشريه لجنه احتساب الشهادات الاوليه",
+                          "الحصول على قطعة ارض", "0", "0", "0", "0", "1"], [])
+    kind, ids2 = a3.choose_type()
+    from core import parties as PA
+    PA.save_party(saved["parties"][0], "قسم الموارد البشرية / لجنة احتساب الشهادات الأولية", TMP / "data.json")
+    p = a3.run_orders(ids2)
+    assert not a3.script, a3.script
+    txt = [x.text for x in docx.Document(str(p)).paragraphs if x.text.strip()]
+    assert txt[0] == "إلى/ قسم الموارد البشرية / لجنة احتساب الشهادات الأولية", txt[0]
     print("الملف:", p)
     print("\n##### 4)الإجازة تذهب لحوار الإجازة، ومباشرة بعد الاجازة لا تذهب له")
     print(route("اجازة").value, route("مباشرة بعد الاجازة").value)
