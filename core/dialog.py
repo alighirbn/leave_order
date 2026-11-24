@@ -31,7 +31,7 @@ FIELD_LABELS = {
     "leave_days": "مدة الإجازة", "from_date": "تاريخ بداية الإجازة", "work_place": "مكان الدوام", "rel_date": "تاريخ الانفكاك",
     "start_date": "تاريخ المباشرة", "note": "عبارة إضافية", "signer": "الموقّع",
     "endorse_type": "نوع التأييد", "to_party": "الجهة المرسل إليها", "purpose": "الغرض", "guaranteed": "المكفول",
-    "first_start": "المباشرة لأول مرة", "salary": "الراتب الاسمي", "salary_net": "الراتب الصافي",
+    "first_start": "المباشرة لأول مرة", "salary": "الراتب الاسمي", "salary_net": "الراتب الصافي", "salary_total": "الراتب الكلي",
     "category": "الفئة", "place": "المدرسة", "start": "تاريخ البداية", "deputy": "المعاون", "deputy_gender": "جنس المعاون",
 }
 # عند تغيير الاسم من المعاينة: الحقول التابعة للشخص تُسأل من جديد
@@ -135,6 +135,7 @@ QUESTIONS = {
     "first_start": "متى [باشر/باشرت] بالوظيفة لأول مرة؟",
     "salary": "كم الراتب الاسمي؟",
     "salary_net": "كم الراتب الصافي؟",
+    "salary_total": "كم الراتب الكلي؟",
 }
 TYPED_Q = {  # أرقام الكتب: سؤالان قصيران (العدد ثم «وما تاريخه؟») بالصوت أو الكتابة؛ «44113 في 20/10/2026» دفعة واحدة مقبولة
     "prev_ref": "ما رقم الأمر السابق؟",
@@ -147,7 +148,7 @@ HINT_REF = "44113 في 20/10/2026"
 SAVED_LISTS = {"to_party": "parties", "purpose": "purposes"}   # حقل ← قائمة محفوظة في data.json (صفحة «الجهات»)
 PARTIES_SHOWN = 15            # كم جهة محفوظة تُعرض مرقّمة في سؤال «إلى أي جهة؟» (الباقي يُطابق بالكلام)
 ORDER = ["person", "job_desc", "staff", "leave_type", "after", "endorse_type", "to_party", "purpose", "guaranteed", "first_start",
-         "salary", "salary_net", "specialty", "prev_ref", "prev_content", "hospital", "letter_from", "letter_ref",
+         "salary", "salary_net", "salary_total", "specialty", "prev_ref", "prev_content", "hospital", "letter_from", "letter_ref",
          "letter_content", "st_text", "st_ref", "free_basis", "requester", "role", "from_place", "to_place",
          "home_place", "days", "which_days", "keep_place", "leave_days", "from_date", "rel_date", "start_date",
          "work_place", "note"]

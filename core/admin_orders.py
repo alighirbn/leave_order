@@ -16,7 +16,7 @@ _GEN = re.compile(r"\[([^/\]]*)/([^\]]+)\]")
 _OPT = re.compile(r"<<(.*?)>>", re.S)
 _KEY = re.compile(r"\{(\w+)\}")
 # مفاتيح يحسبها المحرك بنفسه (لا تُسأل من المستخدم)
-DERIVED = {"who", "who_named", "who_nisab", "who_prev", "who_for", "who_staff", "who_name", "days_text", "leave_days_text", "variant_title", "variant_phrase", "person", "admin_ref", "min_ref"}
+DERIVED = {"who", "who_named", "who_nisab", "who_prev", "who_for", "who_staff", "who_perm", "who_name", "days_text", "leave_days_text", "variant_title", "variant_phrase", "person", "admin_ref", "min_ref"}
 PLACES = ("to_place", "from_place", "keep_place", "home_place", "work_place")
 
 
@@ -182,6 +182,7 @@ def _prep(ids, ans, basis, issue):
     a["who"] = "الموما [اليه/اليها] اعلاه" if in_pre else a["who_named"]
     a["who_nisab"] = "نصاب[ه/ها]" if in_pre else "نصاب " + a["who_named"]
     a["who_staff"] = f"[السيد/السيدة] ({a['person']}) {staff_desc(a['job_desc'], ans.get('staff'))}".strip()
+    a["who_perm"] = f"[السيد/السيدة] ({a['person']}) {perm_desc(a['job_desc'], ans.get('staff'))}".strip()
     a["who_for"] = a["who_named"].replace("[السيد/السيدة]", "[للسيد/للسيدة]")
     a["who_prev"] = a["who_named"].replace("[السيد/السيدة]", "[للسيد/للسيدة]") if a.get("prev_for") else a["who_named"]
     for k, src, b in (("admin_ref", "admin_orders", "admin_order"), ("min_ref", "ministerial_orders", "ministerial")):
@@ -223,6 +224,35 @@ def staff_desc(job, staff):
     else:
         out = f"{role} {ph} [ومكلف/ومكلفة] في {m[0]}"
     return f"{out} {rest}".strip()
+
+
+def perm_desc(job, staff):
+    """وصف تأييد الكفالة (كليشة المستخدم): «معلمة مكلفة في مدرسة (X)» ←
+    «المعلمة على الملاك الدائم في المديرية العامة لتربية محافظة النجف الاشرف (مدرسة X)»؛
+    العقد: «المعلمة بصفة (عقد) في (مدرسة X)»؛ المدير: «مديرة (مدرسة X) على الملاك الدائم …».
+    وصف فيه «ملاك» صراحة يبقى كما هو."""
+    from core.parsers import norm
+    job = (job or "").strip()
+    if not job or "ملاك" in norm(job) or "صفه (عقد)" in norm(job):
+        return job
+    ph = "بصفة (عقد)" if staff == "contract" else "على الملاك الدائم في المديرية العامة لتربية محافظة النجف الاشرف"
+    found = list(_PLACE_RE.finditer(job)) or list(re.finditer(r"(?:مدرسة|مدرسه|مركز)\s+.+$", job))
+    m = found[-1] if found else None
+    words = (job[:m.start()] if m else job).split()
+    while m and words and words[-1] in _ROLE_TAIL: words.pop()
+    rest = job[m.end():].strip() if m else ""
+    if not words:
+        return f"{job} {ph}"
+    place = ""
+    if m:
+        kind, name = m[0].split(None, 1) if " " in m[0] else (m[0], "")
+        place = f"({kind} {name.strip().strip('()').strip()})"
+    if norm(words[-1]) in ("مدير", "مديره", "معاون", "معاونه"):
+        out = f"{' '.join(words)} {place} {ph}"
+    else:
+        words[0] = words[0] if words[0].startswith("ال") else "ال" + words[0]
+        out = f"{' '.join(words)} {ph}" + (f" في {place}" if place and staff == "contract" else f" {place}")
+    return re.sub(r"\s+", " ", f"{out} {rest}").strip()
 
 
 def guaranteed_text(v):

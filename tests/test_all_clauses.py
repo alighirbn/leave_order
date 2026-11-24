@@ -21,7 +21,7 @@ ANS = dict(
     hospital="مستشفى الحكيم العام", leave_days=28, from_date=date(2026, 10, 18), staff="contract",
     work_place={"name": "هاجر للتعليم المسرع", "kind": "مدرسة"}, leave_type="maternity",
     endorse_type="continuity", to_party="نقابة المعلمين", purpose="الحصول على قطعة ارض سكنية", guaranteed="السيد علي جاسم",
-    first_start=date(2013, 10, 1), salary="441000", salary_net="827647")
+    first_start=date(2013, 10, 1), salary="441000", salary_net="827647", salary_total="773450")
 RES = re.compile(r"[{}\[\]<>]|None")
 
 
