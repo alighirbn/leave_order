@@ -79,7 +79,10 @@ def _models(body):
     return heading, subject, body_p, blank, signer, copy_line
 
 
-def _clone(model, text, plain=False):
+LEFT_INDENT = 4800      # twips (~8.5 سم من اليمين): كتلة «التوقيع/الاسم/التاريخ» في النصف الأيسر (توقيع الكتاب 5386)
+
+
+def _clone(model, text, plain=False, indent=None):
     """نسخة من فقرة الكتاب بنص جديد (نفس الخط والحجم والاتجاه).
     plain: سطر بلا مسافة بداية ولا ضبط (يبدأ من اليمين كسطر عربي عادي) — أسطر «التوقيع :-» و«الاسم :-»."""
     p = _set_text(copy.deepcopy(model), text)
@@ -89,6 +92,12 @@ def _clone(model, text, plain=False):
         for tag in drop:
             for el in ppr.findall(qn(tag)):
                 ppr.remove(el)
+    if indent:          # مسافة من بداية السطر (اليمين): النص يبقى من اليمين لليسار والأسطر متحاذية
+        ind = ppr.makeelement(qn("w:ind"), {qn("w:firstLine"): str(indent)})
+        after = ppr.find(qn("w:spacing"))
+        anchor = after if after is not None else ppr.find(qn("w:pStyle"))
+        if anchor is not None: anchor.addnext(ind)
+        else: ppr.insert(0, ind)
     return p
 
 
@@ -126,9 +135,9 @@ def pledge_page(ans, female, issue, certifier):
                    f"وأتعهد بأنه لم يكن هناك أي تعارض بين أوقات دوامي الرسمي وأوقات دراستي المذكورة أعلاه، "
                    f"وبخلافه أتحمل كافة التبعات القانونية والإدارية والمالية المترتبة على ذلك.")),
         ("blank", ""),
-        ("start", "التوقيع :-"),
-        ("start", f"الاسـم :- {name}"),
-        ("start", f"التاريخ :- {when}"),
+        ("left", "التوقيع :-"),
+        ("left", f"الاسـم :- {name}"),
+        ("left", f"التاريخ :- {when}"),
         ("blank", ""),
         ("body", G(f"أصادق على صحة توقيع [السيد/السيدة] ({name}) [المعرف/المعرفة] بموجب البطاقة الوطنية الموحدة المرقمة {nid} "
                    f"والصادرة بتاريخ ({idd}) أعلاه وبعد ان تلوت [عليه/عليها] مندرجات التعهد [ايد/ايدت] منطوقاً حرفياً "
@@ -184,11 +193,11 @@ def add_attachments(path, clause, ans, issue):
     new.header_distance = Cm(1.2)
 
     # السطر الفارغ من فقرة النص (بخطها 16): أسطر القالب الفارغة بخط 2 نقطة فلا تعطي مسافة
-    model = {"heading": heading, "subject": subject, "body": body_p, "blank": body_p, "signer": signer, "start": body_p}
+    model = {"heading": heading, "subject": subject, "body": body_p, "blank": body_p, "signer": signer, "start": body_p, "left": body_p}
     for i, page in enumerate(pages):
         first = True
         for kind, text in page:
-            p = _clone(model[kind], text, plain=kind in ("start", "blank"))
+            p = _clone(model[kind], text, plain=kind in ("start", "blank", "left"), indent=LEFT_INDENT if kind == "left" else None)
             if first and i > 0:
                 _page_break_first(p)
             first = False
