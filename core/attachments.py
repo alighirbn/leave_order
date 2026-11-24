@@ -26,9 +26,9 @@ BLANK_DATE = "    /     /         "
 
 
 def spaced_date(d):
-    """24 / 11 / 2026 كما في التعهد المكتوب باليد."""
+    """24/11/2026 متصلاً: بالمسافات («24 / 11 / 2026») يقطعه Word بين سطرين ويخلط ترتيبه داخل النص العربي."""
     if isinstance(d, date):
-        return f"{d.day}  /  {d.month}  /  {d.year}"
+        return f"{d.day}/{d.month}/{d.year}"
     return str(d or BLANK_DATE)
 
 
@@ -79,28 +79,16 @@ def _models(body):
     return heading, subject, body_p, blank, signer, copy_line
 
 
-def _clone(model, text, align=None, bold=None):
+def _clone(model, text, plain=False):
+    """نسخة من فقرة الكتاب بنص جديد (نفس الخط والحجم والاتجاه).
+    plain: سطر بلا مسافة بداية ولا ضبط (يبدأ من اليمين كسطر عربي عادي) — أسطر «التوقيع :-» و«الاسم :-»."""
     p = _set_text(copy.deepcopy(model), text)
     ppr = p.find(qn("w:pPr"))
     if ppr is not None:
-        for tag in ("w:pageBreakBefore", "w:sectPr"):
+        drop = ("w:pageBreakBefore", "w:sectPr") + (("w:ind", "w:jc") if plain else ())
+        for tag in drop:
             for el in ppr.findall(qn(tag)):
                 ppr.remove(el)
-    if align is not None:
-        if ppr is None:
-            ppr = p.makeelement(qn("w:pPr"), {}); p.insert(0, ppr)
-        jc = ppr.find(qn("w:jc"))
-        if jc is None:
-            jc = ppr.makeelement(qn("w:jc"), {}); ppr.append(jc)
-        jc.set(qn("w:val"), align)
-    if bold is not None:
-        for rpr in p.iter(qn("w:rPr")):
-            for tag in ("w:b", "w:bCs"):
-                for el in rpr.findall(qn(tag)):
-                    rpr.remove(el)
-            if bold:
-                rpr.insert(0, rpr.makeelement(qn("w:bCs"), {}))
-                rpr.insert(0, rpr.makeelement(qn("w:b"), {}))
     return p
 
 
@@ -139,8 +127,8 @@ def pledge_page(ans, female, issue, certifier):
                    f"وبخلافه أتحمل كافة التبعات القانونية والإدارية والمالية المترتبة على ذلك.")),
         ("blank", ""),
         ("start", "التوقيع :-"),
-        ("start", f"الاسـم :-       {name}"),
-        ("start", f"التاريخ :-      {when}"),
+        ("start", f"الاسـم :- {name}"),
+        ("start", f"التاريخ :- {when}"),
         ("blank", ""),
         ("body", G(f"أصادق على صحة توقيع [السيد/السيدة] ({name}) [المعرف/المعرفة] بموجب البطاقة الوطنية الموحدة المرقمة {nid} "
                    f"والصادرة بتاريخ ({idd}) أعلاه وبعد ان تلوت [عليه/عليها] مندرجات التعهد [ايد/ايدت] منطوقاً حرفياً "
@@ -157,7 +145,7 @@ def add_attachments(path, clause, ans, issue):
     body = d.element.body
     sect = body.find(qn("w:sectPr"))
     letter = [el for el in body if el.tag != qn("w:sectPr")]
-    heading, subject, body_p, blank, signer, _ = _models(body)
+    heading, subject, body_p, _, signer, _ = _models(body)
     female = (ans["person"].get("gender") == "f")
 
     # 1) نسخ الكتاب (كل نسخة بصفحة)
@@ -195,11 +183,12 @@ def add_attachments(path, clause, ans, issue):
     new.bottom_margin = Cm(2)
     new.header_distance = Cm(1.2)
 
-    model = {"heading": heading, "subject": subject, "body": body_p, "blank": blank, "signer": signer, "start": body_p}
+    # السطر الفارغ من فقرة النص (بخطها 16): أسطر القالب الفارغة بخط 2 نقطة فلا تعطي مسافة
+    model = {"heading": heading, "subject": subject, "body": body_p, "blank": body_p, "signer": signer, "start": body_p}
     for i, page in enumerate(pages):
         first = True
         for kind, text in page:
-            p = _clone(model[kind], text, align="right" if kind == "start" else None, bold=True if kind == "start" else None)
+            p = _clone(model[kind], text, plain=kind in ("start", "blank"))
             if first and i > 0:
                 _page_break_first(p)
             first = False

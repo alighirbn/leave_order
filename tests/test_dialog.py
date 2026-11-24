@@ -140,7 +140,7 @@ if __name__ == "__main__":
     pl = next(t for t in txt if t.startswith("اني "))
     assert "اني الموقعة ادناه (ميناء شهيد كاظم عبدالسادة) الموظفة على ملاك الجهاز التنفيذي / قسم محو الأمية" in pl, pl
     assert "الدراسة المسائية في جامعة الكوفة للحصول على شهادة البكالوريوس" in pl, pl
-    assert any("(198019666485)" in t and "30  /  1  /  2017" in t and "المعرفة" in t for t in txt), txt
+    assert any("(198019666485)" in t and "(30/1/2017)" in t and "المعرفة" in t for t in txt), txt
     assert len(d.sections) == 2 and d.sections[1].header.paragraphs[0].text == "", "الطلب والتعهد بلا ترويسة"
     from core.docx_tools import is_two_copies
     assert not is_two_copies(p), "يُطبع عادياً (لا صفحتان لكل ورقة)"
