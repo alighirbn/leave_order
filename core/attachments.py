@@ -82,7 +82,10 @@ def _models(body):
 LEFT_INDENT = 4800      # twips (~8.5 سم من اليمين): كتلة «التوقيع/الاسم/التاريخ» في النصف الأيسر (توقيع الكتاب 5386)
 
 
-def _clone(model, text, plain=False, indent=None):
+LINE_15 = "360"         # تباعد 1.5 سطر (240 = مفرد)
+
+
+def _clone(model, text, plain=False, indent=None, line=None):
     """نسخة من فقرة الكتاب بنص جديد (نفس الخط والحجم والاتجاه).
     plain: سطر بلا مسافة بداية ولا ضبط (يبدأ من اليمين كسطر عربي عادي) — أسطر «التوقيع :-» و«الاسم :-»."""
     p = _set_text(copy.deepcopy(model), text)
@@ -92,6 +95,13 @@ def _clone(model, text, plain=False, indent=None):
         for tag in drop:
             for el in ppr.findall(qn(tag)):
                 ppr.remove(el)
+    if line and ppr is not None:
+        for el in ppr.findall(qn("w:spacing")):
+            ppr.remove(el)
+        sp = ppr.makeelement(qn("w:spacing"), {qn("w:after"): "0", qn("w:line"): line, qn("w:lineRule"): "auto"})
+        st = ppr.find(qn("w:pStyle"))
+        if st is not None: st.addnext(sp)
+        else: ppr.insert(0, sp)
     if indent:          # مسافة من بداية السطر (اليمين): النص يبقى من اليمين لليسار والأسطر متحاذية
         ind = ppr.makeelement(qn("w:ind"), {qn("w:firstLine"): str(indent)})
         after = ppr.find(qn("w:spacing"))
@@ -107,12 +117,12 @@ def request_page(ans, female):
     return [
         ("heading", "السيد مدير قسم محو الأمية المحترم"),
         ("subject", "م / عدم تعارض"),
-        ("blank", ""),
+        ("blank", ""), ("blank", ""), ("blank", ""),
         ("body", f"أرجو التفضل بالموافقة على تزويدي بكتاب (عدم تعارض)، كونه يُعدّ من المتطلبات اللازمة لاحتساب شهادة "
                  f"{ans['degree']}، علماً أنني قد أكملت {ans['study_type']} في {ans['university']}، "
                  f"ولا يوجد أي تعارض بين الدوام الرسمي ودراستي."),
         ("body", "ولكم الأمر مع التقدير."),
-        ("blank", ""), ("blank", ""), ("blank", ""),
+        ("blank", ""), ("blank", ""), ("blank", ""), ("blank", ""), ("blank", ""), ("blank", ""),
         ("signer", "مقدم الطلب"),
         ("signer", name),
     ]
@@ -129,20 +139,20 @@ def pledge_page(ans, female, issue, certifier):
     return [
         ("heading", "إلى / السيد مدير قسم محو الأمية المحترم"),
         ("subject", "م / تعهد خطي"),
-        ("blank", ""),
+        ("blank", ""), ("blank", ""),
         ("body", G(f"اني [الموقع/الموقعة] ادناه ({name}) [الموظف/الموظفة] {staff}، أتعهد وأقرّ بكامل أهليتي القانونية والشرعية "
                    f"بأنني قد أكملت دراستي الجامعية في {ans['study_type']} في {ans['university']} للحصول على شهادة {ans['degree']}، "
                    f"وأتعهد بأنه لم يكن هناك أي تعارض بين أوقات دوامي الرسمي وأوقات دراستي المذكورة أعلاه، "
                    f"وبخلافه أتحمل كافة التبعات القانونية والإدارية والمالية المترتبة على ذلك.")),
-        ("blank", ""),
+        ("blank", ""), ("blank", ""),
         ("left", "التوقيع :-"),
         ("left", f"الاسـم :- {name}"),
         ("left", f"التاريخ :- {when}"),
-        ("blank", ""),
+        ("blank", ""), ("blank", ""),
         ("body", G(f"أصادق على صحة توقيع [السيد/السيدة] ({name}) [المعرف/المعرفة] بموجب البطاقة الوطنية الموحدة المرقمة {nid} "
                    f"والصادرة بتاريخ ({idd}) أعلاه وبعد ان تلوت [عليه/عليها] مندرجات التعهد [ايد/ايدت] منطوقاً حرفياً "
                    f"[ووقعه/ووقعته] امامي [بتوقيعه/بتوقيعها] وعليه صدقته بتاريخ {when} .")),
-        ("blank", ""), ("blank", ""),
+        ("blank", ""), ("blank", ""), ("blank", ""),
         ("signer", certifier[0]),
         ("signer", certifier[1]),
         ("signer", when),
@@ -188,8 +198,8 @@ def add_attachments(path, clause, ans, issue):
     for hf in (new.header, new.even_page_header, new.first_page_header,
                new.footer, new.even_page_footer, new.first_page_footer):
         hf.is_linked_to_previous = False                     # ترويسة فارغة بدل وراثة ترويسة المديرية
-    new.top_margin = Cm(2.5)
-    new.bottom_margin = Cm(2)
+    new.top_margin = Cm(4)
+    new.bottom_margin = Cm(2.5)
     new.header_distance = Cm(1.2)
 
     # السطر الفارغ من فقرة النص (بخطها 16): أسطر القالب الفارغة بخط 2 نقطة فلا تعطي مسافة
@@ -197,7 +207,8 @@ def add_attachments(path, clause, ans, issue):
     for i, page in enumerate(pages):
         first = True
         for kind, text in page:
-            p = _clone(model[kind], text, plain=kind in ("start", "blank", "left"), indent=LEFT_INDENT if kind == "left" else None)
+            p = _clone(model[kind], text, plain=kind in ("start", "blank", "left"), indent=LEFT_INDENT if kind == "left" else None,
+                       line=LINE_15 if kind in ("body", "left") else None)
             if first and i > 0:
                 _page_break_first(p)
             first = False
