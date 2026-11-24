@@ -1071,3 +1071,10 @@ html[data-theme="dark"] .paper { background: #f6f2ea; }
 .st-tools input[type="search"] { flex: 1 1 200px; width: auto; }
 @media (max-width: 820px) { .st-two { grid-template-columns: minmax(0, 1fr); } .stats-body { padding: 12px 16px 20px; } }
 @media (max-width: 520px) { .st-bar { grid-template-columns: 100px 1fr 30px; } }
+.st-matrix th { font-size: .72rem; }
+.st-matrix .st-sticky { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--bg-soft); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.st-matrix td.st-cell { background: rgba(45, 212, 167, var(--a, 0)); border-inline: 2px solid var(--surface); }
+.st-matrix td.st-zero { color: var(--faint); }
+.st-matrix td.st-gap { color: var(--warn); font-weight: 700; }
+.st-matrix td.st-rowsum { font-weight: 700; }
+.st-matrix tr.st-click td.st-name:hover { color: var(--accent); }

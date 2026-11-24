@@ -644,6 +644,114 @@
     drawPlaces();
     sec4.appendChild(holder);
     statsBody.appendChild(sec4);
+    statsBody.appendChild(subjectMatrix(s));
+  }
+
+  /* الاختصاصات لكل مكان: صف لكل مدرسة/مركز، عمود لكل اختصاص (الأكثر أولاً)، والخانة أغمق كلما زاد العدد.
+     المواد الأساسية الفارغة في مكان فيه معلمون تظهر «0» بلون التنبيه (نقص محتمل). المرور على الخانة يعرض الأسماء. */
+  const CORE = ["اللغة العربية", "الرياضيات", "اللغة الانكليزية", "التربية الإسلامية"];
+  const SUBJ_NONE = "بلا اختصاص";
+  let matrixFilter = "مدرسة";
+  const subjLabel = (k) => k || SUBJ_NONE;
+
+  function matrixData(s, filter) {
+    const list = s.places.filter((p) => p.total && (filter === "all" || p.group === filter))
+      .sort((x, y) => x.name.localeCompare(y.name, "ar"));
+    const tot = {};
+    list.forEach((p) => Object.entries(p.subject || {}).forEach(([k, n]) => { tot[k] = (tot[k] || 0) + n; }));
+    // النادر (≤ 2 بالمجموع) يُجمع بعمود «أخرى» حتى لا يطول الجدول؛ المواد الأساسية تبقى دائماً
+    let cols = Object.keys(tot).filter((k) => k && (tot[k] > 2 || CORE.includes(k))).sort((a, b) => tot[b] - tot[a]);
+    CORE.forEach((k) => { if (!cols.includes(k)) cols.push(k); });
+    const rare = Object.keys(tot).filter((k) => k && !cols.includes(k));
+    const extra = [];
+    if (rare.length) extra.push("__other");
+    if (tot[""]) extra.push("");
+    return { list, cols: cols.concat(extra), rare, tot };
+  }
+  const cellOf = (p, k, rare) => {
+    if (k === "__other") {
+      const names = rare.flatMap((r) => (p.by_subject[r] || []).map((n) => `${n} (${r})`));
+      return { n: names.length, names };
+    }
+    const names = p.by_subject[k] || [];
+    return { n: names.length, names };
+  };
+  const colName = (k) => (k === "__other" ? "أخرى" : subjLabel(k));
+
+  function subjectMatrix(s) {
+    const sec = section("الاختصاصات لكل مكان", "مرّر على الرقم لرؤية الأسماء · «0» بلون التنبيه = مادة أساسية بلا معلم");
+    const tools = el("div", "st-tools");
+    const seg = el("div", "seg");
+    const holder = el("div");
+    [["مدرسة", "المدارس"], ["مركز", "المراكز"], ["all", "الكل"]].forEach(([k, t]) => {
+      const b = el("button", null, t); b.type = "button";
+      b.setAttribute("aria-selected", String(matrixFilter === k));
+      b.addEventListener("click", () => {
+        matrixFilter = k;
+        seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+        draw();
+      });
+      seg.appendChild(b);
+    });
+    tools.appendChild(seg);
+    sec.appendChild(tools);
+    sec.appendChild(holder);
+
+    function draw() {
+      const { list, cols, rare } = matrixData(s, matrixFilter);
+      holder.innerHTML = "";
+      if (!list.length) { holder.appendChild(el("div", "list-empty", "لا توجد أماكن")); return; }
+      let max = 1;
+      list.forEach((p) => cols.forEach((k) => { max = Math.max(max, cellOf(p, k, rare).n); }));
+      const wrap = el("div", "st-table-wrap");
+      const t = el("table", "st-table st-matrix");
+      const hr = el("tr");
+      hr.appendChild(el("th", "st-sticky", "المكان"));
+      cols.forEach((k) => {
+        const th = el("th", null, colName(k));
+        if (k === "__other") th.title = rare.join("، ");
+        hr.appendChild(th);
+      });
+      hr.appendChild(el("th", null, "المجموع"));
+      t.appendChild(el("thead")).appendChild(hr);
+      const tb = el("tbody");
+      const colSum = cols.map(() => 0);
+      list.forEach((p) => {
+        const tr = el("tr", "st-click");
+        const name = el("td", "st-name st-sticky", p.name);
+        name.title = "عرض موظفي المكان";
+        name.addEventListener("click", () => showPeople(p.name));
+        tr.appendChild(name);
+        let rowSum = 0;
+        cols.forEach((k, i) => {
+          const { n, names } = cellOf(p, k, rare);
+          rowSum += n; colSum[i] += n;
+          const td = el("td", "num st-cell", n ? String(n) : (CORE.includes(k) ? "0" : "–"));
+          if (n) {
+            td.style.setProperty("--a", (0.12 + 0.55 * (n / max)).toFixed(2));
+            td.title = `${colName(k)} — ${p.name}:\n` + names.join("\n");
+          } else if (CORE.includes(k)) {
+            td.classList.add("st-gap");
+            td.title = `لا يوجد معلم ${colName(k)} في ${p.name}`;
+          } else td.classList.add("st-zero");
+          tr.appendChild(td);
+        });
+        tr.appendChild(el("td", "num st-rowsum", String(rowSum)));
+        tb.appendChild(tr);
+      });
+      const fr = el("tr", "st-total");
+      fr.appendChild(el("td", "st-name st-sticky", `المجموع (${list.length})`));
+      colSum.forEach((n) => fr.appendChild(el("td", "num", String(n))));
+      fr.appendChild(el("td", "num", String(colSum.reduce((a, b) => a + b, 0))));
+      tb.appendChild(fr);
+      t.appendChild(tb);
+      wrap.appendChild(t);
+      holder.appendChild(wrap);
+      const gaps = list.filter((p) => CORE.some((k) => !(p.by_subject[k] || []).length)).length;
+      if (gaps) holder.appendChild(el("p", "form-note", `${gaps} من ${list.length} مكان ينقصه معلم مادة أساسية واحدة على الأقل (${CORE.join("، ")}).`));
+    }
+    draw();
+    return sec;
   }
 
   // تصدير CSV يفتح في Excel (BOM حتى يظهر العربي صحيحاً)
@@ -664,6 +772,17 @@
     out.push("");
     line(["الاختصاص", "العدد"]);
     s.subjects.forEach((x) => line(x));
+    // الاختصاصات لكل مكان (المدارس ثم المراكز)
+    [["مدرسة", "المدرسة"], ["مركز", "المركز"]].forEach(([k, t]) => {
+      const { list, cols, rare } = matrixData(s, k);
+      if (!list.length) return;
+      out.push("");
+      line([t].concat(cols.map(colName), ["المجموع"]));
+      list.forEach((p) => {
+        const ns = cols.map((c) => cellOf(p, c, rare).n);
+        line([p.name].concat(ns, [ns.reduce((a, b) => a + b, 0)]));
+      });
+    });
     const blob = new Blob(["﻿" + out.join("\r\n")], { type: "text/csv;charset=utf-8" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);

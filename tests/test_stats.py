@@ -41,6 +41,11 @@ for g in r["groups"]:
     else:
         check("بلا مكان", g["total"], len(r["missing"]["place"]))
 check("بلا جنس", len(r["missing"]["gender"]), r["all"]["gender"].get("", 0))
+for p in r["places"]:
+    check(f"اختصاصات {p['name']}", sum(p["subject"].values()), sum(len(v) for v in p["by_subject"].values()))
+    check(f"اختصاصات ≤ موظفين {p['name']}", sum(p["subject"].values()) <= p["total"], True)
+check("اختصاصات المجموعات = الأماكن", sum(sum(g["subject"].values()) for g in r["groups"] if g["key"]),
+      sum(sum(p["subject"].values()) for p in r["places"]))
 check("المدراء بالأماكن", sum(len(p["directors"]) for p in r["places"]), r["all"]["role"].get("مدير", 0))
 
 print(f"{n} فحص، {bad} مشاكل")

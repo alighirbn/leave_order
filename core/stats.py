@@ -78,7 +78,7 @@ def _tie(desc):
 
 
 def _blank():
-    return {"total": 0, "staff": Counter(), "gender": Counter(), "role": Counter(), "tie": Counter()}
+    return {"total": 0, "staff": Counter(), "gender": Counter(), "role": Counter(), "tie": Counter(), "subject": Counter()}
 
 
 def _add(b, p):
@@ -87,11 +87,13 @@ def _add(b, p):
     b["gender"][p.get("gender") or ""] += 1
     b["role"][_role(p)] += 1
     b["tie"][_tie(p.get("job_desc"))] += 1
+    if _role(p) != "موظف":                      # الاختصاص للمعلمين والإدارات فقط ("" = بلا اختصاص)
+        b["subject"][subject_of(p.get("specialty"))] += 1
 
 
 def _out(b):
     return {"total": b["total"], "staff": dict(b["staff"]), "gender": dict(b["gender"]),
-            "role": dict(b["role"]), "tie": dict(b["tie"])}
+            "role": dict(b["role"]), "tie": dict(b["tie"]), "subject": dict(b["subject"])}
 
 
 def compute(path=None):
@@ -102,7 +104,7 @@ def compute(path=None):
 
     allb = _blank()
     groups = {g: _blank() for g, _ in GROUPS}
-    places = {r["name"]: dict(_blank(), name=r["name"], kind=r["kind"], directors=[], assistants=[]) for r in rows}
+    places = {r["name"]: dict(_blank(), name=r["name"], kind=r["kind"], directors=[], assistants=[], by_subject={}) for r in rows}
     subjects = Counter()
     missing = {"gender": [], "staff": [], "specialty": [], "place": []}
 
@@ -114,12 +116,14 @@ def compute(path=None):
         _add(groups[_group(kind, bool(pname))], p)
         if pname:
             if pname not in places:
-                places[pname] = dict(_blank(), name=pname, kind=kind, directors=[], assistants=[])
+                places[pname] = dict(_blank(), name=pname, kind=kind, directors=[], assistants=[], by_subject={})
             b = places[pname]
             _add(b, p)
             role = _role(p)
             if role == "مدير": b["directors"].append(p["name"])
             elif role == "معاون": b["assistants"].append(p["name"])
+            if role != "موظف":                  # أسماء كل اختصاص في المكان (تظهر عند المرور على الخانة)
+                b["by_subject"].setdefault(subject_of(p.get("specialty")), []).append(p["name"])
         else:
             missing["place"].append(p["name"])
         if not p.get("gender"): missing["gender"].append(p["name"])
@@ -132,7 +136,7 @@ def compute(path=None):
     for b in places.values():
         x = _out(b)
         x.update(name=b["name"], kind=b["kind"], group=_group(b["kind"]),
-                 directors=b["directors"], assistants=b["assistants"])
+                 directors=b["directors"], assistants=b["assistants"], by_subject=b["by_subject"])
         place_list.append(x)
 
     # تنبيهات: مدرسة/مركز بلا مدير، أو بأكثر من مدير، أو بلا موظفين
