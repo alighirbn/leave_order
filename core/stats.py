@@ -77,6 +77,32 @@ def _tie(desc):
     return "أصيل"
 
 
+FILTER_KEYS = ("staff", "group", "gender", "role", "tie", "subject", "place")
+
+
+def matches(p, filters, kind_of=None):
+    """هل الشخص ضمن فلتر الإحصائية؟ القيمة «none» = فارغ، و«|» = أي واحدة منها (عمود «أخرى» بالاختصاصات).
+    نفس قواعد compute() فالقائمة تطابق الرقم المضغوط عليه."""
+    pl = p.get("place") or {}
+    pname = pl.get("name") or ""
+    kind = pl.get("kind") or (kind_of or {}).get(pname, "")
+    for key, val in (filters or {}).items():
+        if key not in FILTER_KEYS or val in (None, ""):
+            continue
+        if key == "staff": got = p.get("staff") or ""
+        elif key == "gender": got = p.get("gender") or ""
+        elif key == "group": got = _group(kind, bool(pname))
+        elif key == "role": got = _role(p)
+        elif key == "tie": got = _tie(p.get("job_desc"))
+        elif key == "place": got = pname
+        else:                                   # subject: للمعلمين والإدارات فقط مثل compute
+            if _role(p) == "موظف": return False
+            got = subject_of(p.get("specialty"))
+        if (got or "none") not in str(val).split("|"):
+            return False
+    return True
+
+
 def _blank():
     return {"total": 0, "staff": Counter(), "gender": Counter(), "role": Counter(), "tie": Counter(), "subject": Counter()}
 

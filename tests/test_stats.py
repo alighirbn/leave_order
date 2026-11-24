@@ -48,5 +48,30 @@ check("اختصاصات المجموعات = الأماكن", sum(sum(g["subject
       sum(sum(p["subject"].values()) for p in r["places"]))
 check("المدراء بالأماكن", sum(len(p["directors"]) for p in r["places"]), r["all"]["role"].get("مدير", 0))
 
+# الضغط على رقم بالإحصائية = قائمة بنفس العدد (people.search بفلتر stats.matches)
+from core import people as PEOPLE
+FX = ROOT / "tests" / "fixture_data.json"
+cnt = lambda f: PEOPLE.search("", limit=5000, path=FX, filters=f)["total"]
+check("فلتر: الكل", cnt({}), T)
+for k, v in r["all"]["staff"].items():
+    check(f"فلتر ملاك {k}", cnt({"staff": k or "none"}), v)
+for gr in r["groups"]:
+    key = gr["key"] or "none"
+    check(f"فلتر {gr['title']}", cnt({"group": key}), gr["total"])
+    for k, v in gr["staff"].items():
+        check(f"فلتر {gr['title']} × {k}", cnt({"group": key, "staff": k or "none"}), v)
+    for k, v in gr["gender"].items():
+        check(f"فلتر {gr['title']} × جنس {k}", cnt({"group": key, "gender": k or "none"}), v)
+    for k, v in gr["role"].items():
+        check(f"فلتر {gr['title']} × {k}", cnt({"group": key, "role": k}), v)
+for pl in r["places"][:8]:
+    check(f"فلتر مكان {pl['name']}", cnt({"place": pl["name"]}), pl["total"])
+    for k, names in pl["by_subject"].items():
+        check(f"فلتر {pl['name']} × {k or 'بلا'}", cnt({"place": pl["name"], "subject": k or "none"}), len(names))
+check("فلتر بلا اختصاص", cnt({"subject": "none"}), len(r["missing"]["specialty"]))
+two = [k for k, _ in r["subjects"][:2]]
+if two:
+    check("فلتر اختصاصين بـ|", cnt({"subject": "|".join(two)}), sum(v for k, v in r["subjects"] if k in two))
+
 print(f"{n} فحص، {bad} مشاكل")
 sys.exit(1 if bad else 0)

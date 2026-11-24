@@ -608,7 +608,9 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(u.query)
         arg = lambda k: (qs.get(k) or [""])[0]
         if path == "/api/people":
-            return self._json(PEOPLE.search(arg("q"), limit=int(arg("limit") or 100)))
+            from core.stats import FILTER_KEYS
+            flt = {k: arg(k) for k in FILTER_KEYS if arg(k)}
+            return self._json(PEOPLE.search(arg("q"), limit=int(arg("limit") or (1000 if flt else 100)), filters=flt))
         if path == "/api/places":
             return self._json({"items": PEOPLE.places()})
         if path == "/api/parties":                    # صفحة الجهات (التأييد)

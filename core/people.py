@@ -29,12 +29,18 @@ def public(p):
             "manual": p.get("manual", [])}
 
 
-def search(q="", limit=100, path=None):
-    """الأشخاص الذين تحتوي بياناتهم (الاسم، الوصف، المكان، الاختصاص) كل كلمات q. الاسم المطابق من بدايته أولاً."""
+def search(q="", limit=100, path=None, filters=None):
+    """الأشخاص الذين تحتوي بياناتهم (الاسم، الوصف، المكان، الاختصاص) كل كلمات q. الاسم المطابق من بدايته أولاً.
+    filters: فلاتر صفحة الإحصائية (staff/group/gender/role/tie/subject/place، انظر core.stats.matches)."""
     d = load_data(path)
     toks = norm(q).split()
     hits = []
+    if filters:
+        from core.stats import matches
+        kind_of = {r["name"]: r["kind"] for r in place_rows(d)}
     for p in d.get("people", []):
+        if filters and not matches(p, filters, kind_of):
+            continue
         nm = norm(p["name"])
         hay = " ".join([nm, norm(p.get("job_desc", "")), norm((p.get("place") or {}).get("name", "")),
                         norm(p.get("specialty", ""))])
