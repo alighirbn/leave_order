@@ -468,6 +468,211 @@
   [aq, afrom, ato].forEach((x) => x.addEventListener("input", refreshArchive));
   $("#openArchive").addEventListener("click", () => { openPanel(archivePanel, "#archiveSearch"); searchArchive(); });
 
+  /* ----------------------------- الإحصائية ----------------------------- */
+  const statsPanel = $("#statsPanel");
+  const statsBody = $("#statsBody");
+  let stats = null, statsFilter = "all", statsQuery = "";
+  const pct = (n, t) => (t ? Math.round((n / t) * 100) : 0) + "%";
+  const g = (o, k) => (o && o[k]) || 0;
+
+  async function loadStats() {
+    statsBody.innerHTML = "";
+    statsBody.appendChild(el("div", "list-empty", "جارٍ الحساب…"));
+    try { stats = await api("/api/stats"); renderStats(); }
+    catch (e) { toast(e.message); }
+  }
+
+  function tile(num, label, sub, cls) {
+    const t = el("div", "st-tile" + (cls ? " " + cls : ""));
+    t.appendChild(el("b", null, String(num)));
+    t.appendChild(el("span", null, label));
+    if (sub) t.appendChild(el("small", null, sub));
+    return t;
+  }
+
+  function section(title, note) {
+    const box = el("section", "st-sec");
+    const h = el("div", "st-sec-head");
+    h.appendChild(el("h3", null, title));
+    if (note) h.appendChild(el("span", "form-note", note));
+    box.appendChild(h);
+    return box;
+  }
+
+  function table(head, rows) {
+    const wrap = el("div", "st-table-wrap");
+    const t = el("table", "st-table");
+    const tr = el("tr");
+    head.forEach((h) => tr.appendChild(el("th", null, h)));
+    t.appendChild(el("thead")).appendChild(tr);
+    const tb = el("tbody");
+    rows.forEach((r) => {
+      const row = el("tr", r.cls || "");
+      r.cells.forEach((c, j) => row.appendChild(el("td", j === 0 ? "st-name" : "num", c === 0 ? "–" : String(c))));
+      if (r.onClick) { row.classList.add("st-click"); row.title = "عرض الموظفين"; row.addEventListener("click", r.onClick); }
+      tb.appendChild(row);
+    });
+    t.appendChild(tb);
+    wrap.appendChild(t);
+    return wrap;
+  }
+
+  // يفتح صفحة الموظفين على بحث (اسم مكان أو شخص)
+  function showPeople(q) {
+    closePanel(statsPanel);
+    peopleSearch.value = q;
+    $("#openPeople").click();
+  }
+
+  const GROUP_HEAD = ["", "الأماكن", "المجموع", "ملاك المديرية", "ملاك محو الأمية", "عقد", "ذكور", "إناث", "الجنس؟", "مدراء", "معاونون", "مكلف", "منسب"];
+  const groupCells = (name, b, places) => [name, places, b.total, g(b.staff, "general"), g(b.staff, "literacy"), g(b.staff, "contract"),
+    g(b.gender, "m"), g(b.gender, "f"), g(b.gender, ""), g(b.role, "مدير"), g(b.role, "معاون"), g(b.tie, "مكلف"), g(b.tie, "منسب")];
+
+  function renderStats() {
+    const s = stats, a = s.all;
+    statsBody.innerHTML = "";
+    $("#statsCount").textContent = `${s.total} موظف`;
+    const [sch, cen, oth] = s.groups;
+
+    // البطاقات
+    const tiles = el("div", "st-tiles");
+    tiles.append(
+      tile(s.total, "مجموع الموظفين", `${g(a.gender, "m")} ذكور · ${g(a.gender, "f")} إناث`, "st-hero"),
+      tile(g(a.staff, "general"), "ملاك المديرية", pct(g(a.staff, "general"), s.total) + " من المجموع"),
+      tile(g(a.staff, "literacy"), "ملاك محو الأمية", pct(g(a.staff, "literacy"), s.total) + " من المجموع"),
+      tile(g(a.staff, "contract"), "عقود", pct(g(a.staff, "contract"), s.total) + " من المجموع"),
+      tile(sch.total, "موظفو مدارس التعليم المسرع", `${sch.places} مدرسة · ${g(sch.role, "مدير")} مدير`),
+      tile(cen.total, "موظفو مراكز محو الأمية", `${cen.places} مركز · ${g(cen.role, "مدير")} مدير`),
+    );
+    if (oth.total) tiles.appendChild(tile(oth.total, "في الأقسام والجهات الأخرى", `${oth.places} جهة`));
+    statsBody.appendChild(tiles);
+
+    // جدول التوزيع
+    const sec1 = section("التوزيع حسب نوع المكان وجهة الملاك", "مكلف/منسب من الوصف الوظيفي");
+    const rows = s.groups.filter((x) => x.total || x.places).map((x) => ({ cells: groupCells(x.title, x, x.places) }));
+    rows.push({ cls: "st-total", cells: groupCells("المجموع", a, s.places.length) });
+    sec1.appendChild(table(GROUP_HEAD, rows));
+    statsBody.appendChild(sec1);
+
+    // الاختصاصات + التنبيهات
+    const two = el("div", "st-two");
+    const sec2 = section("الاختصاصات", "الإملاءات المختلفة مجموعة تحت اسم واحد");
+    const bars = el("div", "st-bars");
+    const max = Math.max(1, ...s.subjects.map((x) => x[1]));
+    s.subjects.forEach(([name, n]) => {
+      const r = el("div", "st-bar");
+      r.title = `${name}: ${n} (${pct(n, s.total)})`;
+      r.appendChild(el("span", "st-bar-l", name));
+      const track = el("span", "st-bar-t");
+      const fill = el("i"); fill.style.width = (n / max) * 100 + "%";
+      track.appendChild(fill);
+      r.appendChild(track);
+      r.appendChild(el("b", null, String(n)));
+      bars.appendChild(r);
+    });
+    sec2.appendChild(bars);
+
+    const sec3 = section("تنبيهات البيانات");
+    const al = el("div", "st-alerts");
+    const alert = (title, names) => {
+      const d = el("details", "st-alert");
+      const sm = el("summary");
+      sm.appendChild(el("b", null, names.length ? String(names.length) : "✓"));
+      sm.appendChild(el("span", null, title));
+      d.appendChild(sm);
+      if (names.length) {
+        const box = el("div", "st-names");
+        names.forEach((n) => {
+          const b = el("button", "tag", n); b.type = "button";
+          b.addEventListener("click", () => showPeople(n));
+          box.appendChild(b);
+        });
+        d.appendChild(box);
+      } else d.classList.add("empty");
+      al.appendChild(d);
+    };
+    alert("مدرسة/مركز بلا مدير مسجّل", s.alerts.no_director);
+    alert("مكان بأكثر من مدير", s.alerts.many_directors);
+    alert("مكان بلا موظفين", s.alerts.empty);
+    alert("موظف جنسه غير محدد", s.missing.gender);
+    alert("موظف بلا جهة ملاك", s.missing.staff);
+    alert("معلم بلا اختصاص", s.missing.specialty);
+    alert("موظف بلا مكان دوام", s.missing.place);
+    sec3.appendChild(al);
+    sec3.appendChild(el("p", "form-note", "افتح التنبيه واضغط على أي اسم لفتحه في صفحة الموظفين."));
+    two.append(sec2, sec3);
+    statsBody.appendChild(two);
+
+    // حسب المكان
+    const sec4 = section("حسب المكان", "اضغط على المكان لعرض موظفيه");
+    const tools = el("div", "st-tools");
+    const seg = el("div", "seg");
+    const holder = el("div");
+    [["all", "الكل"], ["مدرسة", "المدارس"], ["مركز", "المراكز"], ["أخرى", "أخرى"]].forEach(([k, t]) => {
+      const b = el("button", null, t); b.type = "button";
+      b.setAttribute("aria-selected", String(statsFilter === k));
+      b.addEventListener("click", () => {
+        statsFilter = k;
+        seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+        drawPlaces();
+      });
+      seg.appendChild(b);
+    });
+    const q = document.createElement("input"); q.type = "search"; q.placeholder = "ابحث باسم المكان…"; q.value = statsQuery;
+    tools.append(seg, q);
+    sec4.appendChild(tools);
+    const drawPlaces = () => {
+      const toks = statsQuery.trim().split(/\s+/).filter(Boolean);
+      const list = s.places
+        .filter((p) => (statsFilter === "all" || p.group === statsFilter) && toks.every((t) => p.name.includes(t)))
+        .sort((x, y) => y.total - x.total || x.name.localeCompare(y.name, "ar"));
+      holder.innerHTML = "";
+      if (!list.length) { holder.appendChild(el("div", "list-empty", "لا توجد نتائج")); return; }
+      const rows = list.map((p) => ({
+        cls: p.total ? "" : "st-dim",
+        onClick: p.total ? () => showPeople(p.name) : null,
+        cells: [p.name, p.kind, p.total, g(p.staff, "general"), g(p.staff, "literacy"), g(p.staff, "contract"),
+          g(p.gender, "m"), g(p.gender, "f"), p.directors.join("، ") || (p.group === "أخرى" || !p.total ? 0 : "⚠ لا يوجد")],
+      }));
+      const sum = (f) => list.reduce((n, p) => n + f(p), 0);
+      rows.push({ cls: "st-total", cells: ["المجموع", `${list.length} مكان`, sum((p) => p.total),
+        sum((p) => g(p.staff, "general")), sum((p) => g(p.staff, "literacy")), sum((p) => g(p.staff, "contract")),
+        sum((p) => g(p.gender, "m")), sum((p) => g(p.gender, "f")), 0] });
+      holder.appendChild(table(["المكان", "النوع", "المجموع", "المديرية", "محو الأمية", "عقد", "ذكور", "إناث", "المدير"], rows));
+    };
+    q.addEventListener("input", debounce(() => { statsQuery = q.value; drawPlaces(); }, 150));
+    drawPlaces();
+    sec4.appendChild(holder);
+    statsBody.appendChild(sec4);
+  }
+
+  // تصدير CSV يفتح في Excel (BOM حتى يظهر العربي صحيحاً)
+  $("#statsExport").addEventListener("click", () => {
+    if (!stats) return;
+    const s = stats, out = [];
+    const line = (cells) => out.push(cells.map((c) => '"' + String(c).replace(/"/g, '""') + '"').join(","));
+    line(["إحصائية الموظفين", todayIso()]);
+    out.push("");
+    line(GROUP_HEAD.map((h, i) => (i ? h : "نوع المكان")));
+    s.groups.forEach((x) => line(groupCells(x.title, x, x.places)));
+    line(groupCells("المجموع", s.all, s.places.length));
+    out.push("");
+    line(["المكان", "النوع", "المجموع", "ملاك المديرية", "ملاك محو الأمية", "عقد", "ذكور", "إناث", "الجنس؟", "المدير", "المعاون"]);
+    [...s.places].sort((x, y) => x.kind.localeCompare(y.kind, "ar") || y.total - x.total).forEach((p) =>
+      line([p.name, p.kind, p.total, g(p.staff, "general"), g(p.staff, "literacy"), g(p.staff, "contract"),
+        g(p.gender, "m"), g(p.gender, "f"), g(p.gender, ""), p.directors.join("، "), p.assistants.join("، ")]));
+    out.push("");
+    line(["الاختصاص", "العدد"]);
+    s.subjects.forEach((x) => line(x));
+    const blob = new Blob(["﻿" + out.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `احصائية_الموظفين_${todayIso()}.csv`;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+  });
+  $("#openStats").addEventListener("click", () => { openPanel(statsPanel); loadStats(); });
+
   // الرابط /#people أو /#archive يفتح اللوحة مباشرة (يمكن حفظه في المفضلة)
   const fromHash = () => {
     if (location.hash === "#people") $("#openPeople").click();
@@ -476,6 +681,7 @@
     else if (location.hash === "#parties") $("#openParties").click();
     else if (location.hash === "#purposes") { $("#openParties").click(); switchList("purposes"); }
     else if (location.hash === "#refs") $("#openRefs").click();
+    else if (location.hash === "#stats") $("#openStats").click();
   };
   window.addEventListener("hashchange", fromHash);
   fromHash();

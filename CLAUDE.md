@@ -51,6 +51,7 @@ un_all.py` صار حرف رجوع وخرّب السطر.
 | `python tests/test_place_order.py` | أرقام الأماكن ثابتة: المكان الجديد في الآخر، والترتيب يبقى بعد إعادة التحميل (على نسخة مؤقتة من fixture) |
 | `python tests/test_all_clauses.py` | يولّد كل مقطع وكل زوج مسموح ويتأكد أنه لا تبقى رموز قالب. **آخر تشغيل 2026-11-23: 196 تركيبة، 0 مشاكل** |
 | `python tests/test_question_order.py` | كل الأوامر ومتغيّراتها والإجازة الاعتيادية تسأل الاسم أولاً ثم (الجنس) ثم الوصف/الفئة. **آخر تشغيل: 28 حالة، 0 مشاكل** |
+| `python tests/test_stats.py` | الإحصائية: المجاميع متطابقة (الملاك/نوع المكان/الجنس/الأماكن) وتوحيد إملاءات الاختصاص (33 فحصاً) |
 | `python tests/test_dialog.py` | حوار مكتوب (سيناريوهات) على بيانات ثابتة `tests/fixture_data.json`، ويكتب في مجلد مؤقت (لا يمس `orders/` ولا `data.json`) |
 
 في الطرفية على ويندوز: استعمل `PYTHONIOENCODING=utf-8` عند تشغيل سكربتات تطبع عربي، وإلا تظهر رموز مشوّهة.
@@ -73,6 +74,7 @@ core/
   archive.py         حذف من الأرشيف = نقل إلى backups/orders_<وقت>/ مع سطوره من archive.csv/archive_orders.csv/archive.jsonl
   places.py          صفحة الأماكن: list_places/save_place/delete_place (الرقم ثابت، والتعديل ينتقل للموظفين المربوطين)، apply_to_import
   refs.py            صفحة المراجع والموقّعين: قوائم settings.json بالتاريخ (get_all/save_section)، تحدّث الذاكرة بلا إعادة تشغيل
+  stats.py           صفحة الإحصائية (قراءة فقط): compute() حسب الملاك ونوع المكان والجنس والمنصب والاختصاص (subject_of يوحّد الإملاء)، جدول الأماكن، والتنبيهات
   people.py          صفحة الموظفين: search/places/save_person/delete_person، ودمج الاستيراد merge_import
   parsers.py         المحلّلات: norm(), Parsed, أوامر التحكم, الأرقام والمدة والتاريخ, الفئة, الجنس, NameIndex
   choices.py         nums()/pick_num()/menu_parser(): اختيار بالأرقام «1»، «١»، «الثاني»، «خمسة وعشرين»، «5+4»
@@ -91,7 +93,7 @@ models/              ar_JO-kareem-medium.onnx (صوت Piper عربي)
 orders/              الملفات الناتجة + archive.csv (إجازات) + archive_orders.csv (أوامر) + archive.jsonl (إجابات كل أمر لـ «أمر مشابه»)
 backups/             نسخ مؤرخة من data.json قبل كل تعديل
 samples/             نماذج ورد حقيقية مرجعية (إجازات، انفكاك ومباشرة، تقاعد...) — ليست جزءاً من الكود
-tests/               run_all.py, test_places_refs.py, test_draft.py, test_parsers.py, test_place_order.py, test_people.py, test_edit_similar.py, test_archive.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
+tests/               run_all.py, test_stats.py, test_places_refs.py, test_draft.py, test_parsers.py, test_place_order.py, test_people.py, test_edit_similar.py, test_archive.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
 tools/               import_staff.py (استيراد xlsx بدون openpyxl — openpyxl غير مثبت)
 ```
 
@@ -383,6 +385,9 @@ regular (استناد الأمر الوزاري، مدير القسم)، sick (�
   الأماكن: `GET /api/places/list`، `POST /api/places/save {original, name, kind}`، `POST /api/places/delete {name}`؛ تعديل الاسم/النوع يتحدث في `place` و`job_desc` لموظفيه،
   والحذف يجعلهم بلا مكان؛ `deleted_places` و`place_renames` في data.json يمنعان الاستيراد من إرجاع المحذوف/القديم.
   المراجع: `GET /api/refs`، `POST /api/refs/save {key, items}` (المدير العام، مدير القسم، الأمر الوزاري، الأمر الإداري؛ سطر جديد بتاريخ بدايته بدل حذف القديم). `app.js` يعرّض `window.App`.
+- **الإحصائية** (`/#stats`، `GET /api/stats` ← `core.stats.compute`، طلب المستخدم 2026-11-24): بطاقات (المجموع، ملاك المديرية/محو الأمية/العقود، موظفو مدارس التعليم المسرع ومراكز محو الأمية)،
+  جدول نوع المكان × الملاك والجنس والمدراء والمعاونين ومكلف/منسب (من الوصف)، أعمدة الاختصاصات، تنبيهات (مكان بلا مدير/بأكثر من مدير/بلا موظفين، جنس أو ملاك أو اختصاص أو مكان ناقص؛ الاسم يفتح صفحة الموظفين)،
+  وجدول لكل مكان (فلتر وبحث، الضغط يعرض موظفيه)، وزر «تصدير Excel» (CSV بـ BOM يُبنى بالمتصفح). كلاس `main` محجوز للتخطيط العام: لا تستعمله داخل اللوحات.
 - `pretty_file` يقرأ نوع الأمر من اسم الملف بأطول معرّف أولاً (كان `release_start` يظهر «انفكاك» واسم الشخص «start …»).
 - الخيارات المرقمة التي يطبعها `emit_trace` بصيغة `1) نعم  2) لا` تُحوّل تلقائياً لأزرار (`parse_options`).
 - كل جواب يُسجَّل كحدث `user` (`Session.send`) فيُعاد عرضه بعد تحديث الصفحة (كانت إجابات المستخدم تختفي)؛ الصفحة التي أرسلته تتخطاه (`state.echo`).

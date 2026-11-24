@@ -617,6 +617,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/places/list":                # صفحة الأماكن: مع عدد الموظفين لكل مكان
             from core import places
             return self._json({"items": places.list_places()})
+        if path == "/api/stats":                      # صفحة الإحصائية
+            from core import stats
+            return self._json(stats.compute())
         if path == "/api/refs":                       # صفحة المراجع والموقّعين
             from core import refs
             return self._json({"sections": refs.get_all()})
