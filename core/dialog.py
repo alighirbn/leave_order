@@ -5,7 +5,7 @@ import csv, json, re
 from datetime import date, datetime
 from pathlib import Path
 
-from core.parsers import Parsed, NameIndex, parse_command, parse_date, parse_ref, is_skip, parse_days, parse_gender, norm, retry, loose_command, _DIG
+from core.parsers import Parsed, NameIndex, parse_command, parse_date, parse_ref, is_skip, parse_days, parse_gender, norm, retry, loose_command, _DIG, parse_year, parse_national_id
 import core.admin_orders as O
 from core.router import route
 from core.choices import nums, pick_num, menu_parser
@@ -32,11 +32,13 @@ FIELD_LABELS = {
     "start_date": "تاريخ المباشرة", "note": "عبارة إضافية", "signer": "الموقّع",
     "endorse_type": "نوع التأييد", "to_party": "الجهة المرسل إليها", "purpose": "الغرض", "guaranteed": "المكفول",
     "first_start": "المباشرة لأول مرة", "salary": "الراتب الاسمي", "salary_net": "الراتب الصافي", "salary_total": "الراتب الكلي",
+    "job_title": "العنوان الوظيفي", "year_from": "من عام", "year_to": "لغاية عام", "university": "الجامعة", "study_type": "نوع الدراسة",
+    "degree": "الشهادة", "national_id": "رقم البطاقة الوطنية", "id_date": "تاريخ إصدار البطاقة",
     "category": "الفئة", "place": "المدرسة", "start": "تاريخ البداية", "deputy": "المعاون", "deputy_gender": "جنس المعاون",
 }
 # عند تغيير الاسم من المعاينة: الحقول التابعة للشخص تُسأل من جديد
 # (from_place/work_place يُقترح فيهما مكان الشخص المحفوظ، فلا يبقى مكان الشخص السابق)
-PERSON_DEPENDENTS = {"person": ("gender", "job_desc", "staff", "specialty", "from_place", "work_place"),
+PERSON_DEPENDENTS = {"person": ("gender", "job_desc", "staff", "specialty", "from_place", "work_place", "job_title", "national_id", "id_date"),
                      "name": ("gender", "category", "staff", "place"),
                      "deputy": ("deputy_gender",)}
 
@@ -136,6 +138,15 @@ QUESTIONS = {
     "salary": "كم الراتب الاسمي؟",
     "salary_net": "كم الراتب الصافي؟",
     "salary_total": "كم الراتب الكلي؟",
+    # عدم تعارض
+    "job_title": "ما [عنوانه/عنوانها] الوظيفي؟ مثال: معلم ثاني.",
+    "year_from": "[دوامه/دوامها] في الجامعة للفترة من أي عام؟ مثال: 2022.",
+    "year_to": "ولغاية أي عام؟",
+    "university": "في أي جامعة [درس/درست]؟",
+    "study_type": "ما نوع الدراسة؟",
+    "degree": "ما الشهادة التي [حصل/حصلت] عليها؟",
+    "national_id": "ما رقم البطاقة الوطنية الموحدة؟ (للتعهد الخطي)",
+    "id_date": "ما تاريخ إصدار البطاقة الوطنية؟",
 }
 TYPED_Q = {  # أرقام الكتب: سؤالان قصيران (العدد ثم «وما تاريخه؟») بالصوت أو الكتابة؛ «44113 في 20/10/2026» دفعة واحدة مقبولة
     "prev_ref": "ما رقم الأمر السابق؟",
@@ -145,18 +156,27 @@ TYPED_Q = {  # أرقام الكتب: سؤالان قصيران (العدد ثم
 REF_DATE_Q = "وما تاريخه؟"
 SKIP_TIP = " (أو قل: تخطي)"     # السؤال الاختياري: «تخطي»، «0»، «بدون»، «ماكو»… (parsers.is_skip)
 HINT_REF = "44113 في 20/10/2026"
-SAVED_LISTS = {"to_party": "parties", "purpose": "purposes"}   # حقل ← قائمة محفوظة في data.json (صفحة «الجهات»)
+SAVED_LISTS = {"to_party": "parties", "purpose": "purposes", "university": "universities"}   # حقل ← قائمة محفوظة في data.json
+SAVED_WHAT = {"to_party": "الجهة", "purpose": "الغرض", "university": "الجامعة"}
+PERSON_SAVED = {"job_title"}     # يُحفظ مع الشخص ويُقترح للتأكيد في الأمر التالي (مثل الاختصاص)
+# قوائم اختيار: (العنوان، جذور الكلمة بعد norm). غير ذلك يُكتب حراً
+CHOICES = {
+    "study_type": [("الدراسة المسائية", ("مسائ",)), ("الدراسة الصباحية", ("صباح",))],
+    "degree": [("البكالوريوس", ("بكالوري", "بكلوري", "بكالري")), ("الدبلوم", ("دبلوم",)),
+               ("الماجستير", ("ماجست",)), ("الدكتوراه", ("دكتورا", "دكتوره"))],
+}
 PARTIES_SHOWN = 15            # كم جهة محفوظة تُعرض مرقّمة في سؤال «إلى أي جهة؟» (الباقي يُطابق بالكلام)
 ORDER = ["person", "job_desc", "staff", "leave_type", "after", "endorse_type", "to_party", "purpose", "guaranteed", "first_start",
-         "salary", "salary_net", "salary_total", "specialty", "prev_ref", "prev_content", "hospital", "letter_from", "letter_ref",
+         "salary", "salary_net", "salary_total", "job_title", "year_from", "year_to", "university", "study_type", "degree",
+         "national_id", "id_date", "specialty", "prev_ref", "prev_content", "hospital", "letter_from", "letter_ref",
          "letter_content", "st_text", "st_ref", "free_basis", "requester", "role", "from_place", "to_place",
          "home_place", "days", "which_days", "keep_place", "leave_days", "from_date", "rel_date", "start_date",
          "work_place", "note"]
 # keep_place بعد الأيام (كنص الأمر: «بواقع يومين (…) مع بقاء نصابه في …»)، و work_place بعد التواريخ (لسطر نسخة الإدارة فقط)
 PLACE_KEYS = {"to_place", "from_place", "keep_place", "home_place", "work_place"}
 SUGGEST_PLACE = {"work_place", "from_place"}     # يُقترح فيها مكان الدوام المحفوظ مع الشخص
-DATE_KEYS = {"rel_date", "start_date", "from_date", "first_start"}
-OLD_DATE_KEYS = {"first_start"}       # تاريخ قديم طبيعي (مباشرة 2013): لا يُسأل «بعيد عن اليوم؟»
+DATE_KEYS = {"rel_date", "start_date", "from_date", "first_start", "id_date"}
+OLD_DATE_KEYS = {"first_start", "id_date"}       # تاريخ قديم طبيعي (مباشرة 2013): لا يُسأل «بعيد عن اليوم؟»
 STAFF = [("ملاك قسم محو الامية", "literacy"), ("ملاك المديرية العامة (مكلف في القسم أو المدارس أو المراكز)", "general"),
          ("موظف عقد", "contract")]
 STAFF_LABEL = {"literacy": "ملاك قسم محو الامية", "general": "ملاك المديرية العامة", "contract": "عقد"}
@@ -256,7 +276,7 @@ class OrdersMixin:
         """يبني الأمر من الإجابات الحالية (الناقص علامات) ويرسله لـ show_draft. لا يوقف الحوار أبداً."""
         try:
             vf = O.SPEC["clauses"][ids[0]].get("variant_field")
-            derived = {"days_text": "days", "leave_days_text": "leave_days", "variant_title": vf, "variant_phrase": vf}
+            derived = {"days_text": "days", "leave_days_text": "leave_days", "staff_title": "staff", "variant_title": vf, "variant_phrase": vf}
 
             def src(k):
                 mute = k.endswith("_day")
@@ -291,7 +311,8 @@ class OrdersMixin:
         self.data, self.data_path = data, Path(data_path)
         self.people = NameIndex([{"name": p["name"], "gender": p.get("gender", ""), "job_desc": p.get("job_desc", ""),
                                   "staff": p.get("staff", ""), "place": p.get("place") or {},
-                                  "specialty": p.get("specialty", ""), "position": p.get("position", "")}
+                                  "specialty": p.get("specialty", ""), "position": p.get("position", ""),
+                                  "job_title": p.get("job_title", "")}
                                  for p in data.get("people", [])])
         rows = place_rows(data)          # ترتيب ثابت (place_order): الجديد في الآخر
         self.place_rows = rows
@@ -391,7 +412,7 @@ class OrdersMixin:
         shown = items[:PARTIES_SHOWN]
         for i, n in enumerate(shown, 1): self.emit_trace(f"   {i:>2}) {n}")
         keys = [party_key(n) for n in items]
-        what = "الجهة" if field == "to_party" else "الغرض"
+        what = SAVED_WHAT.get(field, "الجهة")
 
         def parser(t):
             v = nums(t)
@@ -400,6 +421,8 @@ class OrdersMixin:
                 if shown: return retry(f"الرقم من 1 إلى {len(shown)}، أو قل {what}.")
             r = self._free(t)
             if r.status != "ok": return r
+            if field == "university" and not re.match(r"(ال)?(جامع|كلي|معهد)", norm(r.value)):
+                r = Parsed("ok", "جامعة " + r.value, "جامعة " + r.value)          # «الكوفة» ← «جامعة الكوفة»
             k = party_key(r.value)
             if k in keys:                      # نفس الجهة (الصوت لا يقول «/» ولا يميّز ة/ه): بإملاء المحفوظ بلا سؤال
                 s = items[keys.index(k)]; return Parsed("ok", s, s)
@@ -412,7 +435,8 @@ class OrdersMixin:
                     s = items[i]
                     return Parsed("confirm", s, s, f"تقصد «{s}»؟ (نعم / لا)", fallback=r)
             return r
-        return self.ask(gq(QUESTIONS[field], A), parser, None)
+        q = (O.SPEC["clauses"][self._ids[0]].get("questions") or {}).get(field) or QUESTIONS[field]
+        return self.ask(gq(q, A), parser, None)
 
     def _days7(self, text):
         r = parse_days(text)
@@ -464,8 +488,22 @@ class OrdersMixin:
             return self._job_desc(A)
         if key == "staff":
             return self._staff(A)
-        if key in SAVED_LISTS:                 # الجهة والغرض (التأييد): قوائم محفوظة
+        if key in SAVED_LISTS:                 # الجهة والغرض (التأييد) والجامعة: قوائم محفوظة
             return self.ask_party(A, key)
+        if key in CHOICES:
+            return self._choice(key, A)
+        if key in ("year_from", "year_to"):
+            start = A["year_from"].value if key == "year_to" and isinstance(A.get("year_from"), Parsed) else None
+            def py(t):
+                r = parse_year(t)
+                if r.status == "ok" and start and r.value < start:
+                    return retry(f"سنة النهاية قبل سنة البداية ({start}). أعد من فضلك.")
+                return r
+            return self.ask(gq(QUESTIONS[key], A), py, None)
+        if key == "national_id":
+            q = gq(QUESTIONS[key], A) + (SKIP_TIP if optional else "")
+            if optional: self.emit_trace("    0) تخطي")
+            return self.ask(q, lambda t: Parsed("ok", None, "تخطي") if optional and is_skip(t) else parse_national_id(t), None)
         if key == O.SPEC["clauses"][self._ids[0]].get("variant_field"):     # نوع الإجازة، بعد ماذا…
             vs = [(v["label"], k) for k, v in O.SPEC["clauses"][self._ids[0]]["variants"].items()]
             for i, (lab, _) in enumerate(vs, 1): self.emit_trace(f"   {i}) {lab}")
@@ -487,6 +525,13 @@ class OrdersMixin:
             return self.ask(QUESTIONS[key] + " اختر رقماً أو اكتب النوع.", menu_parser(vs, fb), None)
 
         first = None                       # جواب قيل بدل «نعم/لا» على المحفوظ (مثل اسم مكان آخر) يُعتمد كجواب للسؤال
+        if key in PERSON_SAVED and "person" in A:      # العنوان الوظيفي المحفوظ مع الشخص
+            saved = A["person"].value.get(key, "")
+            if saved:
+                c = self.confirm(gq(f"{FIELD_LABELS[key]} المحفوظ: {saved}. هل هو صحيح؟", A), free=True)
+                if c == "yes": return Parsed("ok", saved, saved)
+                if c in (BACK, CANCEL): return c
+                if isinstance(c, tuple): first = c[1]
         if key in SUGGEST_PLACE:
             saved = (A["person"].value.get("place") or {}) if "person" in A else {}
             if saved.get("name"):
@@ -512,6 +557,20 @@ class OrdersMixin:
             parser = lambda t: Parsed("ok", None, "تخطي") if is_skip(t) else base(t)
             self.emit_trace("    0) تخطي")
         return self.ask(q, parser, hint, first=first)
+
+    def _choice(self, key, A):
+        """قائمة مرقّمة (نوع الدراسة، الشهادة): رقم، أو كلمة منها («مسائي»، «بكلوريوس»)، أو نص حر."""
+        opts = CHOICES[key]
+        for i, (lab, _) in enumerate(opts, 1): self.emit_trace(f"   {i}) {lab}")
+        def fb(t):
+            n = norm(t)
+            for lab, roots in opts:
+                if any(r in n for r in roots): return Parsed("ok", lab, lab)
+            r = self._free(t)
+            if r.status == "ok" and key == "study_type" and not norm(r.value).startswith(("الدراس", "دراس")):
+                return Parsed("ok", "الدراسة " + r.value, "الدراسة " + r.value)
+            return r
+        return self.ask(gq(QUESTIONS[key], A), menu_parser([(lab, lab) for lab, _ in opts], fb), None)
 
     def ask_place(self, q, optional=False, first=None):
         """سؤال مكان: القائمة المرقّمة (رقم أو اسم)، ومكان جديد يُسأل عن نوعه. مشترك بين الأوامر والإجازة الاعتيادية."""
@@ -665,6 +724,10 @@ class OrdersMixin:
             if new: w.writerow(["الوقت", "النوع", "الاسم", "الملف"])
             w.writerow([f"{datetime.now():%Y-%m-%d %H:%M}", "+".join(ids), ans["person"]["name"], path.name])
         log_answers(path, "orders", ids, A)
+        c0 = O.SPEC["clauses"][ids[0]]
+        if c0.get("attachments"):
+            parts = [f"الكتاب ({c0.get('print_copies', 1)} نسخ)"] + [{"request": "طلب الموظف", "pledge": "التعهد الخطي"}[x] for x in c0["attachments"]]
+            self.emit_trace("   📎 الملف جاهز للطباعة كما هو: " + " + ".join(parts) + ".")
         mv = O.variant(O.SPEC["clauses"][ids[0]], ans).get("moves_to")   # «بعد التكليف»: مكانه الجديد = مكان المباشرة
         if mv and ans.get(mv):
             ans["work_place"] = ans[mv]
@@ -707,6 +770,8 @@ class OrdersMixin:
             put("job_desc", ans.get("job_desc"))
             put("staff", ans.get("staff"))
             put("specialty", ans.get("specialty") if isinstance(ans.get("specialty"), str) else None)
+            for f in PERSON_SAVED:
+                put(f, ans.get(f) if isinstance(ans.get(f), str) else None)
             wp = ans.get("work_place")
             if wp and wp.get("name") and (row.get("place") or {}).get("name") != wp["name"]:
                 put("place", {"name": wp["name"], "kind": wp.get("kind") or ""})

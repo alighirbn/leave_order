@@ -239,6 +239,35 @@ def parse_ref(text, today):
     return Parsed("ok", (num, d), shown)
 
 
+YEAR_FILLER = {"عام", "العام", "سنه", "السنه", "من", "لغايه", "ولغايه", "الى", "حتى", "في"}
+
+
+def parse_year(text, today=None):
+    """سنة: «2022»، «عام ٢٠٢٢»، «الفين واثنين وعشرين»، «22» ← 2022. بين 1970 والسنة القادمة."""
+    today = today or date.today()
+    toks = [t for t in norm(text).replace("/", " ").split() if t not in YEAR_FILLER]
+    if not toks:
+        return retry("ما سمعت السنة. قل السنة مثل: 2022.")
+    j = "".join(toks)
+    y = int(j) if j.isdigit() else spoken_int(" ".join(toks))
+    if y is not None and j.isdigit() and len(j) == 2:          # «22» مكتوبة ← 2022 (لا «ثلاثة» بالكلام)
+        y += 2000
+    if y is None or not (1970 <= y <= today.year + 1):
+        return retry(f"السنة غير مفهومة. قل السنة بأربعة أرقام، مثل: {today.year}.")
+    return Parsed("ok", y, str(y))
+
+
+def parse_national_id(text):
+    """رقم البطاقة الوطنية الموحدة (12 رقماً عادةً): يُكتب أو يُملى رقماً رقماً. يُقبل 8 إلى 16 رقماً."""
+    toks = [t for t in norm(text).split() if t not in ("رقم", "الرقم", "البطاقه", "الوطنيه", "الموحده", "هو")]
+    d = re.sub(r"[\s\-/.]", "", " ".join(toks))
+    if not d.isdigit():
+        d = _ref_num(toks) or ""
+    if not (d.isdigit() and 8 <= len(d) <= 16):
+        return retry("رقم البطاقة غير مفهوم. اكتبه أو قله رقماً رقماً.")
+    return Parsed("ok", d, d)
+
+
 # ---------------- المدة ----------------
 def parse_days(text):
     n = norm(text)

@@ -219,6 +219,38 @@
     "salary_total": {
       "ask": "الراتب الكلي؟",
       "type": "text"
+    },
+    "job_title": {
+      "ask": "ما العنوان الوظيفي؟ (مثل: معلم ثاني)",
+      "type": "text"
+    },
+    "year_from": {
+      "ask": "للفترة من عام؟",
+      "type": "year"
+    },
+    "year_to": {
+      "ask": "ولغاية عام؟",
+      "type": "year"
+    },
+    "university": {
+      "ask": "في أي جامعة؟",
+      "type": "text"
+    },
+    "study_type": {
+      "ask": "نوع الدراسة؟",
+      "type": "choice"
+    },
+    "degree": {
+      "ask": "ما الشهادة؟",
+      "type": "choice"
+    },
+    "national_id": {
+      "ask": "رقم البطاقة الوطنية الموحدة؟",
+      "type": "text"
+    },
+    "id_date": {
+      "ask": "تاريخ إصدار البطاقة؟",
+      "type": "date"
     }
   },
   "clauses": {
@@ -1067,8 +1099,17 @@
             "<<الراتب الاسمي: ({salary}).>>",
             "<<الراتب الكلي: ({salary_total}).>>"
           ],
-          "ask_opt": ["first_start", "salary", "salary_total", "work_place"],
-          "copies": ["literacy_plain", "admins", "file_prior"]
+          "ask_opt": [
+            "first_start",
+            "salary",
+            "salary_total",
+            "work_place"
+          ],
+          "copies": [
+            "literacy_plain",
+            "admins",
+            "file_prior"
+          ]
         }
       },
       "one_copy": true
@@ -1104,6 +1145,53 @@
       "defaults": {
         "prev_content": "تكليف مدراء مدارس التعليم المسرع"
       }
+    },
+    "no_conflict": {
+      "_help": "كتاب عدم تعارض (كليشة المستخدم 2026-11-24): «إلى/ الجهة» و«تحية طيبة ...» مثل التأييد، نسخة واحدة A4 (one_copy). attachments: الملف نفسه فيه الكتاب print_copies مرات (للطباعة) ثم طلب الموظف وتعهده الخطي بصفحات بلا ترويسة (core/attachments.py).",
+      "title": "عدم تعارض",
+      "subject": "عدم تعارض",
+      "kind": "letter",
+      "solo": true,
+      "one_copy": true,
+      "heading": "إلى/ {to_party}",
+      "preamble": "تحية طيبة ...",
+      "aliases": [
+        "عدم تعارض",
+        "عدم التعارض",
+        "كتاب عدم تعارض",
+        "تعارض",
+        "عدم تعارض الدوام",
+        "عدم تعارض الدراسة"
+      ],
+      "exec": "none",
+      "signer": "dept",
+      "copies": [
+        "literacy_plain",
+        "file_prior"
+      ],
+      "text": "بناءً على الطلب المقدم من قبل [السيد/السيدة] ({person}) [الموظف/الموظفة] بعنوان ({job_title}) {staff_title} نؤيد لكم ان [دوامه/دوامها] في الجامعة لم يتعارض مع [دوامه/دوامها] الرسمي في الوظيفة للفترة من عام {year_from} ولغاية عام {year_to} للتفضل بالعلم مع التقدير.",
+      "ask": [
+        "staff",
+        "to_party",
+        "job_title",
+        "year_from",
+        "year_to",
+        "university",
+        "study_type",
+        "degree"
+      ],
+      "ask_opt": [
+        "national_id",
+        "id_date"
+      ],
+      "questions": {
+        "to_party": "إلى أي جهة يُرسل الكتاب؟"
+      },
+      "attachments": [
+        "request",
+        "pledge"
+      ],
+      "print_copies": 3
     }
   },
   "staff_copies": {

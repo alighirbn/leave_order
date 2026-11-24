@@ -1,0 +1,208 @@
+# -*- coding: utf-8 -*-
+"""مرفقات الكتاب في نفس ملف الورد (عدم تعارض، طلب المستخدم 2026-11-24):
+«عند الطباعة تطبع 3 نسخ من الأمر ونسخة طلب ونسخة تعهد خطي».
+
+- الكتاب يتكرر print_copies مرات، كل نسخة بصفحة (فاصل صفحة w:br وليس pageBreakBefore،
+  لأن docx_tools.is_two_copies يعتبر pageBreakBefore «نسختين على ورقة» فيطبع صفحتين لكل ورقة).
+- بعده مقطع (section) جديد بلا ترويسة ولا إطار: طلب الموظف، ثم تعهده الخطي بصفحة ثانية.
+  الطلب والتعهد يكتبهما الموظف لا القسم، فلا يحملان ترويسة المديرية.
+الفقرات تُنسخ من فقرات الكتاب نفسه (العنوان، «م /»، النص، التوقيع) فتبقى الخطوط والاتجاه كما في القالب."""
+import copy
+from datetime import date
+
+import docx
+from docx.oxml.ns import qn
+from docx.section import Section
+from docx.shared import Cm
+
+from core.admin_orders import g, ref_by_date
+
+# الموظف في التعهد: «الموظفة على ملاك الجهاز التنفيذي / قسم محو الأمية»
+PLEDGE_STAFF = {"literacy": "على ملاك الجهاز التنفيذي / قسم محو الأمية",
+                "general": "على ملاك المديرية العامة للتربية في النجف الاشرف",
+                "contract": "بصفة (عقد) في قسم محو الأمية"}
+BLANK_ID = "(                    )"
+BLANK_DATE = "    /     /         "
+
+
+def spaced_date(d):
+    """24 / 11 / 2026 كما في التعهد المكتوب باليد."""
+    if isinstance(d, date):
+        return f"{d.day}  /  {d.month}  /  {d.year}"
+    return str(d or BLANK_DATE)
+
+
+def _text(p):
+    return "".join(t.text or "" for t in p.iter(qn("w:t")))
+
+
+def _set_text(p, text):
+    """run جديد بتنسيق أول run فيه نص (لا يُنسخ أي رسم: فقرة العنوان بالقالب تحمل شعاراً مثبتاً)، ويحذف ما عداه."""
+    runs = p.findall(qn("w:r"))
+    src = next((r for r in runs if r.find(qn("w:t")) is not None and (r.find(qn("w:t")).text or "").strip()), None)
+    rpr = src.find(qn("w:rPr")) if src is not None else None
+    for el in list(p):
+        if el.tag != qn("w:pPr"):                       # runs، رسوم، علامات تصحيح… كلها تُحذف
+            p.remove(el)
+    r = p.makeelement(qn("w:r"), {})
+    if rpr is not None:
+        r.append(copy.deepcopy(rpr))
+    p.append(r)
+    t = r.makeelement(qn("w:t"), {})
+    t.text = text
+    t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    r.append(t)
+    return p
+
+
+def _page_break_first(p):
+    """فاصل صفحة قبل الفقرة (run فيه w:br type=page في أولها)."""
+    r = p.makeelement(qn("w:r"), {})
+    br = r.makeelement(qn("w:br"), {qn("w:type"): "page"})
+    r.append(br)
+    ppr = p.find(qn("w:pPr"))
+    if ppr is not None:
+        ppr.addnext(r)
+    else:
+        p.insert(0, r)
+
+
+def _models(body):
+    """فقرات الكتاب التي تُنسخ أشكالها: العنوان، «م /»، النص، سطر فارغ، التوقيع، سطر النسخ."""
+    ps = [el for el in body if el.tag == qn("w:p")]
+    texts = [_text(p).strip() for p in ps]
+    heading, subject = ps[0], ps[1]
+    body_p = next(p for p, t in zip(ps, texts) if len(t) > 80)                  # فقرة النص (طويلة)
+    blank = next(p for p, t in zip(ps, texts) if not t and p.find(".//" + qn("w:sectPr")) is None)
+    signer = next(p for p, t in zip(ps, texts) if t.startswith("مدير") or t.startswith("المدير"))
+    copy_line = next((p for p, t in zip(ps, texts) if t.startswith("نسخة منه")), body_p)
+    return heading, subject, body_p, blank, signer, copy_line
+
+
+def _clone(model, text, align=None, bold=None):
+    p = _set_text(copy.deepcopy(model), text)
+    ppr = p.find(qn("w:pPr"))
+    if ppr is not None:
+        for tag in ("w:pageBreakBefore", "w:sectPr"):
+            for el in ppr.findall(qn(tag)):
+                ppr.remove(el)
+    if align is not None:
+        if ppr is None:
+            ppr = p.makeelement(qn("w:pPr"), {}); p.insert(0, ppr)
+        jc = ppr.find(qn("w:jc"))
+        if jc is None:
+            jc = ppr.makeelement(qn("w:jc"), {}); ppr.append(jc)
+        jc.set(qn("w:val"), align)
+    if bold is not None:
+        for rpr in p.iter(qn("w:rPr")):
+            for tag in ("w:b", "w:bCs"):
+                for el in rpr.findall(qn(tag)):
+                    rpr.remove(el)
+            if bold:
+                rpr.insert(0, rpr.makeelement(qn("w:bCs"), {}))
+                rpr.insert(0, rpr.makeelement(qn("w:b"), {}))
+    return p
+
+
+def request_page(ans, female):
+    """طلب الموظف (كليشة المستخدم)."""
+    name = ans["person"]["name"]
+    return [
+        ("heading", "السيد مدير قسم محو الأمية المحترم"),
+        ("subject", "م / عدم تعارض"),
+        ("blank", ""),
+        ("body", f"أرجو التفضل بالموافقة على تزويدي بكتاب (عدم تعارض)، كونه يُعدّ من المتطلبات اللازمة لاحتساب شهادة "
+                 f"{ans['degree']}، علماً أنني قد أكملت {ans['study_type']} في {ans['university']}، "
+                 f"ولا يوجد أي تعارض بين الدوام الرسمي ودراستي."),
+        ("body", "ولكم الأمر مع التقدير."),
+        ("blank", ""), ("blank", ""), ("blank", ""),
+        ("signer", "مقدم الطلب"),
+        ("signer", name),
+    ]
+
+
+def pledge_page(ans, female, issue, certifier):
+    """التعهد الخطي ومصادقة الحقوقي (كليشة المستخدم، بصيغة المذكر/المؤنث)."""
+    name = ans["person"]["name"]
+    staff = PLEDGE_STAFF.get(ans.get("staff") or "literacy", PLEDGE_STAFF["literacy"])
+    nid = f"({ans['national_id']})" if ans.get("national_id") else BLANK_ID
+    idd = spaced_date(ans.get("id_date")) if ans.get("id_date") else BLANK_DATE
+    when = spaced_date(issue)
+    G = lambda t: g(t, female)
+    return [
+        ("heading", "إلى / السيد مدير قسم محو الأمية المحترم"),
+        ("subject", "م / تعهد خطي"),
+        ("blank", ""),
+        ("body", G(f"اني [الموقع/الموقعة] ادناه ({name}) [الموظف/الموظفة] {staff}، أتعهد وأقرّ بكامل أهليتي القانونية والشرعية "
+                   f"بأنني قد أكملت دراستي الجامعية في {ans['study_type']} في {ans['university']} للحصول على شهادة {ans['degree']}، "
+                   f"وأتعهد بأنه لم يكن هناك أي تعارض بين أوقات دوامي الرسمي وأوقات دراستي المذكورة أعلاه، "
+                   f"وبخلافه أتحمل كافة التبعات القانونية والإدارية والمالية المترتبة على ذلك.")),
+        ("blank", ""),
+        ("start", "التوقيع :-"),
+        ("start", f"الاسـم :-       {name}"),
+        ("start", f"التاريخ :-      {when}"),
+        ("blank", ""),
+        ("body", G(f"أصادق على صحة توقيع [السيد/السيدة] ({name}) [المعرف/المعرفة] بموجب البطاقة الوطنية الموحدة المرقمة {nid} "
+                   f"والصادرة بتاريخ ({idd}) أعلاه وبعد ان تلوت [عليه/عليها] مندرجات التعهد [ايد/ايدت] منطوقاً حرفياً "
+                   f"[ووقعه/ووقعته] امامي [بتوقيعه/بتوقيعها] وعليه صدقته بتاريخ {when} .")),
+        ("blank", ""), ("blank", ""),
+        ("signer", certifier[0]),
+        ("signer", certifier[1]),
+        ("signer", when),
+    ]
+
+
+def add_attachments(path, clause, ans, issue):
+    d = docx.Document(str(path))
+    body = d.element.body
+    sect = body.find(qn("w:sectPr"))
+    letter = [el for el in body if el.tag != qn("w:sectPr")]
+    heading, subject, body_p, blank, signer, _ = _models(body)
+    female = (ans["person"].get("gender") == "f")
+
+    # 1) نسخ الكتاب (كل نسخة بصفحة)
+    for _ in range(int(clause.get("print_copies", 1)) - 1):
+        clones = [copy.deepcopy(el) for el in letter]
+        first = next(c for c in clones if c.tag == qn("w:p"))
+        _page_break_first(first)
+        for c in clones:
+            sect.addprevious(c)
+
+    pages = []
+    if "request" in clause.get("attachments", []):
+        pages.append(request_page(ans, female))
+    if "pledge" in clause.get("attachments", []):
+        cert = ("الحقوقي", ref_by_date("legal_officers", issue) or "")
+        pages.append(pledge_page(ans, female, issue, cert))
+    if not pages:
+        d.save(str(path)); return path
+
+    # 2) مقطع جديد بلا ترويسة: آخر فقرة من الكتاب تحمل إعدادات مقطع الكتاب (بترويسته)
+    last_p = [el for el in body if el.tag == qn("w:p")][-1]
+    ppr = last_p.find(qn("w:pPr"))
+    if ppr is None:
+        ppr = last_p.makeelement(qn("w:pPr"), {}); last_p.insert(0, ppr)
+    ppr.append(copy.deepcopy(sect))
+    for ref in sect.findall(qn("w:headerReference")) + sect.findall(qn("w:footerReference")):
+        sect.remove(ref)
+    for b in sect.findall(qn("w:pgBorders")):
+        sect.remove(b)
+    new = Section(sect, d.part)
+    for hf in (new.header, new.even_page_header, new.first_page_header,
+               new.footer, new.even_page_footer, new.first_page_footer):
+        hf.is_linked_to_previous = False                     # ترويسة فارغة بدل وراثة ترويسة المديرية
+    new.top_margin = Cm(2.5)
+    new.bottom_margin = Cm(2)
+    new.header_distance = Cm(1.2)
+
+    model = {"heading": heading, "subject": subject, "body": body_p, "blank": blank, "signer": signer, "start": body_p}
+    for i, page in enumerate(pages):
+        first = True
+        for kind, text in page:
+            p = _clone(model[kind], text, align="right" if kind == "start" else None, bold=True if kind == "start" else None)
+            if first and i > 0:
+                _page_break_first(p)
+            first = False
+            sect.addprevious(p)
+    d.save(str(path))
+    return path

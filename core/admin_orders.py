@@ -16,7 +16,7 @@ _GEN = re.compile(r"\[([^/\]]*)/([^\]]+)\]")
 _OPT = re.compile(r"<<(.*?)>>", re.S)
 _KEY = re.compile(r"\{(\w+)\}")
 # مفاتيح يحسبها المحرك بنفسه (لا تُسأل من المستخدم)
-DERIVED = {"who", "who_named", "who_nisab", "who_prev", "who_for", "who_staff", "who_perm", "who_name", "days_text", "leave_days_text", "variant_title", "variant_phrase", "person", "admin_ref", "min_ref"}
+DERIVED = {"who", "who_named", "who_nisab", "who_prev", "who_for", "who_staff", "who_perm", "who_name", "staff_title", "days_text", "leave_days_text", "variant_title", "variant_phrase", "person", "admin_ref", "min_ref"}
 PLACES = ("to_place", "from_place", "keep_place", "home_place", "work_place")
 
 
@@ -183,6 +183,7 @@ def _prep(ids, ans, basis, issue):
     a["who_nisab"] = "نصاب[ه/ها]" if in_pre else "نصاب " + a["who_named"]
     a["who_staff"] = f"[السيد/السيدة] ({a['person']}) {staff_desc(a['job_desc'], ans.get('staff'))}".strip()
     a["who_perm"] = f"[السيد/السيدة] ({a['person']}) {perm_desc(a['job_desc'], ans.get('staff'))}".strip()
+    if ans.get("staff") in STAFF_TITLE: a["staff_title"] = STAFF_TITLE[ans["staff"]]   # عدم تعارض: «على ملاك الجهاز التنفيذي»
     a["who_for"] = a["who_named"].replace("[السيد/السيدة]", "[للسيد/للسيدة]")
     a["who_prev"] = a["who_named"].replace("[السيد/السيدة]", "[للسيد/للسيدة]") if a.get("prev_for") else a["who_named"]
     for k, src, b in (("admin_ref", "admin_orders", "admin_order"), ("min_ref", "ministerial_orders", "ministerial")):
@@ -195,6 +196,12 @@ _ROLE_TAIL = {"في", "مكلف", "مكلفة", "مكلفه", "منسب", "من�
 STAFF_PHRASE = {"literacy": "على ملاك قسم محو الامية",
                 "general": "على ملاك المديرية العامة للتربية في النجف الاشرف",
                 "contract": "بصفة (عقد)"}
+
+
+# جهة الملاك بعد «الموظفة بعنوان (معلم ثاني)» في كتاب عدم التعارض (كليشة المستخدم 2026-11-24)
+STAFF_TITLE = {"literacy": "على ملاك الجهاز التنفيذي",
+               "general": "على ملاك المديرية العامة للتربية في النجف الاشرف",
+               "contract": "بصفة (عقد)"}
 
 
 def staff_desc(job, staff):
@@ -393,6 +400,10 @@ def render(out_path, ids, ans, **kw):
         from core.docx_tools import duplicate_as_second_page
         duplicate_as_second_page(out_path)
         ctx["two_copies"] = True
+    c = SPEC["clauses"][ids[0]]
+    if c.get("attachments") or c.get("print_copies", 1) > 1:    # عدم تعارض: الكتاب 3 نسخ + الطلب والتعهد الخطي
+        from core.attachments import add_attachments
+        add_attachments(out_path, c, ans, kw.get("issue_date") or date.today())
     return ctx
 
 
