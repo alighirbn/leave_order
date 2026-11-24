@@ -1094,3 +1094,24 @@ html[data-theme="dark"] .paper { background: #f6f2ea; }
 .panel select.quick-sel.warn { color: var(--warn); border-color: var(--warn); }
 .list-row.changed { box-shadow: inset 3px 0 0 var(--accent); }
 .list-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* مطابقة الملاك */
+#peoplePanel.over { z-index: 62; }
+.panel select.rec-staff { width: auto; max-width: 260px; padding: 6px 10px; font-size: .85rem; }
+.panel-head .rec-staff { margin-inline-start: auto; }
+.panel-head .rec-staff + .icon-btn { margin-inline-start: 0; }
+.rec-list { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; }
+.rec-row { margin-bottom: 0; }
+.rec-row .lr-main span { white-space: normal; }
+.rec-row.ticked { background: var(--accent-soft); }
+.rec-row.ticked .lr-main b { color: var(--accent); }
+.rec-cb { width: 20px !important; height: 20px; flex: 0 0 20px; accent-color: var(--accent); cursor: pointer; }
+.rec-sec.good summary b { color: var(--accent); }
+.rec-sec > .form-note { margin: 8px 0 0; }
+.rec-bulk { padding-top: 8px; }
+.rec-choose { display: flex; flex-direction: column; gap: 4px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.rec-choose .st-names { padding-top: 2px; }
+.panel input.rec-exp { width: 170px; }
+#recPaste textarea { font-size: .92rem; line-height: 1.7; resize: vertical; }
+.stats-body > * { flex-shrink: 0; }
+.stats-body[hidden] { display: none; }
+.stats-body > .filter-bar { flex: 0 0 auto; }

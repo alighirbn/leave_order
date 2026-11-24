@@ -293,10 +293,39 @@
     <header class="panel-head">
       <h2 id="statsTitle">إحصائية الموظفين</h2>
       <span class="panel-count" id="statsCount"></span>
+      <button class="btn primary sm" type="button" id="openReconcile">مطابقة مع قائمة رسمية</button>
       <button class="btn ghost sm" type="button" id="statsExport">تصدير Excel</button>
       <button class="icon-btn" data-close aria-label="إغلاق">✕</button>
     </header>
     <div class="stats-body" id="statsBody"></div>
+  </div>
+</div>
+
+<!-- لوحة مطابقة الملاك مع قائمة رسمية -->
+<div class="panel" id="reconcilePanel" hidden role="dialog" aria-modal="true" aria-labelledby="reconcileTitle">
+  <div class="panel-box">
+    <header class="panel-head">
+      <h2 id="reconcileTitle">مطابقة الملاك</h2>
+      <select id="recStaff" class="rec-staff" aria-label="جهة الملاك">
+        <option value="literacy">ملاك محو الامية (الجهاز التنفيذي)</option>
+        <option value="general">ملاك المديرية العامة</option>
+        <option value="contract">العقود</option>
+      </select>
+      <button class="icon-btn" data-close aria-label="إغلاق">✕</button>
+    </header>
+    <div class="panel-tools">
+      <div class="seg" id="recTabs">
+        <button type="button" data-tab="paste" aria-selected="true">لصق القائمة (Excel أو Word)</button>
+        <button type="button" data-tab="tick" aria-selected="false">تأشير من القائمة الورقية</button>
+      </div>
+    </div>
+    <div class="stats-body" id="recPaste">
+      <p class="form-note">انسخ أسماء القائمة الرسمية من Excel أو Word والصقها هنا (اسم بكل سطر؛ الترقيم وباقي الأعمدة تُهمل). النظام يطابقها مع كل الموظفين ويطلع الفرق.</p>
+      <textarea id="recText" rows="7" placeholder="1  علي حسين كاظم جبر&#10;2  زينب محمد عبد الله&#10;…"></textarea>
+      <div class="st-tools"><button class="btn primary" type="button" id="recRun">مطابقة</button><span class="form-note" id="recLines"></span></div>
+      <div id="recResult"></div>
+    </div>
+    <div class="stats-body" id="recTick" hidden></div>
   </div>
 </div>
 

@@ -52,6 +52,7 @@ un_all.py` صار حرف رجوع وخرّب السطر.
 | `python tests/test_all_clauses.py` | يولّد كل مقطع وكل زوج مسموح ويتأكد أنه لا تبقى رموز قالب. **آخر تشغيل 2026-11-23: 196 تركيبة، 0 مشاكل** |
 | `python tests/test_question_order.py` | كل الأوامر ومتغيّراتها والإجازة الاعتيادية تسأل الاسم أولاً ثم (الجنس) ثم الوصف/الفئة. **آخر تشغيل: 28 حالة، 0 مشاكل** |
 | `python tests/test_stats.py` | الإحصائية: المجاميع متطابقة (الملاك/نوع المكان/الجنس/الأماكن) وتوحيد إملاءات الاختصاص واختصاصات كل مكان، وفلاتر الضغط على الأرقام تطابق العدد (100 فحص) |
+| `python tests/test_reconcile.py` | مطابقة الملاك: تنظيف السطر الملصوق (ترقيم، أعمدة Excel، تشكيل)، حرفي/مكرر/غير موجود/ملاك آخر/الاسم الثلاثي (16 فحصاً) |
 | `python tests/test_dialog.py` | حوار مكتوب (سيناريوهات) على بيانات ثابتة `tests/fixture_data.json`، ويكتب في مجلد مؤقت (لا يمس `orders/` ولا `data.json`) |
 
 في الطرفية على ويندوز: استعمل `PYTHONIOENCODING=utf-8` عند تشغيل سكربتات تطبع عربي، وإلا تظهر رموز مشوّهة.
@@ -74,6 +75,7 @@ core/
   archive.py         حذف من الأرشيف = نقل إلى backups/orders_<وقت>/ مع سطوره من archive.csv/archive_orders.csv/archive.jsonl
   places.py          صفحة الأماكن: list_places/save_place/delete_place (الرقم ثابت، والتعديل ينتقل للموظفين المربوطين)، apply_to_import
   refs.py            صفحة المراجع والموقّعين: قوائم settings.json بالتاريخ (get_all/save_section)، تحدّث الذاكرة بلا إعادة تشغيل
+  reconcile.py       مطابقة الملاك مع قائمة رسمية ملصوقة: clean_line، match_lines (حرفي ← الأقصر بداية للأطول ← تشابه ≥ 90، 72–90 مرشحون)
   stats.py           صفحة الإحصائية (قراءة فقط): compute() حسب الملاك ونوع المكان والجنس والمنصب والاختصاص (subject_of يوحّد الإملاء)، جدول الأماكن، والتنبيهات
   people.py          صفحة الموظفين: search/places/save_person/delete_person، ودمج الاستيراد merge_import
   parsers.py         المحلّلات: norm(), Parsed, أوامر التحكم, الأرقام والمدة والتاريخ, الفئة, الجنس, NameIndex
@@ -93,7 +95,7 @@ models/              ar_JO-kareem-medium.onnx (صوت Piper عربي)
 orders/              الملفات الناتجة + archive.csv (إجازات) + archive_orders.csv (أوامر) + archive.jsonl (إجابات كل أمر لـ «أمر مشابه»)
 backups/             نسخ مؤرخة من data.json قبل كل تعديل
 samples/             نماذج ورد حقيقية مرجعية (إجازات، انفكاك ومباشرة، تقاعد...) — ليست جزءاً من الكود
-tests/               run_all.py, test_stats.py, test_places_refs.py, test_draft.py, test_parsers.py, test_place_order.py, test_people.py, test_edit_similar.py, test_archive.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
+tests/               run_all.py, test_stats.py, test_reconcile.py, test_places_refs.py, test_draft.py, test_parsers.py, test_place_order.py, test_people.py, test_edit_similar.py, test_archive.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
 tools/               import_staff.py (استيراد xlsx بدون openpyxl — openpyxl غير مثبت)
 ```
 
@@ -392,6 +394,11 @@ regular (استناد الأمر الوزاري، مدير القسم)، sick (�
   (والجنس إذا كان ناقصاً أو الفلتر بالجنس) تُحفظ فوراً (`quickSelect` ← `/api/people/save`)، وإغلاق القائمة يعيد حساب الإحصائية بنفس مكان التمرير (`onClose`).
   صفوف قائمة الموظفين صارت `div role=button` (لا select داخل button).
   وجدول لكل مكان (فلتر وبحث)، و«الاختصاصات لكل مكان» (مصفوفة مكان × اختصاص من `subject`/`by_subject` لكل مكان: النادر ≤ 2 بعمود «أخرى»، المرور يعرض الأسماء، والمادة الأساسية الفارغة `CORE` «0» بلون التنبيه)، وزر «تصدير Excel» (CSV بـ BOM يُبنى بالمتصفح). كلاس `main` محجوز للتخطيط العام: لا تستعمله داخل اللوحات.
+- **مطابقة الملاك** (زر «مطابقة مع قائمة رسمية» في الإحصائية، `/#reconcile`، طلب المستخدم 2026-11-24: عنده قائمة رسمية بـ 155 على ملاك الجهاز التنفيذي والنظام 189):
+  اختيار الملاك (محو الامية/المديرية/العقود) وطريقتان: **لصق** الأسماء (`POST /api/reconcile {text, staff}` ← `core.reconcile.match_lines`): بطاقات + أقسام
+  «بالقائمة وملاكه بالنظام غير ذلك» و«بالنظام وليس بالقائمة» (قائمة ملاك لكل سطر + «تطبيق على الكل» بتأكيد) و«يشبه أكثر من موظف» (اختيار) و«غير موجود» (بحث) و«مطابق»؛
+  أو **تأشير من الورق**: قائمة النظام أبجدياً بمربعات (التأشير وعدد القائمة الورقية في localStorage بكل ملاك)، البحث + Enter يؤشر أول نتيجة، فلتر غير المؤشر، وبحث بكل الموظفين للاسم الذي بالورقة ولم يوجد.
+  اللوحات المتراكبة: `.panel.over` (والموظفون 62)، و`panelStack` حتى Escape يسد الأعلى. `.stats-body[hidden]` لازم (display:flex كان يلغي hidden).
 - `pretty_file` يقرأ نوع الأمر من اسم الملف بأطول معرّف أولاً (كان `release_start` يظهر «انفكاك» واسم الشخص «start …»).
 - الخيارات المرقمة التي يطبعها `emit_trace` بصيغة `1) نعم  2) لا` تُحوّل تلقائياً لأزرار (`parse_options`).
 - كل جواب يُسجَّل كحدث `user` (`Session.send`) فيُعاد عرضه بعد تحديث الصفحة (كانت إجابات المستخدم تختفي)؛ الصفحة التي أرسلته تتخطاه (`state.echo`).

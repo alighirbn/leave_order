@@ -680,6 +680,13 @@ class Handler(BaseHTTPRequestHandler):
             from core import places
             ok, msg, _ = places.save_place(str(data.get("original") or ""), data.get("name"), data.get("kind"))
             return self._json({"ok": ok, "message" if ok else "error": msg}, 200 if ok else 400)
+        if path == "/api/reconcile":                  # مطابقة الملاك مع قائمة ملصوقة
+            from core import reconcile
+            staff = str(data.get("staff") or "literacy")
+            if staff not in ("literacy", "general", "contract"):
+                return self._json({"ok": False, "error": "جهة الملاك غير صالحة."}, 400)
+            lines = str(data.get("text") or "").splitlines()
+            return self._json(dict(reconcile.match_lines(lines, staff), ok=True))
         if path == "/api/parties/save":
             from core import parties
             ok, msg = parties.save_party(str(data.get("original") or ""), data.get("name"), key=_lk(data.get("list")))

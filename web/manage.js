@@ -24,8 +24,11 @@
 
   /* ----------------------------- اللوحات ----------------------------- */
   let lastFocus = null;
+  const panelStack = [];       // آخر لوحة مفتوحة فوق غيرها: Escape يسدها أولاً
   function openPanel(panel, focusSel) {
     lastFocus = document.activeElement;
+    if (panelStack.includes(panel)) panelStack.splice(panelStack.indexOf(panel), 1);
+    panelStack.push(panel);
     App.closeSidebar && App.closeSidebar();
     panel.hidden = false;
     const f = $(focusSel, panel);
@@ -33,6 +36,7 @@
   }
   const onClose = {};          // id اللوحة ← دالة بعد إغلاقها
   function closePanel(panel) {
+    if (panelStack.includes(panel)) panelStack.splice(panelStack.indexOf(panel), 1);
     panel.hidden = true;
     if (lastFocus && lastFocus.focus) lastFocus.focus();
     if (onClose[panel.id]) onClose[panel.id]();
@@ -44,7 +48,7 @@
   });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    const open = [...document.querySelectorAll(".panel")].find((p) => !p.hidden);
+    const open = [...panelStack].reverse().find((p) => !p.hidden) || [...document.querySelectorAll(".panel")].find((p) => !p.hidden);
     if (open) { e.stopPropagation(); closePanel(open); }
   });
 
@@ -153,7 +157,7 @@
     peopleFilter = filter;
     peopleSearch.value = q || "";
     form.hidden = true; editing = null;
-    peoplePanel.classList.toggle("over", !$("#statsPanel").hidden);
+    peoplePanel.classList.toggle("over", [...document.querySelectorAll(".panel")].some((x) => x !== peoplePanel && !x.hidden));
     openPanel(peoplePanel, "#peopleSearch");
     searchPeople();
     loadPlaces();
@@ -909,6 +913,317 @@
   });
   $("#openStats").addEventListener("click", () => { openPanel(statsPanel); loadStats(); });
 
+  /* ------------------------- مطابقة الملاك مع قائمة رسمية -------------------------
+     طريقتان: لصق الأسماء (POST /api/reconcile يطابقها مع كل الموظفين ويطلع الفرق)،
+     أو تأشير الأسماء من القائمة الورقية على قائمة النظام (التأشير محفوظ بالمتصفح). بالطريقتين تُصحَّح جهة الملاك من نفس السطر. */
+  const recPanel = $("#reconcilePanel");
+  const recStaff = $("#recStaff");
+  const recResult = $("#recResult");
+  const recTickBox = $("#recTick");
+  const STAFF_NAME = { literacy: "ملاك محو الامية", general: "ملاك المديرية العامة", contract: "العقود" };
+  let rec = null;      // {staff, lines, ok, wrong, only, choose, none, repeat}
+
+  function personRow(p, opts = {}) {
+    const row = el("div", "list-row rec-row");
+    const main = el("span", "lr-main");
+    const title = el("b", null, opts.line || p.name);
+    main.appendChild(title);
+    const sub = [];
+    if (opts.line && opts.line !== p.name) sub.push("بالنظام: " + p.name);
+    sub.push(p.job_text || (p.place && p.place.name ? `${p.place.kind} ${p.place.name}` : "—"));
+    main.appendChild(el("span", null, sub.join(" · ")));
+    row.appendChild(main);
+    const tags = el("span", "lr-tags");
+    if (opts.score && opts.score < 100) tags.appendChild(el("span", "tag warn", `تشابه ${opts.score}%`));
+    if (opts.extra) opts.extra.forEach((x) => tags.appendChild(x));
+    if (p.name) tags.appendChild(quickSelect(p, "staff", STAFF_FULL, row));
+    row.appendChild(tags);
+    row.tabIndex = 0;
+    row.title = "اضغط لفتح بيانات الموظف";
+    row.addEventListener("click", () => openPeopleWith(null, p.name));
+    return row;
+  }
+
+  function recSection(title, items, render, opts = {}) {
+    const d = el("details", "st-alert rec-sec" + (opts.good ? " good" : ""));
+    if (items.length && !opts.closed) d.open = true;
+    const sm = el("summary");
+    sm.appendChild(el("b", null, String(items.length)));
+    sm.appendChild(el("span", null, title));
+    d.appendChild(sm);
+    if (!items.length) { d.classList.add("empty"); return d; }
+    if (opts.note) d.appendChild(el("p", "form-note", opts.note));
+    if (opts.bulk) d.appendChild(opts.bulk());
+    const box = el("div", "rec-list");
+    items.forEach((x) => box.appendChild(render(x)));
+    d.appendChild(box);
+    return d;
+  }
+
+  // تغيير جماعي لجهة الملاك (بعد تأكيد)
+  function bulkBar(people, label, def) {
+    const bar = el("div", "st-tools rec-bulk");
+    const sel = document.createElement("select"); sel.className = "quick-sel";
+    Object.entries(STAFF_FULL).filter(([v]) => v).forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); });
+    sel.value = def;
+    const go = el("button", "btn ghost sm", "تطبيق على الكل"); go.type = "button";
+    go.addEventListener("click", async () => {
+      const todo = people.filter((p) => p.staff !== sel.value);
+      if (!todo.length) { toast("كلهم على هذا الملاك"); return; }
+      if (!confirm(`تغيير جهة الملاك لـ ${todo.length} موظف إلى «${STAFF_FULL[sel.value]}»؟`)) return;
+      let done = 0;
+      for (const p of todo) {
+        try {
+          const data = await api("/api/people/save", { original: p.name, person: { name: p.name, gender: p.gender, staff: sel.value,
+            job_desc: p.job_desc, place: p.place, specialty: p.specialty, position: p.position } });
+          Object.assign(p, data.person); done++;
+        } catch (err) { toast(`${p.name}: ${err.message}`); }
+      }
+      toast(`تم تغيير ${done} موظف`);
+      renderRec();
+    });
+    bar.append(el("span", "form-note", label), sel, go);
+    return bar;
+  }
+
+  function classify(res) {
+    const r = { staff: res.staff, lines: res.rows.length, systemTotal: res.system_total, ok: [], wrong: [], choose: [], none: [], repeat: [],
+      only: res.system_only };
+    res.rows.forEach((x) => {
+      if (x.status === "repeat") r.repeat.push(x);
+      else if (x.status === "none") r.none.push(x);
+      else if (x.status === "choose") r.choose.push(x);
+      else (x.person.staff === res.staff ? r.ok : r.wrong).push(x);
+    });
+    return r;
+  }
+
+  function renderRec() {
+    recResult.innerHTML = "";
+    if (!rec) return;
+    const S = STAFF_NAME[rec.staff];
+    const matched = rec.ok.length + rec.wrong.length;
+    const sum = el("div", "st-tiles");
+    sum.append(
+      tile(rec.lines - rec.repeat.length, "اسم بالقائمة الرسمية", rec.repeat.length ? `${rec.repeat.length} مكرر أُهمل` : ""),
+      tile(rec.systemTotal, "بالنظام على " + S, ""),
+      tile(rec.ok.length, "مطابق وملاكه صحيح", "", "st-hero"),
+      tile(rec.wrong.length, "بالقائمة وملاكه بالنظام غير ذلك", ""),
+      tile(rec.only.length, "بالنظام وغير موجود بالقائمة", ""),
+      tile(rec.choose.length + rec.none.length, "لم يُطابق", `${matched} طوبق من ${rec.lines - rec.repeat.length}`),
+    );
+    recResult.appendChild(sum);
+
+    recResult.appendChild(recSection(`موجودون بالقائمة الرسمية لكن النظام يسجّلهم على ملاك آخر`, rec.wrong,
+      (x) => personRow(x.person, { line: x.line, score: x.score }),
+      { note: `غالباً يجب أن يكونوا على ${S}. غيّر كل واحد من قائمته، أو الكل مرة وحدة:`,
+        bulk: () => bulkBar(rec.wrong.map((x) => x.person), "الكل إلى:", rec.staff) }));
+
+    recResult.appendChild(recSection(`بالنظام على ${S} وغير موجودين بالقائمة الرسمية`, rec.only,
+      (p) => personRow(p),
+      { note: "تأكد من كل اسم: إذا ملاكه غير ذلك غيّره من قائمته. (قد يكون الاسم بالقائمة مكتوباً بشكل مختلف كثيراً فيظهر أيضاً تحت «لم يُطابق».)",
+        bulk: () => bulkBar(rec.only, "أو الكل إلى:", rec.staff === "general" ? "literacy" : "general") }));
+
+    recResult.appendChild(recSection("أسماء بالقائمة تشبه أكثر من موظف — اختر الصحيح", rec.choose, (x) => {
+      const box = el("div", "rec-choose");
+      box.appendChild(el("b", null, x.line));
+      const opts = el("div", "st-names");
+      x.candidates.forEach((c) => {
+        const b = el("button", "tag", `${c.name} · ${c.place.name || "—"} · ${STAFF_FULL[c.staff || ""]} (${c.score}%)`); b.type = "button";
+        b.addEventListener("click", () => {
+          rec.choose = rec.choose.filter((y) => y !== x);
+          const row = { line: x.line, status: "close", score: c.score, person: c };
+          (c.staff === rec.staff ? rec.ok : rec.wrong).push(row);
+          rec.only = rec.only.filter((p) => p.name !== c.name);
+          renderRec();
+        });
+        opts.appendChild(b);
+      });
+      const no = el("button", "tag warn", "لا أحد منهم"); no.type = "button";
+      no.addEventListener("click", () => { rec.choose = rec.choose.filter((y) => y !== x); rec.none.push({ line: x.line }); renderRec(); });
+      opts.appendChild(no);
+      box.appendChild(opts);
+      return box;
+    }));
+
+    recResult.appendChild(recSection("أسماء بالقائمة غير موجودة بالنظام", rec.none, (x) => {
+      const row = el("div", "list-row rec-row");
+      const main = el("span", "lr-main");
+      main.appendChild(el("b", null, x.line));
+      main.appendChild(el("span", null, "ابحث عنه بجزء من الاسم، أو أضفه من صفحة الموظفين"));
+      row.appendChild(main);
+      const b = el("button", "btn ghost sm", "بحث"); b.type = "button";
+      b.addEventListener("click", () => openPeopleWith(null, x.line.split(" ").slice(0, 2).join(" ")));
+      row.appendChild(b);
+      return row;
+    }));
+
+    recResult.appendChild(recSection("مطابق وملاكه صحيح", rec.ok, (x) => personRow(x.person, { line: x.line, score: x.score }),
+      { good: true, closed: true, note: "الأسماء بعلامة «تشابه» طوبقت بدون تطابق حرفي: راجعها بنظرة." }));
+    const dups = [...rec.ok, ...rec.wrong].filter((x) => x.dup_of);
+    if (dups.length) recResult.appendChild(recSection("سطران بالقائمة طوبقا على نفس الموظف", dups,
+      (x) => personRow(x.person, { line: `${x.line} = ${x.dup_of}` })));
+  }
+
+  async function runRec() {
+    const text = $("#recText").value;
+    if (!text.trim()) { toast("الصق أسماء القائمة أولاً"); return; }
+    try {
+      const res = await api("/api/reconcile", { text, staff: recStaff.value });
+      rec = classify(res);
+      renderRec();
+    } catch (e) { toast(e.message); }
+  }
+  $("#recRun").addEventListener("click", runRec);
+  $("#recText").addEventListener("input", debounce(() => {
+    const n = $("#recText").value.split(/\n/).filter((l) => /[؀-ۿ]{2,}\s+[؀-ۿ]{2,}/.test(l)).length;
+    $("#recLines").textContent = n ? `${n} اسم` : "";
+  }, 200));
+
+  /* تأشير من القائمة الورقية: قائمة النظام مرتبة أبجدياً، تؤشّر كل اسم تلقاه بالورقة.
+     غير المؤشرين = بالنظام وليس بالقائمة. والأسماء التي بالورقة ولم تجدها هنا ابحث عنها بالأسفل (ملاكها بالنظام غير ذلك). */
+  let tickPeople = [], tickShow = "all", tickQuery = "";
+  const tickKey = () => "reconcile_ticks_" + recStaff.value;
+  const getTicks = () => { try { return new Set(JSON.parse(localStorage.getItem(tickKey()) || "[]")); } catch { return new Set(); } };
+  const setTicks = (s) => { try { localStorage.setItem(tickKey(), JSON.stringify([...s])); } catch { /* اختياري */ } };
+  const getExpected = () => { try { return localStorage.getItem(tickKey() + "_n") || ""; } catch { return ""; } };
+
+  async function loadTick() {
+    try {
+      tickPeople = (await api("/api/people?" + new URLSearchParams({ staff: recStaff.value, limit: 2000 }))).items || [];
+      renderTick();
+    } catch (e) { toast(e.message); }
+  }
+
+  function renderTick() {
+    const ticks = getTicks();
+    recTickBox.innerHTML = "";
+    recTickBox.appendChild(el("p", "form-note",
+      `هذه قائمة الموظفين المسجلين بالنظام على ${STAFF_NAME[recStaff.value]} مرتبة أبجدياً. امشِ على القائمة الورقية وأشّر كل اسم تلقاه هنا (البحث يساعدك). التأشير يبقى محفوظاً لو سديت الصفحة.`));
+    const top = el("div", "st-tools");
+    const exp = document.createElement("input"); exp.type = "number"; exp.min = "0"; exp.placeholder = "عدد القائمة الورقية"; exp.className = "rec-exp";
+    exp.value = getExpected();
+    const q = document.createElement("input"); q.type = "search"; q.placeholder = "ابحث بالاسم…"; q.value = tickQuery;
+    const seg = el("div", "seg");
+    [["all", "الكل"], ["no", "غير المؤشر"], ["yes", "المؤشر"]].forEach(([k, t]) => {
+      const b = el("button", null, t); b.type = "button";
+      b.setAttribute("aria-selected", String(tickShow === k));
+      b.addEventListener("click", () => { tickShow = k; renderTick(); });
+      seg.appendChild(b);
+    });
+    const clear = el("button", "btn ghost sm", "مسح التأشير"); clear.type = "button";
+    clear.addEventListener("click", () => { if (confirm("مسح كل التأشير والبدء من جديد؟")) { setTicks(new Set()); renderTick(); } });
+    top.append(q, seg, exp, clear);
+    recTickBox.appendChild(top);
+
+    const status = el("div", "filter-bar");
+    recTickBox.appendChild(status);
+    const list = el("div", "rec-list");
+    recTickBox.appendChild(list);
+
+    const draw = () => {
+      const ticks = getTicks();
+      const n = tickPeople.filter((p) => ticks.has(p.name)).length;
+      const expected = parseInt(exp.value, 10);
+      status.innerHTML = "";
+      const t = el("span", "fb-text");
+      t.append("مؤشر ", el("b", null, String(n)), ` من ${tickPeople.length} بالنظام`);
+      if (expected) {
+        t.append(` · القائمة الورقية ${expected}`);
+        const notFound = expected - n, extra = tickPeople.length - n;
+        if (n === tickPeople.length && notFound <= 0) t.append(" · ", el("b", null, "مطابق ✓"));
+        else {
+          if (notFound > 0) t.append(" · ", el("b", null, `${notFound} اسم بالورقة لم تؤشره`), " (ابحث عنهم بالأسفل: ملاكهم بالنظام غير ذلك أو غير مضافين)");
+          if (extra > 0) t.append(" · ", el("b", null, `${extra} بالنظام غير مؤشر`));
+        }
+      }
+      status.appendChild(t);
+      const toks = norm2(tickQuery).split(" ").filter(Boolean);
+      list.innerHTML = "";
+      let i = 0;
+      tickPeople.forEach((p) => {
+        i++;
+        const on = ticks.has(p.name);
+        if ((tickShow === "yes" && !on) || (tickShow === "no" && on)) return;
+        if (toks.length && !toks.every((x) => norm2(p.name + " " + (p.place.name || "")).includes(x))) return;
+        const row = el("div", "list-row rec-row" + (on ? " ticked" : ""));
+        const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = on; cb.className = "rec-cb";
+        cb.setAttribute("aria-label", "موجود بالقائمة الورقية");
+        const toggle = () => {
+          const s = getTicks();
+          if (s.has(p.name)) s.delete(p.name); else s.add(p.name);
+          setTicks(s);
+          draw();
+          if (tickQuery) { q.focus(); q.select(); }        // بعد التأشير بالبحث: اكتب الاسم التالي مباشرة
+        };
+        cb.addEventListener("click", (e) => { e.stopPropagation(); toggle(); });
+        row.appendChild(cb);
+        row.appendChild(el("span", "place-n", String(i)));
+        const main = el("span", "lr-main");
+        main.appendChild(el("b", null, p.name));
+        main.appendChild(el("span", null, p.job_text || "—"));
+        row.appendChild(main);
+        const tags = el("span", "lr-tags");
+        tags.appendChild(quickSelect(p, "staff", STAFF_FULL, row));
+        row.appendChild(tags);
+        row.addEventListener("click", toggle);
+        list.appendChild(row);
+      });
+      if (!list.children.length) list.appendChild(el("div", "list-empty", "لا توجد نتائج"));
+    };
+    q.addEventListener("input", debounce(() => { tickQuery = q.value; draw(); }, 120));
+    q.addEventListener("keydown", (e) => {               // Enter = تأشير أول نتيجة
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const first = list.querySelector(".rec-row:not(.ticked) .rec-cb") || list.querySelector(".rec-cb");
+      if (first) first.click();
+    });
+    exp.addEventListener("input", () => { try { localStorage.setItem(tickKey() + "_n", exp.value); } catch { /* اختياري */ } draw(); });
+    draw();
+
+    // البحث في كل الموظفين: اسم موجود بالورقة وما لقيته فوق ← ملاكه بالنظام غير ذلك
+    const sec = section("اسم موجود بالورقة وما لقيته فوق؟", "ابحث عنه بكل الموظفين وغيّر ملاكه");
+    const aq = document.createElement("input"); aq.type = "search"; aq.placeholder = "اكتب جزءاً من الاسم…";
+    const res = el("div", "rec-list");
+    aq.addEventListener("input", debounce(async () => {
+      res.innerHTML = "";
+      if (aq.value.trim().length < 3) return;
+      try {
+        const data = await api("/api/people?" + new URLSearchParams({ q: aq.value.trim(), limit: 20 }));
+        (data.items || []).forEach((p) => res.appendChild(personRow(p)));
+        if (!data.items.length) res.appendChild(el("div", "list-empty", "غير موجود بالنظام — أضفه من صفحة الموظفين"));
+      } catch (e) { toast(e.message); }
+    }, 250));
+    sec.append(aq, res);
+    recTickBox.appendChild(sec);
+  }
+  // توحيد بسيط للبحث بالمتصفح (همزات، ة/ه، ى/ي) مثل norm بالخادم
+  const norm2 = (s) => String(s || "").replace(/[ً-ْـ]/g, "").replace(/[إأآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
+
+  function recTab(tab) {
+    $("#recTabs").querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+    $("#recPaste").hidden = tab !== "paste";
+    recTickBox.hidden = tab !== "tick";
+    if (tab === "tick") loadTick();
+  }
+  $("#recTabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (b) recTab(b.dataset.tab); });
+  recStaff.addEventListener("change", () => {
+    rec = null; renderRec();
+    if (!recTickBox.hidden) loadTick();
+  });
+  function openReconcile() {
+    recPanel.classList.toggle("over", !statsPanel.hidden);
+    openPanel(recPanel, "#recText");
+  }
+  $("#openReconcile").addEventListener("click", openReconcile);
+  onClose.reconcilePanel = () => {
+    recPanel.classList.remove("over");
+    if (!statsPanel.hidden) loadStats(true);
+  };
+  // تعديل من صفحة الموظفين فوق المطابقة ← تحديث قائمة التأشير
+  const prevPeopleClose = onClose.peoplePanel;
+  onClose.peoplePanel = () => { prevPeopleClose(); if (!recPanel.hidden && !recTickBox.hidden) loadTick(); };
+
   // الرابط /#people أو /#archive يفتح اللوحة مباشرة (يمكن حفظه في المفضلة)
   const fromHash = () => {
     if (location.hash === "#people") $("#openPeople").click();
@@ -918,6 +1233,7 @@
     else if (location.hash === "#purposes") { $("#openParties").click(); switchList("purposes"); }
     else if (location.hash === "#refs") $("#openRefs").click();
     else if (location.hash === "#stats") $("#openStats").click();
+    else if (location.hash === "#reconcile") openReconcile();
   };
   window.addEventListener("hashchange", fromHash);
   fromHash();
