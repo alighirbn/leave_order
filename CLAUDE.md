@@ -501,7 +501,7 @@ regular (استناد الأمر الوزاري، مدير القسم)، sick (�
 
 ### القراءة الصوتية (Piper + الصوت العراقي أونلاين)
 - **تجربة 2026-11-27 (طلب المستخدم، وقال: إذا ما عجبه تُحذف ويرجع الحال كما كان):** `core/online_tts.py` (edge-tts 7.3.1، مثبّت بـ pip وليس في `requirements.txt`/`wheels`
-  حتى لا يكسر التثبيت بلا إنترنت؛ بدونه يعمل المحلي وحده). بوجود الإنترنت `/api/tts` يرجع MP3 بصوت `ar-IQ-BasselNeural` (أو `RanaNeural`)، وعند أي خطأ «كريم» WAV
+  حتى لا يكسر التثبيت بلا إنترنت؛ بدونه يعمل المحلي وحده). بوجود الإنترنت `/api/tts` يرجع MP3 بصوت `ar-IQ-RanaNeural` (اختيار المستخدم 2026-11-27؛ أو `BasselNeural`)، وعند أي خطأ «كريم» WAV
   ويبقى على المحلي `DOWN_FOR`=60ث. ذاكرة لكل جملة + تجهيز الجمل الثابتة بالخلفية (`prewarm_async`، ينتظر الطلبات الحية `Narrator.live`). جملة جديدة ≈ 1.3–2.5ث.
   الإعدادات: `settings.json` `tts_online` (`edge`|`off`)، `tts_online_voice`، `tts_online_rate` (+15%). سجل `[tts:online|local]`.
   **للإزالة:** `tts_online: "off"` يكفي؛ أو احذف `core/online_tts.py` وسطر `OnlineVoice` و`audio()` في `Narrator` (يرجع `/api/tts` إلى `wav`)، و`pip uninstall edge-tts`.
