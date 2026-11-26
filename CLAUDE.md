@@ -500,7 +500,11 @@ regular (استناد الأمر الوزاري، مدير القسم)، sick (�
   وحدث `say` جديد يسد المايك أيضاً. كل جلسة مايك تحفظ رقم السؤال (`state.qid`، يزيد مع كل `await`) ونتيجتها تُهمل إذا تغيّر السؤال (Google والمحلي).
 
 ### القراءة الصوتية (Piper)
-- اختيار المستخدم: صوت «كريم» المحلي، لا أصوات أونلاين. `POST /api/tts` ← WAV من `Narrator` (يلف `voice.Speaker` مع تشكيل text2tashkeel). `--no-tts` لتعطيله.
+- اختيار المستخدم: أصوات محلية فقط، لا أصوات أونلاين (جُرّب edge-tts العراقي 2026-11-27 ورُفض: «فاشل»، وأُرجع بـ git revert).
+- **صوتان محليان** (`paths.PIPER_VOICES`): «كريم» `ar_JO-kareem-medium` (ذكر، الافتراضي) و«Dii» `models/dii_ar.onnx` (بنت، `OpenVoiceOS/phoonnx_ar-SA_dii_espeak`،
+  VITS متوافق مع Piper، إعداده `dii_ar.piper.json` منسوخ باسم `dii_ar.onnx.json`؛ رخصة CC BY-NC-ND 4.0؛ نفس السرعة تقريباً). الاختيار: `settings.json` `tts_voice`
+  (`kareem`|`dii`، `voice.voice_id`)، أو **قائمة الصوت بالويب** بجانب زر القراءة (`#voiceSel`، `GET /api/tts/voices`، `POST /api/tts/voice {voice}`):
+  `Narrator.switch` يحفظ الإعداد (`voice.set_voice_id`) ويحمّل الصوت الجديد بالخلفية، والقديم يقرأ حتى يسخن الجديد (`stopped` يوقف تجهيزه). بلا إعادة تشغيل. `POST /api/tts` ← WAV من `Narrator` (يلف `voice.Speaker` مع تشكيل text2tashkeel). `--no-tts` لتعطيله.
   صوت المتصفح احتياط فقط (ويندوز هنا ما بيه أي صوت عربي، فقط Zira الإنجليزي).
 - **القراءة جملةً جملة** (`web_server.split_sentences` = `splitSentences` في app.js: بعد ؟ ! : أو نقطة تنهي كلمة، و«م.م.» ما تتقطع):
   الجملة الأولى تُقرأ فوراً والتالية تتولّد أثناءها. التجهيز المسبق بالجمل (`FIXED_PROMPTS` + بدايات الأسئلة المتغيرة مثل «وصفها المحفوظ:»)،

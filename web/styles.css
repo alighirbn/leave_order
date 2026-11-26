@@ -1115,3 +1115,18 @@ html[data-theme="dark"] .paper { background: #f6f2ea; }
 .stats-body > * { flex-shrink: 0; }
 .stats-body[hidden] { display: none; }
 .stats-body > .filter-bar { flex: 0 0 auto; }
+
+/* قائمة صوت القراءة (كريم / Dii) بجانب زر القراءة */
+.voice-sel {
+  height: 40px; max-width: 140px;
+  padding: 0 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit; font-size: 13px;
+  cursor: pointer;
+}
+.voice-sel:hover, .voice-sel:focus { color: var(--text); border-color: var(--line-strong); outline: none; }
+.voice-sel[hidden] { display: none; }
+@media (max-width: 600px) { .voice-sel { max-width: 96px; font-size: 12px; } }

@@ -132,19 +132,26 @@ class Narrator:
             self._first.wait(90); fn()
         threading.Thread(target=run, daemon=True).start()
 
-    def load_async(self):
+    def load_async(self, vid=None):
+        """يحمّل صوت القراءة (vid من PIPER_VOICES، الافتراضي المختار بالإعدادات). عند التبديل يبقى القديم يقرأ حتى يجهز الجديد."""
+        from core.voice import voice_id
+        self.voice_id = vid or voice_id()
+        self.switching = vid is not None
+
         def run():
             try:
-                from core.voice import Speaker, FIXED_PROMPTS
-                sp = Speaker(True)
+                from core.voice import Speaker, FIXED_PROMPTS, voice_path
+                sp = Speaker(True, piper_model=str(voice_path(self.voice_id)))
                 if not sp.voice:
                     raise RuntimeError("Piper غير متاح: " + sp.name)
-                self.sp = sp
-                # تسخين + أول ما يُقال عند فتح الصفحة، قبل أي شي ثاني
+                # تسخين + أول ما يُقال عند فتح الصفحة، قبل أي شي ثاني (والصوت القديم يقرأ لحد ما يخلص)
                 for t in FIXED_PROMPTS[:2]:
                     for x in split_sentences(t):
                         sp._synth(x)
-                print("  [tts] reading voice ready" + ("" if sp.tashkeel else " (no tashkeel)"), flush=True)
+                old, self.sp, self.error = self.sp, sp, None
+                if old is not None: old.stopped = True
+                self.switching = False
+                print(f"  [tts] reading voice ready: {self.voice_id}" + ("" if sp.tashkeel else " (no tashkeel)"), flush=True)
                 self._first.set()
                 # الأسئلة الثابتة تُجهَّز مسبقاً جملةً جملة (المتصفح يطلب الصوت بالجمل) فتُقرأ فوراً
                 lead = [f"{a}:" for a in ("وصفه المحفوظ", "وصفها المحفوظ", "اختصاصه المحفوظ", "اختصاصها المحفوظ",
@@ -153,12 +160,28 @@ class Narrator:
                 sents = list(dict.fromkeys(lead + [x for t in FIXED_PROMPTS for x in split_sentences(t)]))
                 sp.prewarm(sents, on_done=lambda n, dt: print(f"  [tts] {n} fixed sentences prepared ({dt:.0f}s)", flush=True))
             except Exception as e:
-                self.error = str(e)
-                print("  [tts] " + self.error, flush=True)
+                self.switching = False
+                if self.sp is None: self.error = str(e)       # التبديل الفاشل يبقي الصوت القديم
+                print("  [tts] " + str(e), flush=True)
             finally:
                 self.ready.set()
                 self._first.set()
         threading.Thread(target=run, name="piper-load", daemon=True).start()
+
+    def voices(self):
+        from core.paths import PIPER_VOICES
+        return {"current": getattr(self, "voice_id", "kareem"), "loading": bool(getattr(self, "switching", False)),
+                "voices": [{"id": k, "label": lab} for k, (lab, path) in PIPER_VOICES.items() if path.exists()]}
+
+    def switch(self, vid):
+        from core.paths import PIPER_VOICES
+        from core.voice import set_voice_id
+        if vid not in PIPER_VOICES or not PIPER_VOICES[vid][1].exists():
+            raise ValueError("صوت غير موجود")
+        set_voice_id(vid)
+        if vid != getattr(self, "voice_id", None):
+            print(f"  [tts] switching voice -> {vid}", flush=True)
+            self.load_async(vid)
 
     def wav(self, text):
         self.ready.wait(120)
@@ -632,6 +655,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"sections": refs.get_all()})
         if path == "/api/archive":
             return self._json(list_archive(arg("q"), arg("from"), arg("to")))
+        if path == "/api/tts/voices":              # قائمة أصوات القراءة (كريم، Dii) والمختار
+            return self._json(NARRATOR.voices() if NARRATOR else {"current": "", "loading": False, "voices": []})
         if path == "/api/voice":
             return self._json(TRANSCRIBER.status() if TRANSCRIBER else {"ready": False, "loading": False, "error": "معطّل"})
         if path.startswith("/api/file/"):
@@ -653,6 +678,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/transcribe":                # جسم الطلب ملف صوت (ليس JSON)
             return self._transcribe()
         data = self._body()
+        if path == "/api/tts/voice":               # تبديل صوت القراءة (يُحفظ في settings.json، بلا إعادة تشغيل)
+            if NARRATOR is None:
+                return self._json({"ok": False, "error": "القراءة الصوتية معطّلة"}, 503)
+            try:
+                NARRATOR.switch(str(data.get("voice") or ""))
+            except ValueError as e:
+                return self._json({"ok": False, "error": str(e)}, 400)
+            return self._json({"ok": True, **NARRATOR.voices()})
         if path == "/api/tts":
             text = str(data.get("text") or "").strip()[:600]
             if not text or NARRATOR is None:

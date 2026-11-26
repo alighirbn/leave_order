@@ -8,7 +8,35 @@ from core.constants import SAMPLE_RATE, TYPE_Q
 from core.data import load_data
 from core.dialog import QUESTIONS, TYPED_Q
 from core.admin_orders import g
-from core.paths import WHISPER_DEFAULT, PIPER_DEFAULT
+from core.paths import WHISPER_DEFAULT, PIPER_DEFAULT, PIPER_VOICES, SETTINGS_FILE
+
+
+def voice_id():
+    """صوت القراءة المختار (settings.json «tts_voice»)؛ غير الموجود ← كريم."""
+    import json
+    try:
+        v = json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).get("tts_voice", "kareem")
+    except Exception:
+        v = "kareem"
+    return v if v in PIPER_VOICES and PIPER_VOICES[v][1].exists() else "kareem"
+
+
+def voice_path(vid=None):
+    return PIPER_VOICES[vid or voice_id()][1]
+
+
+def set_voice_id(vid):
+    """يحفظ الصوت المختار في settings.json (كتابة ذرية) — من قائمة الصوت بالويب."""
+    import json, os, tempfile
+    s = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    s["tts_voice"] = vid
+    fd, tmp = tempfile.mkstemp(prefix=".settings.", suffix=".tmp", dir=SETTINGS_FILE.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(json.dumps(s, ensure_ascii=False, indent=2) + "\n")
+        os.replace(tmp, SETTINGS_FILE)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
 
 FIXED_PROMPTS = [
     "مرحباً. تستطيع أن تقول في أي وقت: رجوع، إعادة، أو إلغاء.",
@@ -55,7 +83,7 @@ class Speaker:
         if not enabled:
             return
         from pathlib import Path
-        pm = Path(piper_model) if piper_model else PIPER_DEFAULT
+        pm = Path(piper_model) if piper_model else voice_path()
         if pm.exists():
             if importlib.util.find_spec("piper"):
                 self.piper, self.name = str(pm), f"Piper ({pm.name})"
@@ -129,6 +157,8 @@ class Speaker:
         def run():
             t0 = time.time()
             for t in texts:
+                if getattr(self, "stopped", False):   # تبدّل الصوت (قائمة الصوت بالويب): لا داعي لإكمال تجهيز القديم
+                    return
                 while self.live:              # السؤال اللي المستخدم ينتظره له الأولوية
                     time.sleep(0.05)
                 try:

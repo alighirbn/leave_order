@@ -784,6 +784,39 @@
     autoMicBtn.title = state.autoMic ? "إيقاف تشغيل المايك تلقائياً بعد كل سؤال" : "تشغيل المايك تلقائياً بعد كل سؤال";
   }
 
+  // قائمة صوت القراءة (كريم / Dii): تُحفظ في settings.json ويتبدل الصوت بلا إعادة تشغيل الخادم
+  const voiceSel = $("#voiceSel");
+  async function loadVoices() {
+    if (!voiceSel) return;
+    try {
+      const r = await (await fetch("/api/tts/voices", { cache: "no-store" })).json();
+      const list = r.voices || [];
+      voiceSel.innerHTML = "";
+      list.forEach((v) => {
+        const o = document.createElement("option");
+        o.value = v.id; o.textContent = "🔊 " + v.label;
+        voiceSel.appendChild(o);
+      });
+      voiceSel.value = r.current || "";
+      voiceSel.hidden = list.length < 2;
+    } catch { voiceSel.hidden = true; }
+  }
+  if (voiceSel) {
+    voiceSel.addEventListener("change", async () => {
+      const label = voiceSel.selectedOptions[0] ? voiceSel.selectedOptions[0].textContent.replace("🔊 ", "") : "";
+      try {
+        const res = await fetch("/api/tts/voice", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ voice: voiceSel.value }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.ok === false) throw new Error(data.error || "تعذر تغيير الصوت");
+        stopSpeaking();
+        toast(`صوت القراءة: ${label} (يجهز خلال ثوانٍ)`);
+      } catch (err) { toast(err.message); loadVoices(); }
+    });
+    loadVoices();
+  }
+
   if (ttsBtn) {
     ttsBtn.addEventListener("click", () => {
       state.tts = !state.tts;
