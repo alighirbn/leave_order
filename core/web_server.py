@@ -125,9 +125,6 @@ class Narrator:
         self.sp, self.error = None, None
         self.ready = threading.Event()
         self._first = threading.Event()        # الصوت جاهز للقراءة الفورية (بعد التسخين وأول سؤالين)
-        self.live = 0                          # طلبات قراءة جارية (التجهيز بالخلفية ينتظرها)
-        from core.online_tts import OnlineVoice
-        self.online = OnlineVoice()            # الصوت العراقي أونلاين (edge-tts)، والمحلي عند انقطاع النت
 
     def on_first_ready(self, fn):
         """ينفّذ fn لما يجهز الصوت للقراءة (أو يفشل) — لفتح المتصفح وتحميل whisper بعده."""
@@ -135,20 +132,7 @@ class Narrator:
             self._first.wait(90); fn()
         threading.Thread(target=run, daemon=True).start()
 
-    @staticmethod
-    def fixed_sentences():
-        from core.voice import FIXED_PROMPTS
-        lead = [f"{a}:" for a in ("وصفه المحفوظ", "وصفها المحفوظ", "اختصاصه المحفوظ", "اختصاصها المحفوظ",
-                "مكان دوامه المحفوظ", "مكان دوامها المحفوظ", "مدرسته المحفوظة", "مدرستها المحفوظة", "جهة الملاك",
-                "فئته حسب وصفه المحفوظ", "فئتها حسب وصفها المحفوظ", "المعاينة", "الملف")]   # بدايات الأسئلة المتغيرة
-        return list(dict.fromkeys(lead + [x for t in FIXED_PROMPTS for x in split_sentences(t)]))
-
     def load_async(self):
-        if self.online.enabled:                # الأونلاين لا ينتظر Piper: أول الجمل ثم الباقي
-            from core.voice import FIXED_PROMPTS
-            first = [x for t in FIXED_PROMPTS[:2] for x in split_sentences(t)]
-            self.online.prewarm_async(list(dict.fromkeys(first + self.fixed_sentences())), busy=lambda: self.live > 0)
-
         def run():
             try:
                 from core.voice import Speaker, FIXED_PROMPTS
@@ -163,7 +147,10 @@ class Narrator:
                 print("  [tts] reading voice ready" + ("" if sp.tashkeel else " (no tashkeel)"), flush=True)
                 self._first.set()
                 # الأسئلة الثابتة تُجهَّز مسبقاً جملةً جملة (المتصفح يطلب الصوت بالجمل) فتُقرأ فوراً
-                sents = self.fixed_sentences()
+                lead = [f"{a}:" for a in ("وصفه المحفوظ", "وصفها المحفوظ", "اختصاصه المحفوظ", "اختصاصها المحفوظ",
+                        "مكان دوامه المحفوظ", "مكان دوامها المحفوظ", "مدرسته المحفوظة", "مدرستها المحفوظة", "جهة الملاك",
+                        "فئته حسب وصفه المحفوظ", "فئتها حسب وصفها المحفوظ", "المعاينة", "الملف")]   # بدايات الأسئلة المتغيرة
+                sents = list(dict.fromkeys(lead + [x for t in FIXED_PROMPTS for x in split_sentences(t)]))
                 sp.prewarm(sents, on_done=lambda n, dt: print(f"  [tts] {n} fixed sentences prepared ({dt:.0f}s)", flush=True))
             except Exception as e:
                 self.error = str(e)
@@ -172,17 +159,6 @@ class Narrator:
                 self.ready.set()
                 self._first.set()
         threading.Thread(target=run, name="piper-load", daemon=True).start()
-
-    def audio(self, text):
-        """(بيانات، نوع، المصدر): الصوت العراقي أونلاين إن أمكن، وإلا «كريم» المحلي (WAV)."""
-        self.live += 1
-        try:
-            mp3 = self.online.mp3(text) if self.online.enabled else None
-            if mp3:
-                return mp3, "audio/mpeg", "online"
-            return self.wav(text), "audio/wav", "local"
-        finally:
-            self.live -= 1
 
     def wav(self, text):
         self.ready.wait(120)
@@ -682,11 +658,10 @@ class Handler(BaseHTTPRequestHandler):
             if not text or NARRATOR is None:
                 return self._json({"ok": False, "error": "القراءة الصوتية غير متاحة"}, 503)
             try:
-                t0 = time.time()
-                cached = text in NARRATOR.online.cache or (NARRATOR.sp is not None and text in NARRATOR.sp.cache)
-                data, mime, src = NARRATOR.audio(text)
-                sys.stderr.write(f"[tts:{src}] {time.time() - t0:.2f}s {'(جاهز)' if cached else ''} «{text[:40]}»\n")
-                return self._send(200, data, mime)
+                t0 = time.time(); cached = NARRATOR.sp is not None and text in NARRATOR.sp.cache
+                wav = NARRATOR.wav(text)
+                sys.stderr.write(f"[tts] {time.time() - t0:.2f}s {'(جاهز)' if cached else ''} «{text[:40]}»\n")
+                return self._send(200, wav, "audio/wav")
             except Exception as e:
                 return self._json({"ok": False, "error": str(e)}, 503)
         if path == "/api/session":
