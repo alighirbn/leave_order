@@ -44,5 +44,6 @@
       "name": "علي عمران موسى"
     }
   ],
-  "tts_voice": "dii"
+  "tts_voice": "dii",
+  "tts_speed_dii": 1.3
 }

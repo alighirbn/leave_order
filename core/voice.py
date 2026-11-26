@@ -119,13 +119,15 @@ class Speaker:
         except Exception as ex:
             P(f"⚠ تعذر تحميل Piper داخل البرنامج، سيعمل بالطريقة الأبطأ: {ex}")
 
-    @staticmethod
-    def speed():
-        """سرعة القراءة من settings.json («tts_speed»: 1 عادي، 1.3 أسرع، 0.9 أبطأ)."""
+    def speed(self):
+        """سرعة القراءة من settings.json («tts_speed»: 1 عادي، 1.3 أسرع، 0.9 أبطأ).
+        لكل صوت سرعته إن وُجدت: «tts_speed_dii» / «tts_speed_kareem» (Dii أبطأ بطلب المستخدم 2026-11-27)."""
         import json
         from core.paths import SETTINGS_FILE
+        vid = next((k for k, (_, p) in PIPER_VOICES.items() if str(p) == str(self.piper)), "")
         try:
-            v = float(json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).get("tts_speed", 1.0))
+            s = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+            v = float(s.get(f"tts_speed_{vid}", s.get("tts_speed", 1.0)))
         except Exception:
             v = 1.0
         return min(max(v, 0.5), 2.0)
