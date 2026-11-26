@@ -205,5 +205,18 @@ for t_, e in [("5", "الخامسة"), ("خمسة", "الخامسة"), ("الخ�
               ("الدرجة الثالثة", "الثالثة"), ("٣", "الثالثة"), ("عاشره", "العاشرة"), ("11", "11")]:
     check("الدرجة", t_, parse_ordinal(t_).value, e)
 
+# ---------------- قراءة الإدخالات قبل الاعتماد ----------------
+from core.dialog import spell_digits, spoken_dates, readback, readback_items
+from core.parsers import Parsed as _P
+check("القراءة", "52608", spell_digits("52608"), "خمسة اثنان ستة صفر ثمانية")
+check("القراءة", "2608", spell_digits("2608"), "اثنان ستة صفر ثمانية")
+check("القراءة", "1/19/344", spell_digits("1/19/344"), "واحد شارحة واحد تسعة شارحة ثلاثة أربعة أربعة")
+check("القراءة", "الخميس 26/11/2026", spoken_dates("الخميس 26/11/2026"), "الخميس 26 تشرين الثاني 2026")
+_A = {"person": _P("ok", {"name": "س"}, "س"), "gender": _P("ok", True, "أنثى"), "staff": _P("ok", "literacy", "ملاك", auto=True),
+      "prev_ref": _P("ok", "52608 في 20/10/2026", "52608 في 20/10/2026"), "note": _P("ok", None, "تخطي"), "days": _P("ok", 4, "4")}
+check("القراءة", "الحقول", [k for k, _ in readback_items(_A)], ["person", "prev_ref", "days"])
+check("القراءة", "النص", readback(readback_items(_A))[1].split(". ", 2)[2],
+      "رقم الأمر السابق، خمسة اثنان ستة صفر ثمانية، بتاريخ 20 تشرين الاول 2026. عدد الأيام، 4.")
+
 print(f"{total} حالة، المشاكل: {bad}")
 sys.exit(1 if bad else 0)

@@ -43,6 +43,47 @@ PERSON_DEPENDENTS = {"person": ("gender", "job_desc", "staff", "specialty", "fro
                      "deputy": ("deputy_gender",)}
 
 
+# ---------------- قراءة الإدخالات قبل الاعتماد (يراجعها المستخدم مع الأوليات) ----------------
+READBACK_INTRO = "قبل الاعتماد، راجع الإدخالات مع الأوليات."
+READBACK_SKIP = {"gender", "deputy_gender", "job_desc", "specialty", "signer"}   # من بيانات الشخص لا من الأوليات
+_DIGIT_WORDS = ["صفر", "واحد", "اثنان", "ثلاثة", "أربعة", "خمسة", "ستة", "سبعة", "ثمانية", "تسعة"]
+_DATE_RE = re.compile(r"(?<!\d)(\d{1,2})/(\d{1,2})/(\d{4})(?!\d)")
+
+
+def spoken_dates(s):
+    """«20/10/2026» ← «20 تشرين الأول 2026» (الصوت يقرأ الشارحات أرقاماً متلاصقة)."""
+    from core.parsers import MONTHS
+    return _DATE_RE.sub(lambda m: f"{int(m[1])} {MONTHS[int(m[2])][0]} {m[3]}" if 1 <= int(m[2]) <= 12 else m[0], s)
+
+
+def spell_digits(s):
+    """«52608» ← «خمسة اثنان ستة صفر ثمانية»: الرقم الطويل يُسمع رقماً رقماً فيظهر الناقص (2608)."""
+    s = re.sub(r"\d+", lambda m: " ".join(_DIGIT_WORDS[int(c)] for c in m.group()), s)
+    return re.sub(r"\s*/\s*", " شارحة ", s).strip()
+
+
+def readback(items):
+    """[(حقل، القيمة المعروضة)] ← (نص للعرض، نص للقراءة). أرقام الكتب والبطاقة رقماً رقماً، والتواريخ بأسماء الأشهر."""
+    shown, spoken = [READBACK_INTRO], [READBACK_INTRO]
+    for k, v in items:
+        lab = FIELD_LABELS.get(k, k)
+        shown.append(f"• {lab}: {v}")
+        if k in TYPED_Q or k == "national_id":
+            num, sep, rest = v.partition(" في ")
+            sv = spell_digits(num) + (f"، بتاريخ {spoken_dates(rest)}" if sep else "")
+        else:
+            sv = spoken_dates(v)
+        spoken.append(f"{lab}، {sv}.")
+    return "\n".join(shown), " ".join(spoken)
+
+
+def readback_items(A):
+    """الإجابات التي أدخلها المستخدم (لا المعتمدة تلقائياً ولا المتخطاة) بترتيب إدخالها."""
+    return [(k, r.display) for k, r in A.items()
+            if isinstance(r, Parsed) and not r.auto and k not in READBACK_SKIP
+            and r.value not in (None, "") and (r.display or "").strip()]
+
+
 def preview_pick(t):
     """جواب المعاينة ← "approve" | BACK | CANCEL | EDIT | None (غير مفهوم)."""
     k = pick_num(t or "", 4)
@@ -784,13 +825,18 @@ class OrdersMixin:
         if ctx["exec"]: self.emit_trace(ctx["exec"])
         self.emit_trace(f"{ctx['signer_name']}  {ctx['signer_title']}".strip()); self.emit_trace("=" * 60)
         who = ans["person"]["name"]
-        return self.preview_menu(f"المعاينة: {ctx['subject']}، {'للمعنية' if ans['person'].get('gender') == 'f' else 'للمعني'} {who}، والتوقيع {ctx['signer_title']}.")
+        return self.preview_menu(f"المعاينة: {ctx['subject']}، {'للمعنية' if ans['person'].get('gender') == 'f' else 'للمعني'} {who}، والتوقيع {ctx['signer_title']}.", A)
 
-    def preview_menu(self, intro):
-        """قائمة المعاينة (الطرفية والصوت): يرجع approve | BACK | CANCEL | EDIT."""
-        tries = 0
+    def preview_menu(self, intro, A=None):
+        """قائمة المعاينة (الطرفية والصوت): يرجع approve | BACK | CANCEL | EDIT.
+        A: تُقرأ الإدخالات أولاً للمراجعة مع الأوليات، و«إعادة» تعيد قراءتها."""
+        tries, rb = 0, readback(readback_items(A)) if A else None
         while True:
-            self.say((intro + " " + PREVIEW_SAY) if tries == 0 else PREVIEW_SAY)
+            if tries == 0 and rb:
+                self.emit_trace(rb[0])
+                self.say(rb[1] + " " + PREVIEW_SAY)
+            else:
+                self.say((intro + " " + PREVIEW_SAY) if tries == 0 else PREVIEW_SAY)
             self.emit_trace(PREVIEW_MENU)
             t = self.listen(HINT_YN, silence=0.8)
             if (t or "").startswith("__person__:"):          # حُفظت بيانات الموظف (نافذة الويب): يُعاد تحميله
@@ -798,6 +844,8 @@ class OrdersMixin:
             if t: self.emit_trace(f"   سمعت: «{t}»")
             r = preview_pick(t)
             if r: return r
+            if loose_command(t or "", ["repeat"]):
+                tries = 0; continue
             tries += 1
 
     def choose_edit(self, keys, A):

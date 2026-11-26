@@ -17,7 +17,7 @@ from urllib.parse import quote, unquote, urlparse, parse_qs
 
 from core.choices import pick_num
 from core.leave import CATEGORIES, build_body, cat_label, duration_words, signer_for, at_place
-from core.dialog import STAFF_LABEL, preview_pick, read_answers
+from core.dialog import STAFF_LABEL, preview_pick, read_answers, readback, readback_items
 from core import people as PEOPLE
 from core.assistant import Assistant, spoken_date
 from core.data import load_data
@@ -303,10 +303,12 @@ class Session:
         self.inbox.put(None)
 
     # ---- تُستدعى من خيط الحوار ----
-    def ask(self, prompt="", hint="", options=None, typed=False):
+    def ask(self, prompt="", hint="", options=None, typed=False, speech=None):
+        """speech: نص القراءة إذا اختلف عن المعروض (قراءة الإدخالات: الأرقام رقماً رقماً)."""
         options = options or []
         if prompt:
-            self.push("say", text=prompt, options=options, mode="typed" if typed else "normal")
+            extra = {"speech": speech} if speech else {}
+            self.push("say", text=prompt, options=options, mode="typed" if typed else "normal", **extra)
         with self.cond:
             self.awaiting = True
             self.hint = hint or ""
@@ -404,15 +406,28 @@ class WebAssistant(Assistant):
         return "no"
 
     # ---- المعاينة ----
-    def _preview_choice(self):
+    def _preview_choice(self, A=None):
+        """A: تُقرأ الإدخالات قبل سؤال الاعتماد (برسالة واحدة حتى لا يقطع السؤالُ القراءة)، و«إعادة القراءة» تعيدها."""
         opts = [_opt("اعتماد وحفظ", 1), _opt("رجوع للتعديل", 2), _opt("إلغاء", 3), _opt("تعديل حقل", 4)]
+        rb = readback(readback_items(A)) if A else None
+        if rb: opts.append(_opt("إعادة القراءة", "إعادة القراءة"))
+        read = bool(rb)
         for _ in range(8):
-            t = self.session.ask("هل نعتمد هذا الأمر ونحفظه؟", "اعتماد، رجوع، تعديل حقل، أو إلغاء", options=opts)
+            q = "هل نعتمد هذا الأمر ونحفظه؟"
+            if read:
+                t = self.session.ask(rb[0] + "
+
+" + q, "اعتماد، رجوع، تعديل حقل، أو إلغاء", options=opts, speech=rb[1] + " " + q)
+            else:
+                t = self.session.ask(q, "اعتماد، رجوع، تعديل حقل، أو إلغاء", options=opts)
+            read = False
             if (t or "").startswith("__person__:"):         # نافذة «بيانات الموظف» حفظت التعديل: الحوار يعيد تحميله
                 return ("person", t.split(":", 1)[1].strip())
             r = preview_pick(t)
             if r:
                 return r
+            if rb and loose_command(t or "", ["repeat"]):
+                read = True; continue
             self.say("اختر: اعتماد للحفظ، أو رجوع للتعديل، أو تعديل حقل، أو إلغاء.")
         return BACK
 
@@ -433,7 +448,7 @@ class WebAssistant(Assistant):
             meta.append(f"المعاون: {kw['deputy_name']}")
         self.session.push("preview", title="معاينة أمر الإجازة الاعتيادية", body=body,
                           meta=meta, kind="leave", person=self.person_card(A, "name"))
-        return self._preview_choice()
+        return self._preview_choice(A)
 
     def preview_o(self, ids, A):
         ans, sg = self.build_ans(A)
@@ -450,7 +465,7 @@ class WebAssistant(Assistant):
             meta.insert(2, f"الملاك: {STAFF_LABEL[ans['staff']]}")
         self.session.push("preview", title="معاينة الأمر", body=body, meta=meta,
                           kind="orders", signer=signer, person=self.person_card(A))
-        return self._preview_choice()
+        return self._preview_choice(A)
 
     # ---- الحفظ ----
     def save(self, A):

@@ -339,7 +339,7 @@ class Assistant(OrdersMixin):
                   f"والتوقيع {signer_for(kw['days'], date.today())[1]}"]
         if "deputy_name" in kw:
             parts.append(f"والمعاون {kw['deputy_name']}")
-        return self.preview_menu("المعاينة: " + "، ".join(parts) + ".")
+        return self.preview_menu("المعاينة: " + "، ".join(parts) + ".", A)
 
     def save(self, A):
         kw = self.build_kwargs(A)

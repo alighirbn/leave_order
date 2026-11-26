@@ -421,7 +421,7 @@
         if (listening || rec || recognizer) abortListening();   // لا نسجّل صوت القراءة أبداً
         addMessage("assistant", ev.text || "", ev);
         setOptions(ev.options || []);
-        speak(ev.text || "");
+        speak(ev.speech || ev.text || "", !!ev.speech);   // speech: قراءة الإدخالات (طويلة، والأرقام رقماً رقماً)
         break;
       }
       case "await": {
@@ -733,8 +733,8 @@
 
   /* القراءة جملةً جملة: الجملة الأولى تبدأ أول ما تجهز (~ثلث ثانية) والتالية تتولّد أثناء قراءتها،
      بدل انتظار توليد السؤال كله. */
-  async function speak(text) {
-    if (!state.tts || !text || text.length > 420) return;
+  async function speak(text, long = false) {
+    if (!state.tts || !text || (text.length > 420 && !long)) return;
     stopSpeaking();
     const my = ++ttsSeq;
     ttsBusy = true;
