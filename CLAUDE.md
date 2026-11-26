@@ -216,7 +216,7 @@ schools (مدرسة) ثم centers (مركز) ثم الأخرى، ويُحفظ م
 - `followup_preamble`: ديباجة الانفكاك/المباشرة (بناءً على الأمر المرقم...).
 - `exec` + `exec_rank`: عبارة التنفيذ؛ عند الدمج يؤخذ الأعلى رتبة.
 - `signers`: dept (مدير القسم، الاسم `DEPT_BY_DATE` من settings/dept_heads)، dg (المدير العام، الاسم `DG_BY_DATE`)، dg_acting (ء. المدير العام).
-- `copies` + `copies_order`: «نسخة منه إلى»؛ `AUTO_ADMINS` تصبح إدارة المدرسة/المركز/كليهما حسب أنواع الأماكن، و`AUTO_STAFF` حسب جهة الملاك (`staff_copies`).
+- `copies` + `copies_order`: «نسخة منه إلى»؛ `AUTO_ADMINS` تصبح سطر الإدارة **باسم المكان صراحة** (انظر `_admins`)، و`AUTO_STAFF` حسب جهة الملاك (`staff_copies`).
 - `fields`: أسئلة الحقول وأنواعها.
 - `clauses`: كل نوع أمر. المفاتيح: `title, kind (order|followup), aliases, basis, exec, signer, copies, text, ask, ask_opt, defaults`،
   واختيارياً `solo` (لا يُدمج)، `variant_field` + `variants` (متغيّرات)، `subject`، `signer_by_days`.
@@ -224,7 +224,9 @@ schools (مدرسة) ثم centers (مركز) ثم الأخرى، ويُحفظ م
 **قواعد المحرك**: لا يُدمج `order` مع `followup` (ولا مع `letter`). `note` يُضاف لآخر فقرة فقط. الحقول المشتقة (`DERIVED`) لا تُسأل:
 `who, who_named, who_nisab, who_prev, days_text, person, admin_ref, min_ref`. إن كان استناد `request` موجوداً
 يصبح `who` = «الموما اليه اعلاه». `prev_for` يُفعّل إذا كان الأمر السابق «إجازة».
-`_admins`: مكانان مختلفان من نفس النوع ← «إدارة المدارس/المراكز»؛ يرجع None (فلا تُطبع نسخة الإدارة) إذا لم يوجد مكان نوعه مدرسة أو مركز.
+`_admins` (طلب المستخدم 2026-11-26؛ كان «إدارة المدرسة في الأعلى» وهي صيغة 187 سطراً من السامبلز مقابل 42 بالاسم): «إدارة مدرسة (X) للعلم مع التقدير.»، ومكانان مختلفان
+«إدارة مركز (X)/ مدرسة (Y) …» (كنموذج الحيرة/ضياء العلم)؛ `admins_start`/`admins_tail` تستبدلان «للعلم مع التقدير.»؛ يرجع None إذا لم يوجد مكان نوعه مدرسة أو مركز.
+الإجازة الاعتيادية: `leave.copies_for(..., place)` بالاسم كذلك (بلا اسم يبقى «في الأعلى»).
 
 **إضافة نوع أمر جديد = إضافة clause في `orders_spec.json` فقط** (+ سؤال في `dialog.QUESTIONS` إن كان الحقل جديداً،
 وإضافته إلى `dialog.ORDER`)، ثم تشغيل الاختبارات.

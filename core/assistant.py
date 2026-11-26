@@ -318,7 +318,7 @@ class Assistant(OrdersMixin):
             sname, stitle = signer_for(days, date.today()) if days else ("", "")
             self.show_draft({"kind": "leave", "subject": "إجازة اعتيادية", "preamble": "", "paras": [body], "exec": "",
                              "signer_name": sname, "signer_title": stitle,
-                             "copies": copies_for(cat, val("staff"), (place or {}).get("kind") or "مدرسة") if cat else [],
+                             "copies": copies_for(cat, val("staff"), (place or {}).get("kind") or "مدرسة", (place or {}).get("name") or "") if cat else [],
                              "current": current, "labels": FIELD_LABELS})
         except Exception as e:                 # المسودة للعرض فقط
             sys.stderr.write(f"[draft] {type(e).__name__}: {e}\n")

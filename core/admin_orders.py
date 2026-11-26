@@ -380,12 +380,16 @@ def leave_days_text(n):
 
 
 def _admins(places):
-    kinds = {p["kind"] for p in places if isinstance(p, dict) and p.get("kind")} & {"مدرسة", "مركز"}
-    if not kinds: return None           # لا مدرسة ولا مركز (موظف في القسم): لا نسخة لإدارة
-    n = len({p["name"] for p in places if isinstance(p, dict) and p.get("kind") in kinds})   # أماكن مختلفة
-    if kinds == {"مدرسة"}: return ("إدارة المدارس" if n > 1 else "إدارة المدرسة") + " في الأعلى للعلم مع التقدير."
-    if kinds == {"مركز"}:  return ("إدارة المراكز" if n > 1 else "إدارة المركز") + " في الأعلى للعلم مع التقدير."
-    return "إدارتي المدرسة والمركز في الأعلى للعلم مع التقدير."
+    """سطر الإدارة باسم المكان صراحة (طلب المستخدم 2026-11-26، كنماذج «إدارة مدرسة (الانجم الزاهرة…)»):
+    «إدارة مدرسة (X) للعلم مع التقدير.»، ومكانان «إدارة مركز (X)/ مدرسة (Y) …» (كنموذج الحيرة/ضياء العلم).
+    None إذا لا مدرسة ولا مركز (موظف في القسم): لا نسخة لإدارة."""
+    seen = []
+    for p in places:
+        if isinstance(p, dict) and p.get("kind") in ("مدرسة", "مركز") and p.get("name"):
+            t = f"{p['kind']} ({p['name']})"
+            if t not in seen: seen.append(t)
+    if not seen: return None
+    return "إدارة " + "/ ".join(seen) + " للعلم مع التقدير."
 
 
 def default_signer(ids, ans):

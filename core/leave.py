@@ -66,9 +66,14 @@ def academic_year(d: date) -> str:
     y = d.year if d.month >= s else d.year - 1
     return f"{y}-{y + 1}"
 
-def copies_for(category, staff, place_kind="مدرسة"):
+def copies_for(category, staff, place_kind="مدرسة", place=""):
+    """place: اسم المكان ← «إدارة مدرسة (X) للعلم مع التقدير.» صراحة (طلب المستخدم 2026-11-26)؛ بلا اسم ← «في الأعلى»."""
     c = CATEGORIES[category]
-    admin = (COPY_CENTER if place_kind == "مركز" else COPY_SCHOOL) if c["place"] else None
+    kind = "مركز" if place_kind == "مركز" else "مدرسة"
+    if c["place"] and place:
+        admin = f"إدارة {kind} ({place}) للعلم مع التقدير."
+    else:
+        admin = (COPY_CENTER if place_kind == "مركز" else COPY_SCHOOL) if c["place"] else None
     out = [STAFF_COPY.get(staff or STAFF_DEFAULT[category]), COPY_DEPT, admin, COPY_FILE]
     return [x for x in out if x]
 
@@ -215,7 +220,7 @@ def render(out_path, **kw):
         "body": build_body(**{k: v for k, v in kw.items() if k != "issue_date"}),
         "sign_month": str(issue.month), "sign_year": str(issue.year),
         "signer_name": sname, "signer_title": stitle,
-        "copies": copies_for(kw["category"], kw.get("staff"), kw.get("place_kind") or "مدرسة"),
+        "copies": copies_for(kw["category"], kw.get("staff"), kw.get("place_kind") or "مدرسة", kw.get("place") or ""),
     })
     tpl.save(str(out_path))
     # إجازة يوقّعها مدير القسم: نسختان (صفحتان) تُطبعان على ورقة واحدة بخيار «2 pages per sheet»
