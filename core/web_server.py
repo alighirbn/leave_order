@@ -211,10 +211,12 @@ def pretty_file(name):
 
     kind, person = "إجازة اعتيادية", rest
     # معرّفات الأوامر قد تحتوي شرطة سفلية (release_start، relieve_acting): الأطول أولاً حتى لا يُقرأ release_start كـ release
-    ids_alt = "|".join(re.escape(c) for c in sorted(O.SPEC["clauses"], key=len, reverse=True))
+    legacy = {k: v for k, v in O.SPEC.get("legacy_ids", {}).items() if isinstance(v, dict)}   # ملفات مقاطع وُحّدت (start_principal)
+    titles = {**{k: v["title"] for k, v in legacy.items()}, **{k: c["title"] for k, c in O.SPEC["clauses"].items()}}
+    ids_alt = "|".join(re.escape(c) for c in sorted(titles, key=len, reverse=True))
     m2 = re.match(rf"^((?:{ids_alt})(?:\+(?:{ids_alt}))*)_(.+)$", rest)
     if m2:
-        kind = " و".join(O.SPEC["clauses"][i]["title"] for i in m2.group(1).split("+"))
+        kind = " و".join(titles[i] for i in m2.group(1).split("+"))
         person = m2.group(2)
     person = (person or rest).replace("_", " ").strip() or rest
     return kind, person, when
@@ -542,7 +544,7 @@ def list_archive(q="", frm="", to="", limit=300):
         if not all(t in hay for t in toks):
             continue
         rec = answers.get(p.name)
-        ok_ids = rec is not None and all(i in O.SPEC["clauses"] for i in rec.get("ids") or [])
+        ok_ids = rec is not None and all(i in O.SPEC["clauses"] for i in O.upgrade_ids(rec.get("ids"))[0])
         out.append({"name": p.name, "kind": kind, "person": person, "when": when,
                     "url": "/api/file/" + quote(p.name), "similar": bool(ok_ids)})
     return {"items": out[:limit], "total": len(out)}
@@ -666,7 +668,7 @@ class Handler(BaseHTTPRequestHandler):
                 similar = read_answers(ORDERS).get(name)
                 if similar is None:
                     return self._json({"ok": False, "error": "هذا الأمر قديم: إجاباته غير محفوظة، فلا يمكن عمل أمر مشابه منه."}, 404)
-                if not all(i in O.SPEC["clauses"] for i in similar.get("ids") or []):
+                if not all(i in O.SPEC["clauses"] for i in O.upgrade_ids(similar.get("ids"))[0]):
                     return self._json({"ok": False, "error": "نوع هذا الأمر لم يعد موجوداً."}, 400)
             session = MANAGER.reset(similar)
             return self._json({"ok": True, "started": session.started})

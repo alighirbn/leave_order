@@ -192,7 +192,7 @@ for t_, e in [("قسم الموارد البشريه لجنه احتساب ال�
 for t, e in [("اجازة اعتيادية", ("leave", None)), ("اجازة", ("leave", None)),
              ("اجازة مرضية", ("orders", ["sick_leave"])), ("تكليف", ("orders", ["assign"])),
              ("تكليف ونقل", ("orders", ["assign", "transfer"])), ("اكمال نصاب", ("orders", ["complete_quota"])),
-             ("انفكاك ومباشرة", ("orders", ["release_start"])), ("مباشرة بعد قطع الاجازة", ("orders", ["start"])), ("مباشرة مديرة مدرسة", ("orders", ["start_principal"])),
+             ("انفكاك ومباشرة", ("orders", ["release_start"])), ("مباشرة بعد قطع الاجازة", ("orders", ["start"])), ("مباشرة مديرة مدرسة", ("orders", ["start"])), ("مباشرة مدير", ("orders", ["start"])),
              ("قطع اجازة امومة", ("orders", ["cut_leave"])), ("كلام فارغ", "retry"),
              ("احالة الى مستشفى", ("orders", ["referral"])), ("احاله الى اللجان الطبيه", ("orders", ["referral"])),
              ("احالة الى التقاعد", ("orders", ["retire"])), ("تقاعد", ("orders", ["retire"])),

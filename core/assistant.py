@@ -8,7 +8,7 @@ from core.choices import pick_num, menu_parser
 from core.constants import BACK, CANCEL, HINT_CAT, HINT_DAYS, HINT_DATE, HINT_G, HINT_YN
 from core.dialog import OrdersMixin, EDIT, PERSON_DEPENDENTS, STAFF_LABEL, log_answers
 from core.leave import CATEGORIES, STAFF_DEFAULT, cat_label, render, build_body, duration_words, day_name, signer_for, at_place
-from core.admin_orders import place_text
+from core.admin_orders import place_text, upgrade_ids
 from core.parsers import (
     NameIndex, Parsed, norm, parse_category, parse_command, parse_date,
     parse_days, parse_gender, parse_choice, loose_command, parse_yes_no, MONTHS,
@@ -256,13 +256,17 @@ class Assistant(OrdersMixin):
         """سجل الأرشيف ← (النوع، المقاطع، إجابات). الشخص والمعاون يُحدَّثان من القاعدة الحالية إن وُجدا."""
         from core.dialog import answers_from
         A = answers_from(rec)
+        ids, extra = upgrade_ids(rec.get("ids") or [])        # مقطع قديم وُحّد (مباشرة مدير مدرسة ← مباشرة)
+        for k, v in extra.items():
+            if k not in A: A[k] = Parsed("ok", v, v)
         for k in ("person", "name", "deputy"):
             if k in A and isinstance(A[k].value, dict):
                 r = self.people.match(A[k].value.get("name", ""))
                 if r.status == "ok":
                     A[k].value = r.value
         kind = "leave" if rec.get("kind") == "leave" else "orders"
-        return kind, (rec.get("ids") or None), A
+        self._preset = {}
+        return kind, (ids or None), A
 
     def saved_staff(self, name):
         row = next((p for p in self.data.get("people", []) if p["name"] == name), None)

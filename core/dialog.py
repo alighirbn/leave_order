@@ -370,12 +370,17 @@ class OrdersMixin:
             if len(ids) > 1 and any(O.SPEC["clauses"][i].get("solo") for i in ids):
                 return retry("الإجازة المرضية تُختار وحدها.")
             return Parsed("ok", ("orders", ids), " و".join(O.SPEC["clauses"][i]["title"] for i in ids))
-        return route(text)
+        r = route(text)
+        if r.status in ("ok", "confirm") and r.value[0] == "orders":
+            self._preset = O.alias_preset(text, r.value[1])      # «مباشرة مدير مدرسة» ← صيغة المدير بلا سؤال
+        return r
 
     def choose_type(self):
         """يرجع ('leave', None) أو ('orders', ids) أو (None, None) عند الإلغاء."""
         self.show_draft(None)
+        self._preset = {}
         while True:
+            self._preset = {}
             self.emit_trace("   اكتب رقماً، أو أكثر للدمج مثل 7+6 (الأول هو الأساسي)، أو قل الاسم:")
             for i, (_, lab) in enumerate(TYPE_MENU, 1): self.emit_trace(f"   {i:>2}) {lab}")
             r = self.ask(TYPE_Q, self._type_parser, HINT_TYPE)
@@ -538,7 +543,21 @@ class OrdersMixin:
             if optional: self.emit_trace("    0) تخطي")
             return self.ask(q, lambda t: Parsed("ok", None, "تخطي") if optional and is_skip(t) else parse_national_id(t), None)
         if key == O.SPEC["clauses"][self._ids[0]].get("variant_field"):     # نوع الإجازة، بعد ماذا…
-            vs = [(v["label"], k) for k, v in O.SPEC["clauses"][self._ids[0]]["variants"].items()]
+            cl0 = O.SPEC["clauses"][self._ids[0]]
+            pre = getattr(self, "_preset", {}) or {}
+            if key in pre and not self._editing:            # فُهم من عبارة النوع («مباشرة مدير مدرسة»)
+                return self.auto_answer(FIELD_LABELS.get(key, key), pre[key], pre[key])
+            vs = [(v["label"], k) for k, v in cl0["variants"].items()]
+            if cl0.get("variant_free"):                     # مضمون الأمر السابق: خيار الصيغة الخاصة أو نص حر
+                for i, (lab, _) in enumerate(vs, 1): self.emit_trace(f"   {i}) {lab}")
+                def ff(t):
+                    n = norm(t)
+                    for lab, k in vs:
+                        roots = [norm(x) for x in cl0["variants"][k].get("match", [])]
+                        if n == norm(lab) or any(r in n.split() or (" " in r and r in n) for r in roots):
+                            return Parsed("ok", k, lab)
+                    return self._free(t)
+                return self.ask(gq(self.question_for(key, A), A) + " اختر رقماً أو اكتب المضمون.", menu_parser(vs, ff), None)
             for i, (lab, _) in enumerate(vs, 1): self.emit_trace(f"   {i}) {lab}")
             by_label = {norm(lab): (lab, k) for lab, k in vs}
             strip_al = lambda w: w[2:] if w.startswith("ال") and len(w) > 4 else w
@@ -839,6 +858,8 @@ class OrdersMixin:
         key = lambda k: ORDER.index(k) if k in ORDER else 99
         need, opt = sorted(need, key=key), sorted(opt, key=key)
         A, i = dict(prefill or {}), 0
+        if not prefill:                # «مباشرة مدير مدرسة»: المتغيّر معروف من البداية فلا تُسأل أسئلة الصيغة العامة (جهة الملاك)
+            for k, v in (getattr(self, "_preset", {}) or {}).items(): A[k] = Parsed("ok", v, v, auto=True)
         jump = bool(prefill)       # بعد كل جواب: إلى أول سؤال بلا جواب (أو المعاينة)
         edit = False               # يُسأل حقل واحد اختير من «تعديل حقل»
         back = False               # آخر حركة رجوع ← الجواب التلقائي يُتخطى للسؤال الذي قبله
@@ -846,8 +867,12 @@ class OrdersMixin:
             if O.SPEC["clauses"][ids[0]].get("variant_field"):     # الأسئلة تتغير حسب المتغيّر المختار
                 need, opt = O.needed_fields(ids, ans={k: r.value for k, r in A.items() if isinstance(r, Parsed)})
                 need, opt = sorted(need, key=key), sorted(opt, key=key)
+            old = names if "names" in locals() else None
             keys = self.active_o(A, need, opt)
             names = [k for k, _ in keys]
+            if old and old != names and not jump:      # تغيّرت القائمة (المتغيّر، الجنس…): الموضع بعد السؤال السابق بالاسم لا بالرقم
+                if 0 < i <= len(old) and old[i - 1] in names: i = names.index(old[i - 1]) + 1
+                elif i < len(old) and old[i] in names: i = names.index(old[i])
             if jump:
                 i = next((j for j, k in enumerate(names) if k not in A), len(keys))
             if i >= len(keys):

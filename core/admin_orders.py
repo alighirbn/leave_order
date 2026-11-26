@@ -98,7 +98,30 @@ def variant(c, ans):
     if not f or not ans or not ans.get(f):
         return {}
     v = ans[f]
-    return c["variants"].get(v) or {"title": f"إجازة {v}", "phrase": f"الاجازة {v}"}
+    if v in c["variants"]: return c["variants"][v]
+    if c.get("variant_free"): return {}        # مضمون حر (المباشرة): الصيغة العامة
+    return {"title": f"إجازة {v}", "phrase": f"الاجازة {v}"}
+
+
+def alias_preset(text, ids):
+    """إجابات تُفهم من عبارة النوع نفسها: «مباشرة مدير مدرسة» ← مضمون الأمر السابق (تكليف مدراء…) بلا سؤال."""
+    from core.parsers import norm
+    if len(ids) != 1: return {}
+    n = " " + " ".join(norm(text).split()) + " "
+    hits = [(len(norm(a)), v) for a, v in SPEC["clauses"][ids[0]].get("alias_presets", {}).items() if f" {norm(a)} " in n]
+    return dict(max(hits, key=lambda h: h[0])[1]) if hits else {}
+
+
+def upgrade_ids(ids):
+    """معرّفات سجلات/ملفات قديمة لمقاطع وُحّدت (start_principal ← start) ← (المعرّفات الحالية، إجابات تُكمَّل)."""
+    legacy = SPEC.get("legacy_ids", {})
+    out, extra = [], {}
+    for i in ids or []:
+        if isinstance(legacy.get(i), dict):
+            out.append(legacy[i]["id"]); extra.update(legacy[i].get("answers", {}))
+        else:
+            out.append(i)
+    return out, extra
 
 
 def resolve_basis(ids, override=None, ans=None):
@@ -145,7 +168,8 @@ def needed_fields(ids, basis=None, ans=None):
         r, o = keys_of(t); req |= r; opt |= o
     defaults = {k for c in cl for k in c.get("defaults", {})} | set(vr.get("defaults", {}))   # قيم معروفة لا تُسأل
     req = {k for k in req if not k.endswith("_day")}
-    req = (req - DERIVED - defaults) | {"person", "job_desc"} | {k for c in cl for k in c.get("ask", [])}
+    ask = {k for c in cl for k in (vr["ask"] if c is cl[0] and "ask" in vr else c.get("ask", []))}   # المتغيّر قد يغيّر الأسئلة
+    req = (req - DERIVED - defaults) | {"person", "job_desc"} | ask
     allowed_opt = {k for c in cl for k in c.get("ask_opt", [])}      # الاختياري الذي نسأل عنه فعلاً
     if "ask_opt" in vr: allowed_opt = set(vr["ask_opt"])
     order = list(SPEC["fields"])
@@ -363,7 +387,7 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
             v = {**SPEC["staff_copies"], **vr.get("staff_copies", {})}.get(ans.get("staff") or "literacy")
         if v: copies.append(v)
     heading = re.sub(r"\s+", " ", fill(g(heading_of(cl[0], ans), female), g_all(a, female), draft)).strip()
-    return dict(heading=heading, subject=" و".join(g(fill(c.get("subject", c["title"]), a, draft), female) for c in cl), preamble=preamble, paras=paras,
+    return dict(heading=heading, subject=" و".join(g(fill((vr.get("subject") if c is cl[0] else None) or c.get("subject", c["title"]), a, draft), female) for c in cl), preamble=preamble, paras=paras,
                 exec=SPEC["exec"][ex], signer_title=sg["title"], signer_name=name or "",
                 sign_month=str(issue.month), sign_year=str(issue.year), copies=copies)
 
