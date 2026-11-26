@@ -152,6 +152,19 @@ def heading_of(c, ans=None):
     return variant(c, ans).get("heading") or c.get("heading") or "أمر إداري"
 
 
+DESC_KEYS = {"job_desc", "who", "who_named", "who_nisab", "who_prev", "who_for", "who_staff", "who_perm", "who_ret", "who_ret_for"}
+
+
+def uses_desc(ids, ans=None):
+    """هل نص الأمر يذكر الوصف الوظيفي؟ (لا: عدم تعارض «الموظفة بعنوان…»، مباشرة مدير مدرسة «السيدة (…)» فقط)
+    — عندها لا معنى لسؤال المدرسة الأصلية."""
+    cl = _clauses(ids)
+    texts = [t for c in cl for t in text_of(c, ans)] + [heading_of(cl[0], ans)]
+    if cl[0]["kind"] in ("followup", "letter"): texts.append(preamble_of(cl[0], ans))
+    else: texts += [SPEC["basis"][b] for b in resolve_basis(ids, None, ans)]
+    return any(DESC_KEYS & (r | o) for r, o in map(keys_of, texts))
+
+
 def needed_fields(ids, basis=None, ans=None):
     """الحقول التي يجب سؤالها (بالترتيب) والاختيارية — يستخدمها الحوار الصوتي.
     ans: الإجابات الحالية، حتى يتغير السؤال حسب المتغيّر (مثل نوع الإجازة المقطوعة)."""

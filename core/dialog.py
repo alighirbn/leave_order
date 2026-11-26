@@ -751,6 +751,8 @@ class OrdersMixin:
         """تُسأل المدرسة الأصلية: كادر تعليمي على ملاك المديرية العامة، ووصفه لا يذكر ملاك مدرسته (ولا محفوظة)."""
         if "home_school" in A: return True        # أُجيب (أو تُخطّي): يبقى بمكانه فلا تتزحزح الأسئلة
         if "person" not in A or not isinstance(A.get("job_desc"), Parsed): return False
+        if not O.uses_desc(self._ids, {k: r.value for k, r in A.items() if isinstance(r, Parsed)}):
+            return False                          # النص لا يذكر الوصف (عدم تعارض، مباشرة مدير مدرسة)
         p = A["person"].value
         staff = A["staff"].value if isinstance(A.get("staff"), Parsed) else p.get("staff")
         job = A["job_desc"].value or ""

@@ -78,6 +78,10 @@ check("set_home", O.g(O.set_home("[معلم/معلمة] [مكلف/مكلفة] ف
 check("split_home", O.split_home("معلم ضمن ملاك مدرسة (قباء الابتدائية) ومكلف في مركز (الوتر)"), ("معلم مكلف في مركز (الوتر)", "قباء الابتدائية"))
 check("set_home يستبدل", O.split_home(O.set_home("معلمة على ملاك مدرسة (س) ومكلفة في مدرسة (ص)", "ع"))[1], "ع")
 check("الإداري لا", O.is_teaching("[مدير/مديرة] مدرسة (هاجر)"), False)
+check("النص بلا وصف: عدم تعارض، مباشرة مدير مدرسة",
+      (O.uses_desc(["no_conflict"]), O.uses_desc(["start"], {"prev_content": "تكليف مدراء مدارس التعليم المسرع"})), (False, False))
+check("النص بالوصف: مباشرة عامة، تكليف، إحالة",
+      (O.uses_desc(["start"], {"prev_content": "تكليف"}), O.uses_desc(["assign"]), O.uses_desc(["referral"], {"referral_type": "hospital"})), (True, True, True))
 check("الإجازة: المكلف بمدرسته الأصلية",
       "معلمة على ملاك مدرسة (قباء الابتدائية) ومكلفة في مدرسة (هاجر للتعليم المسرع)" in
       build_body(name="س", female=True, category="assigned", start=None, days=3, place="هاجر للتعليم المسرع",
