@@ -415,9 +415,7 @@ class WebAssistant(Assistant):
         for _ in range(8):
             q = "هل نعتمد هذا الأمر ونحفظه؟"
             if read:
-                t = self.session.ask(rb[0] + "
-
-" + q, "اعتماد، رجوع، تعديل حقل، أو إلغاء", options=opts, speech=rb[1] + " " + q)
+                t = self.session.ask(rb[0] + "\n\n" + q, "اعتماد، رجوع، تعديل حقل، أو إلغاء", options=opts, speech=rb[1] + " " + q)
             else:
                 t = self.session.ask(q, "اعتماد، رجوع، تعديل حقل، أو إلغاء", options=opts)
             read = False
