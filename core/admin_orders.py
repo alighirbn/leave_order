@@ -283,6 +283,44 @@ def ret_desc(job, staff, job_title=None, grade=None, stage=None):
     return out.strip()
 
 
+# المدرسة الأصلية للمكلف من المديرية (السامبلز: «معلمة على ملاك مدرسة (الاندلس الابتدائية) ومكلفة في مدرسة (هاجر للتعليم المسرع)»)
+_HOME_RE = re.compile(r"\s*(?:على|ضمن|من)\s+ملاك\s+(?:مدرسة|مدرسه)\s*\(([^)]*)\)")
+
+
+def split_home(job):
+    """«معلمة على ملاك مدرسة (X) ومكلفة في مدرسة (Y)» ← («معلمة مكلفة في مدرسة (Y)»، «X»). بلا مدرسة أصلية ← (الوصف، "")."""
+    job = job or ""
+    m = _HOME_RE.search(job)
+    if not m: return job, ""
+    rest = job[:m.start()] + " " + job[m.end():]
+    rest = rest.replace("[ومكلف/ومكلفة]", "[مكلف/مكلفة]")
+    rest = re.sub(r"(?<!\S)و(مكلف(?:ة|ه)?)(?!\S)", lambda m: m[1], rest)
+    return " ".join(rest.split()), m[1].strip()
+
+
+def set_home(job, home):
+    """يضع المدرسة الأصلية في الوصف (أو يستبدلها): «[معلم/معلمة] [مكلف/مكلفة] في مدرسة (Y)» + X ←
+    «[معلم/معلمة] على ملاك مدرسة (X) [ومكلف/ومكلفة] في مدرسة (Y)». بلا X ← الوصف بلا مدرسة أصلية."""
+    base, _ = split_home(job)
+    home = re.sub(r"^(?:مدرسة|مدرسه)\s+", "", (home or "").strip()).strip("() ")
+    if not home: return base
+    seg = f"على ملاك مدرسة ({home})"
+    found = list(_PLACE_RE.finditer(base)) or list(re.finditer(r"(?:مدرسة|مدرسه|مركز)\s+.+$", base))
+    if not found: return f"{base} {seg}".strip()
+    m = found[-1]
+    words = base[:m.start()].split()
+    while words and (words[-1] in _ROLE_TAIL or words[-1] in ("[مكلف/مكلفة]", "[منسب/منسبة]")): words.pop()
+    role = " ".join(words) or "[معلم/معلمة]"
+    return f"{role} {seg} [ومكلف/ومكلفة] في {m[0]} {base[m.end():].strip()}".strip()
+
+
+def is_teaching(job, position=""):
+    """كادر تعليمي (معلم/مدرس) لا إداري (مدير/معاون): هو من يُذكر معه ملاك مدرسته الأصلية."""
+    from core.parsers import norm
+    n = norm(job or "")
+    return position not in ("مدير", "معاون") and not n.startswith(("مدير", "معاون")) and ("معلم" in n or "مدرس" in n)
+
+
 def perm_desc(job, staff):
     """وصف تأييد الكفالة (كليشة المستخدم): «معلمة مكلفة في مدرسة (X)» ←
     «المعلمة على الملاك الدائم في المديرية العامة لتربية محافظة النجف الاشرف (مدرسة X)»؛

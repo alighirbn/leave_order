@@ -11,10 +11,11 @@
 
 الملف المتوقع:
   ورقة «المراكز»  : عمود A = اسم المركز/المدرسة (مع البادئة «مركز»/«مدرسة»).
-  ورقة «المجمّع»  : A المكان، C الاسم الرباعي، E الاختصاص، H نوع الملاك، J المنصب/الحالة.
+  ورقة «المجمّع»  : A المكان، C الاسم الرباعي، E الاختصاص، G تاريخ التعيين (← first_start: المباشرة لأول مرة)، H نوع الملاك، J المنصب/الحالة.
 
 قواعد جهة الملاك (staff):
   «ملاك محو الأمية» ← literacy ؛ «تكليف» / «تنسيب» / «نقل داخلي» ← general ؛ المنصب «عقود» ← contract.
+«تنسيب» يُكتب «مكلف» (لا يوجد تنسيب حالياً، طلب المستخدم 2026-11-26): كلاهما مكلف من المديرية العامة للتربية.
 الجنس يُخمَّن من الاسم الأول (قوائم أدناه)، والأسماء غير المحسومة تبقى فارغة فيسأل عنها الحوار أول مرة.
 الوصف الوظيفي يُكتب بصيغة [مذكر/مؤنث] حتى يُحسم بالجنس عند الاستعمال.
 """
@@ -121,9 +122,19 @@ def job_desc(staff, malak, position, place, kind):
     if position == "مدير": return f"[مدير/مديرة] {where}"
     if position == "معاون": return f"[معاون/معاونة] {where}"
     if staff == "contract": return f"[معلم/معلمة] بعقد [مكلف/مكلفة] في {where}"
-    if malak == "تكليف": return f"[معلم/معلمة] [مكلف/مكلفة] في {where}"
-    if malak == "تنسيب": return f"[معلم/معلمة] [منسب/منسبة] في {where}"
+    if malak in ("تكليف", "تنسيب"): return f"[معلم/معلمة] [مكلف/مكلفة] في {where}"   # لا تنسيب حالياً: مكلف من المديرية
     return f"[معلم/معلمة] {where}"
+
+
+def excel_date(v):
+    """رقم تاريخ Excel («41593.0») ← «2013-11-15»؛ فارغ أو غير صالح ← ""."""
+    from datetime import date, timedelta
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return ""
+    if not 3000 < n < 80000: return ""
+    return (date(1899, 12, 30) + timedelta(days=int(n))).isoformat()
 
 
 def build(xlsx):
@@ -157,6 +168,8 @@ def build(xlsx):
                "job_desc": job_desc(staff, malak, position, place, kind),
                "place": {"name": place, "kind": kind}}
         if r.get("E"): row["specialty"] = r["E"]
+        fs = excel_date(r.get("G"))
+        if fs: row["first_start"] = fs          # تاريخ التعيين = المباشرة لأول مرة (التأييد)
         if position in ("مدير", "معاون"): row["position"] = position
         people.append(row)
     data = {"people": people, "schools": schools, "centers": centers, "other_places": [], "other_places_rows": []}

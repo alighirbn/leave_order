@@ -188,6 +188,10 @@ class Assistant(OrdersMixin):
         keys += ["category", "staff"]
         if cat is None or CATEGORIES[cat.value]["place"]:
             keys.append("place")
+        st = A.get("staff")
+        if "home_school" in A or (cat is not None and cat.value == "assigned" and st is not None and st.value == "general"
+                                  and "name" in A and not A["name"].value.get("home_school")):
+            keys.append("home_school")         # المكلف من المديرية: مدرسته الأصلية (تُذكر بالنص وتُحفظ معه)
         keys += ["days", "start"]
         if cat is not None and CATEGORIES[cat.value]["deputy"]:
             keys.append("deputy")
@@ -217,6 +221,8 @@ class Assistant(OrdersMixin):
             return self.ask("ما فئة صاحبة الطلب؟ " + "، ".join(lab for lab, _ in opts[:3]) + "، أو " + opts[3][0] + "."
                             if f else "ما فئة صاحب الطلب؟ معلم، معلم مكلف، مدير مدرسة، أو موظف في المديرية.",
                             parse, HINT_CAT, first=first)
+        if key == "home_school":
+            return self.ask_party(A, "home_school", optional=True)
         if key == "name":
             return self.ask("ما اسم صاحب الطلب؟", self.people.match, None)     # بحث في القاعدة، أو إدخال جديد
         if key == "gender":
@@ -288,6 +294,8 @@ class Assistant(OrdersMixin):
         if CATEGORIES[cat]["deputy"]:
             d = A["deputy"].value
             kw.update(deputy_name=d["name"], deputy_female=self.female_of(d, A, "deputy_gender"))
+        home = A["home_school"].value if isinstance(A.get("home_school"), Parsed) else row.get("home_school")
+        if home and cat == "assigned": kw["home"] = home
         return kw
 
     def draft(self, A, current):
@@ -304,7 +312,8 @@ class Assistant(OrdersMixin):
                               deputy_female=bool(dep and (dep.get("gender") or "deputy_gender" in A)
                                                  and self.female_of(dep, A, "deputy_gender")),
                               ph=lambda k: ph_mark(k.lstrip("~"), k.startswith("~")),
-                              place_kind=(place or {}).get("kind") or "مدرسة")
+                              place_kind=(place or {}).get("kind") or "مدرسة",
+                              home=(val("home_school") or (row or {}).get("home_school") or "") if cat == "assigned" else "")
             sname, stitle = signer_for(days, date.today()) if days else ("", "")
             self.show_draft({"kind": "leave", "subject": "إجازة اعتيادية", "preamble": "", "paras": [body], "exec": "",
                              "signer_name": sname, "signer_title": stitle,
@@ -350,6 +359,7 @@ class Assistant(OrdersMixin):
         self.remember({
             "person": {"name": kw["name"], "gender": "f" if kw["female"] else "m"},
             "staff": kw["staff"],
+            "home_school": A["home_school"].value if isinstance(A.get("home_school"), Parsed) else None,
             "place": {"name": place, "kind": kind} if place else None,
             "work_place": {"name": place, "kind": kind} if place else None,   # مكان الإجازة يصير مكانه المحفوظ
         })
@@ -371,6 +381,9 @@ class Assistant(OrdersMixin):
                     return self.save(A)
                 if r == CANCEL:
                     return None
+                if isinstance(r, tuple) and r[0] == "person":     # «بيانات الموظف» حُفظت من نافذة المعاينة
+                    self.reload_person(A, r[1], key="name")
+                    continue
                 if r == EDIT:
                     k = self.choose_edit(keys, A)
                     if k in keys:

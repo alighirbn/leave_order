@@ -102,8 +102,9 @@ def at_place(text, place_kind):
 
 
 def build_body(*, name, female, category, start, days, place="", deputy_name="", deputy_female=False, ph=None,
-               place_kind="مدرسة"):
-    """ph (مسودة حية في الويب): key → علامة للحقل الناقص بدل الخطأ. بدونه كل الحقول مطلوبة."""
+               place_kind="مدرسة", home=""):
+    """ph (مسودة حية في الويب): key → علامة للحقل الناقص بدل الخطأ. بدونه كل الحقول مطلوبة.
+    home: المدرسة الأصلية للمكلف من المديرية ← «معلمة على ملاك مدرسة (X) ومكلفة في مدرسة (Y)» (كالنماذج)."""
     if ph is not None and category not in CATEGORIES:       # الفئة بعد ما اختيرت: الصيغة العامة
         c = dict(job=(ph("category"), ph("category")), place=True, has_year=True, deputy=False, ref_extra="")
     else:
@@ -115,6 +116,9 @@ def build_body(*, name, female, category, start, days, place="", deputy_name="",
     mnh = "منحها" if female else "منحه"
     rsd = "رصيدها" if female else "رصيده"
     job = at_place(c["job"][1 if female else 0], place_kind)
+    if home and category == "assigned":       # بعد at_place: «مدرسة» في اسم المدرسة الأصلية تبقى كما هي
+        role, tie = ("معلمة", "ومكلفة") if female else ("معلم", "ومكلف")
+        job = f"{role} على ملاك مدرسة ({home}) {tie} في {'مركز' if place_kind == 'مركز' else 'مدرسة'}"
     if c["place"]:
         if not place:
             if ph is None: raise ValueError("اسم المدرسة/المركز مطلوب لهذه الفئة")

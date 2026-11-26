@@ -215,6 +215,17 @@
           <label>الاختصاص<input name="specialty"></label>
           <label>المنصب<select name="position"><option value="">—</option><option>مدير</option><option>معاون</option></select></label>
         </div>
+        <label>المدرسة الأصلية (المكلف منها)<input name="home_school" list="homeSchoolsList" placeholder="للمكلف من المديرية العامة: مثل قباء الابتدائية">
+          <small>تُذكر بالأوامر: «معلمة على ملاك مدرسة (…) ومكلفة في مدرسة (…)».</small></label>
+        <datalist id="homeSchoolsList"></datalist>
+        <div class="row2">
+          <label>المباشرة لأول مرة<input name="first_start" type="date"></label>
+          <label>العنوان الوظيفي<input name="job_title" placeholder="مثل: معلم ثاني"></label>
+        </div>
+        <div class="row2">
+          <label>الدرجة<input name="grade" placeholder="مثل: الخامسة"></label>
+          <label>المرحلة<input name="stage" placeholder="مثل: الثالثة"></label>
+        </div>
         <p class="form-note" id="personManual"></p>
         <div class="form-actions">
           <button class="btn primary" type="submit">حفظ</button>

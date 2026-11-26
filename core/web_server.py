@@ -266,7 +266,8 @@ class Session:
                 return False
             self.awaiting = False
             self.cond.notify_all()
-        self.push("user", text=str(text))        # يُعاد عرضه إذا حُدّثت الصفحة (كانت إجابات المستخدم تختفي)
+        if not str(text).startswith("__"):       # إشارات الواجهة (__person__: حُفظت بيانات الموظف) لا تُعرض كرسالة
+            self.push("user", text=str(text))        # يُعاد عرضه إذا حُدّثت الصفحة (كانت إجابات المستخدم تختفي)
         self.inbox.put(str(text))
         return True
 
@@ -384,6 +385,8 @@ class WebAssistant(Assistant):
         opts = [_opt("اعتماد وحفظ", 1), _opt("رجوع للتعديل", 2), _opt("إلغاء", 3), _opt("تعديل حقل", 4)]
         for _ in range(8):
             t = self.session.ask("هل نعتمد هذا الأمر ونحفظه؟", "اعتماد، رجوع، تعديل حقل، أو إلغاء", options=opts)
+            if (t or "").startswith("__person__:"):         # نافذة «بيانات الموظف» حفظت التعديل: الحوار يعيد تحميله
+                return ("person", t.split(":", 1)[1].strip())
             r = preview_pick(t)
             if r:
                 return r
@@ -406,7 +409,7 @@ class WebAssistant(Assistant):
         if "deputy_name" in kw:
             meta.append(f"المعاون: {kw['deputy_name']}")
         self.session.push("preview", title="معاينة أمر الإجازة الاعتيادية", body=body,
-                          meta=meta, kind="leave")
+                          meta=meta, kind="leave", person=self.person_card(A, "name"))
         return self._preview_choice()
 
     def preview_o(self, ids, A):
@@ -423,7 +426,7 @@ class WebAssistant(Assistant):
         if ans.get("staff") in STAFF_LABEL:              # يُعتمد المحفوظ بلا سؤال، فيظهر هنا للمراجعة
             meta.insert(2, f"الملاك: {STAFF_LABEL[ans['staff']]}")
         self.session.push("preview", title="معاينة الأمر", body=body, meta=meta,
-                          kind="orders", signer=signer)
+                          kind="orders", signer=signer, person=self.person_card(A))
         return self._preview_choice()
 
     # ---- الحفظ ----
@@ -614,7 +617,7 @@ class Handler(BaseHTTPRequestHandler):
             flt = {k: arg(k) for k in FILTER_KEYS if arg(k)}
             return self._json(PEOPLE.search(arg("q"), limit=int(arg("limit") or (1000 if flt else 100)), filters=flt))
         if path == "/api/places":
-            return self._json({"items": PEOPLE.places()})
+            return self._json({"items": PEOPLE.places(), "home_schools": PEOPLE.home_schools()})
         if path == "/api/parties":                    # صفحة الجهات (التأييد)
             from core import parties
             return self._json({"items": parties.list_parties(key=_lk(arg("list")))})

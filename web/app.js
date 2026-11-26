@@ -243,6 +243,20 @@
       btn.addEventListener("click", () => send(value));
       actions.appendChild(btn);
     });
+    if (ev.person && window.Manage && window.Manage.editFromOrder) {
+      // كل بيانات الموظف بنافذة واحدة: تُحفظ بالقاعدة ويتحدث الأمر فوراً (الوصف الخطأ يُصحح هنا بدل «تعديل حقل» حقلاً حقلاً)
+      const btn = el("button", "btn ghost", "بيانات الموظف");
+      btn.type = "button";
+      btn.dataset.opt = "person";
+      btn.disabled = !state.awaiting;
+      const myQ = (state.qid || 0) + 1;        // سؤال المعاينة القادم بعد هذا الحدث
+      btn.addEventListener("click", () => {
+        if (!state.awaiting) { toast("انتظر رد المساعد…"); return; }
+        if (state.qid !== myQ) { toast("هذه معاينة سابقة. افتح بيانات الموظف من المعاينة الأخيرة."); return; }
+        window.Manage.editFromOrder(ev.person);
+      });
+      actions.insertBefore(btn, actions.children[2] || null);
+    }
     card.appendChild(actions);
 
     chat.appendChild(card);
@@ -458,7 +472,7 @@
 
   /* ----------------------------- الإرسال ----------------------------- */
 
-  async function send(value, via = "typed") {
+  async function send(value, via = "typed", hidden = false) {
     const text = String(value == null ? input.value : value).trim();
     if (state.ended) { toast("ابدأ أمراً جديداً أولاً"); return; }
     if (!state.awaiting) { toast("انتظر رد المساعد…"); return; }
@@ -469,9 +483,11 @@
     cancelAutoMic();
     if (listening || rec || recognizer) abortListening();
 
-    addMessage("user", text);
-    state.echo = (state.echo || 0) + 1;      // سيصل من الخادم كحدث «user»: لا نعرضه مرتين
-    input.value = "";
+    if (!hidden) {                           // إشارة للحوار (بيانات الموظف حُفظت) لا رسالة من المستخدم
+      addMessage("user", text);
+      state.echo = (state.echo || 0) + 1;      // سيصل من الخادم كحدث «user»: لا نعرضه مرتين
+      input.value = "";
+    }
     setOptions([]);
     state.awaiting = false;
     state.busy = true;
@@ -488,7 +504,7 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.ok === false) throw new Error(data.error || "فشل الإرسال");
     } catch (err) {
-      state.echo = Math.max(0, (state.echo || 0) - 1);   // لم يصل للخادم: لا حدث «user» قادم
+      if (!hidden) state.echo = Math.max(0, (state.echo || 0) - 1);   // لم يصل للخادم: لا حدث «user» قادم
       hideTyping();
       state.busy = false;
       setAwaiting(true);
@@ -1138,7 +1154,8 @@
     startNewChat();
   });
   // لـ manage.js (صفحتا الموظفين والأرشيف)
-  window.App = { toast, printFile, openInWord, startNewChat, closeSidebar, refreshHistory: loadHistory, ICON };
+  window.App = { toast, printFile, openInWord, startNewChat, closeSidebar, refreshHistory: loadHistory, ICON,
+    sendHidden: (text) => send(text, "typed", true) };
   $("#refreshHistory").addEventListener("click", loadHistory);
 
   document.addEventListener("visibilitychange", () => {

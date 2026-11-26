@@ -15,7 +15,7 @@ DATA_LOCK = threading.RLock()
 
 # حقول الشخص التي يمكن تصحيحها يدوياً (في الحوار أو صفحة الموظفين)، وتُحفظ أسماؤها في person["manual"]
 # فيحافظ عليها الاستيراد من ملف المحافظة. «added» = الشخص أُضيف يدوياً (غير موجود بالملف).
-MANUAL_FIELDS = ("gender", "staff", "job_desc", "place", "specialty", "position", "job_title", "grade", "stage")
+MANUAL_FIELDS = ("gender", "staff", "job_desc", "place", "specialty", "position", "job_title", "grade", "stage", "home_school", "first_start")
 ADDED = "added"
 
 

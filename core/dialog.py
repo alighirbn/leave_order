@@ -32,14 +32,14 @@ FIELD_LABELS = {
     "start_date": "تاريخ المباشرة", "note": "عبارة إضافية", "signer": "الموقّع",
     "endorse_type": "نوع التأييد", "referral_type": "نوع الإحالة", "retire_doc": "كتاب التقاعد", "grade": "الدرجة", "stage": "المرحلة", "decision_ref": "رقم قرار اللجنة", "reward_days": "المكافأة التقاعدية", "summer_pay": "رواتب العطلة الصيفية", "to_party": "الجهة المرسل إليها", "purpose": "الغرض", "guaranteed": "المكفول",
     "first_start": "المباشرة لأول مرة", "salary": "الراتب الاسمي", "salary_net": "الراتب الصافي", "salary_total": "الراتب الكلي",
-    "job_title": "العنوان الوظيفي", "year_from": "من عام", "year_to": "لغاية عام", "university": "الجامعة", "study_type": "نوع الدراسة",
+    "job_title": "العنوان الوظيفي", "home_school": "المدرسة الأصلية", "year_from": "من عام", "year_to": "لغاية عام", "university": "الجامعة", "study_type": "نوع الدراسة",
     "degree": "الشهادة", "national_id": "رقم البطاقة الوطنية", "id_date": "تاريخ إصدار البطاقة",
     "category": "الفئة", "place": "المدرسة", "start": "تاريخ البداية", "deputy": "المعاون", "deputy_gender": "جنس المعاون",
 }
 # عند تغيير الاسم من المعاينة: الحقول التابعة للشخص تُسأل من جديد
 # (from_place/work_place يُقترح فيهما مكان الشخص المحفوظ، فلا يبقى مكان الشخص السابق)
-PERSON_DEPENDENTS = {"person": ("gender", "job_desc", "staff", "specialty", "from_place", "work_place", "job_title", "grade", "stage", "national_id", "id_date"),
-                     "name": ("gender", "category", "staff", "place"),
+PERSON_DEPENDENTS = {"person": ("gender", "job_desc", "staff", "specialty", "from_place", "work_place", "job_title", "grade", "stage", "national_id", "id_date", "home_school", "first_start"),
+                     "name": ("gender", "category", "staff", "place", "home_school"),
                      "deputy": ("deputy_gender",)}
 
 
@@ -153,6 +153,7 @@ QUESTIONS = {
     "degree": "ما الشهادة التي [حصل/حصلت] عليها؟",
     "national_id": "ما رقم البطاقة الوطنية الموحدة؟ (للتعهد الخطي)",
     "id_date": "ما تاريخ إصدار البطاقة الوطنية؟",
+    "home_school": "ما المدرسة الأصلية التي [كُلّف/كُلّفت] منها؟ (تُذكر بالوصف ولسجلاتها ورصيد الإجازات)",
 }
 TYPED_Q = {  # أرقام الكتب: سؤالان قصيران (العدد ثم «وما تاريخه؟») بالصوت أو الكتابة؛ «44113 في 20/10/2026» دفعة واحدة مقبولة
     "prev_ref": "ما رقم الأمر السابق؟",
@@ -163,9 +164,9 @@ TYPED_Q = {  # أرقام الكتب: سؤالان قصيران (العدد ثم
 REF_DATE_Q = "وما تاريخه؟"
 SKIP_TIP = " (أو قل: تخطي)"     # السؤال الاختياري: «تخطي»، «0»، «بدون»، «ماكو»… (parsers.is_skip)
 HINT_REF = "44113 في 20/10/2026"
-SAVED_LISTS = {"to_party": "parties", "purpose": "purposes", "university": "universities"}   # حقل ← قائمة محفوظة في data.json
-SAVED_WHAT = {"to_party": "الجهة", "purpose": "الغرض", "university": "الجامعة"}
-PERSON_SAVED = {"job_title", "grade", "stage"}     # يُحفظ مع الشخص ويُقترح للتأكيد في الأمر التالي (مثل الاختصاص)
+SAVED_LISTS = {"to_party": "parties", "purpose": "purposes", "university": "universities", "home_school": "home_schools"}   # حقل ← قائمة محفوظة في data.json
+SAVED_WHAT = {"to_party": "الجهة", "purpose": "الغرض", "university": "الجامعة", "home_school": "المدرسة"}
+PERSON_SAVED = {"job_title", "grade", "stage", "first_start"}     # يُحفظ مع الشخص ويُقترح للتأكيد في الأمر التالي (مثل الاختصاص)
 # قوائم اختيار: (العنوان، جذور الكلمة بعد norm). غير ذلك يُكتب حراً
 CHOICES = {
     "study_type": [("الدراسة المسائية", ("مسائ",)), ("الدراسة الصباحية", ("صباح",))],
@@ -191,6 +192,13 @@ def parse_ordinal(text):
     v = spoken_int(n) if n else None
     if v and 1 <= v <= 10: return Parsed("ok", ORDINALS[v - 1], ORDINALS[v - 1])
     return Parsed("ok", s, s)
+
+
+def needs_home(person, staff=None, job=None):
+    """المكلف من المديرية العامة (كادر تعليمي لا إداري): يُذكر ملاك مدرسته الأصلية بالوصف، فتُسأل إن لم تكن معروفة."""
+    staff = staff if staff is not None else (person or {}).get("staff")
+    job = job if job is not None else (person or {}).get("job_desc", "")
+    return staff == "general" and O.is_teaching(job, (person or {}).get("position", ""))
 
 
 PARTIES_SHOWN = 15            # كم جهة محفوظة تُعرض مرقّمة في سؤال «إلى أي جهة؟» (الباقي يُطابق بالكلام)
@@ -323,6 +331,8 @@ class OrdersMixin:
                 ans["job_desc"] = O.g(known, female) if known else ph_mark("job_desc")
             if "prev_content" in ans and norm(ans["prev_content"]).startswith("اجازه"):
                 ans["prev_for"] = True
+            if ans.get("home_school") and "⟦" not in str(ans["job_desc"]):
+                ans["job_desc"] = O.set_home(ans["job_desc"], ans["home_school"])
             sg = A["signer"].value if "signer" in A else None
             ctx = O.build_order(ids, ans, signer=sg, issue_date=date.today(),
                                 draft={"ph": lambda k: ph_mark(*src(k)), "show": lambda k: src(k)[0] == current})
@@ -340,7 +350,8 @@ class OrdersMixin:
         self.people = NameIndex([{"name": p["name"], "gender": p.get("gender", ""), "job_desc": p.get("job_desc", ""),
                                   "staff": p.get("staff", ""), "place": p.get("place") or {},
                                   "specialty": p.get("specialty", ""), "position": p.get("position", ""),
-                                  "job_title": p.get("job_title", ""), "grade": p.get("grade", ""), "stage": p.get("stage", "")}
+                                  "job_title": p.get("job_title", ""), "grade": p.get("grade", ""), "stage": p.get("stage", ""),
+                                  "home_school": p.get("home_school", ""), "first_start": p.get("first_start", "")}
                                  for p in data.get("people", [])])
         rows = place_rows(data)          # ترتيب ثابت (place_order): الجديد في الآخر
         self.place_rows = rows
@@ -433,7 +444,7 @@ class OrdersMixin:
         s = fix_taa(re.sub(r"\s+", " ", text).strip(" .،"), getattr(self, "taa_vocab", None))   # «البشريه» ← «البشرية»
         return Parsed("ok", s, s) if s else retry("ما سمعت. أعد من فضلك.")
 
-    def ask_party(self, A, field="to_party"):
+    def ask_party(self, A, field="to_party", optional=False):
         """الجهة المرسل إليها أو الغرض (التأييد): القائمة المحفوظة مرقّمة (الأحدث أولاً)، أو قيمة تُقال فتُطابق بالمحفوظ
         (فتُكتب بإملائه الصحيح)، وإلا تُعتمد جديدة بعد تصحيح التاء المربوطة. تُحفظ بعد اعتماد الأمر (remember)."""
         lk = SAVED_LISTS[field]
@@ -444,16 +455,24 @@ class OrdersMixin:
         if lk == "parties": self.parties = items
         shown = items[:PARTIES_SHOWN]
         for i, n in enumerate(shown, 1): self.emit_trace(f"   {i:>2}) {n}")
+        if optional: self.emit_trace("    0) تخطي")
         keys = [party_key(n) for n in items]
         what = SAVED_WHAT.get(field, "الجهة")
 
         def parser(t):
+            if optional and is_skip(t): return Parsed("ok", None, "تخطي")
             v = nums(t)
             if v and len(v) == 1 and len(norm(t).split()) <= 2:        # «3» أو «خمسة عشر» (لا «قسم 817»)
                 if 1 <= v[0] <= len(shown): return Parsed("ok", shown[v[0] - 1], shown[v[0] - 1])
                 if shown: return retry(f"الرقم من 1 إلى {len(shown)}، أو قل {what}.")
             r = self._free(t)
             if r.status != "ok": return r
+            if field == "home_school":         # «مدرسة قباء الابتدائية» ← «قباء الابتدائية» (البادئة بالنص)
+                s = re.sub(r"^(?:مدرسة|مدرسه)\s+", "", r.value).strip("() ")
+                if re.search(r"\d", s) and len(re.findall(r"[ء-ي]{2,}", s)) < 2:   # «44113 في 20/10/2026» ليس مدرسة
+                    return retry("قل اسم المدرسة الأصلية، مثل: قباء الابتدائية. أو قل: تخطي.")
+                r = Parsed("ok", s, s) if s else retry("ما سمعت اسم المدرسة.")
+                if r.status != "ok": return r
             if field == "university" and not re.match(r"(ال)?(جامع|كلي|معهد)", norm(r.value)):
                 r = Parsed("ok", "جامعة " + r.value, "جامعة " + r.value)          # «الكوفة» ← «جامعة الكوفة»
             k = party_key(r.value)
@@ -468,10 +487,13 @@ class OrdersMixin:
                     s = items[i]
                     return Parsed("confirm", s, s, f"تقصد «{s}»؟ (نعم / لا)", fallback=r)
             return r
-        return self.ask(gq(self.question_for(field, A), A), parser, None)
+        q = gq(self.question_for(field, A), A) + (SKIP_TIP if optional else "")
+        return self.ask(q, parser, None)
 
     def question_for(self, key, A):
         """نص السؤال: من المتغيّر (questions) ثم من المقطع ثم العام QUESTIONS (مثل «إلى أي مستشفى؟» في الإحالة)."""
+        if "person" not in A or not getattr(self, "_ids", None):   # الإجازة الاعتيادية: الأسئلة العامة
+            return QUESTIONS[key]
         c = O.SPEC["clauses"][self._ids[0]]
         vr = O.variant(c, {k: r.value for k, r in A.items() if isinstance(r, Parsed)})
         return (vr.get("questions") or {}).get(key) or (c.get("questions") or {}).get(key) or QUESTIONS[key]
@@ -526,8 +548,8 @@ class OrdersMixin:
             return self._job_desc(A)
         if key == "staff":
             return self._staff(A)
-        if key in SAVED_LISTS:                 # الجهة والغرض (التأييد) والجامعة: قوائم محفوظة
-            return self.ask_party(A, key)
+        if key in SAVED_LISTS:                 # الجهة والغرض (التأييد) والجامعة والمدرسة الأصلية: قوائم محفوظة
+            return self.ask_party(A, key, optional=optional)
         if key in CHOICES:
             return self._choice(key, A)
         if key in ("year_from", "year_to"):
@@ -579,9 +601,13 @@ class OrdersMixin:
         first = None                       # جواب قيل بدل «نعم/لا» على المحفوظ (مثل اسم مكان آخر) يُعتمد كجواب للسؤال
         if key in PERSON_SAVED and "person" in A:      # العنوان الوظيفي المحفوظ مع الشخص
             saved = A["person"].value.get(key, "")
+            if saved and key in DATE_KEYS:               # المباشرة لأول مرة (من ملف المحافظة): «2013-11-15» ← تاريخ
+                try: saved = date.fromisoformat(saved)
+                except ValueError: saved = ""
             if saved:
-                c = self.confirm(gq(f"{FIELD_LABELS[key]} المحفوظ: {saved}. هل هو صحيح؟", A), free=True)
-                if c == "yes": return Parsed("ok", saved, saved)
+                shown = f"{saved.day}/{saved.month}/{saved.year}" if isinstance(saved, date) else saved
+                c = self.confirm(gq(f"{FIELD_LABELS[key]} المحفوظ: {shown}. هل هو صحيح؟", A), free=True)
+                if c == "yes": return Parsed("ok", saved, shown)
                 if c in (BACK, CANCEL): return c
                 if isinstance(c, tuple): first = c[1]
         if key in SUGGEST_PLACE:
@@ -662,6 +688,8 @@ class OrdersMixin:
 
     def _job_desc(self, A):
         known = A["person"].value.get("job_desc", "") if "person" in A else ""
+        if known and "person" in A and A["person"].value.get("home_school") and needs_home(A["person"].value):
+            known = O.set_home(known, A["person"].value["home_school"])   # «معلمة على ملاك مدرسة (X) ومكلفة في …»
         g = A["person"].value.get("gender") if "person" in A else ""
         female = (g == "f") if g else bool(A["gender"].value) if "gender" in A else None
         if known and "[" in known and female is not None:   # وصف مستورد بصيغة [مذكر/مؤنث]: يُحسم بالجنس قبل العرض
@@ -713,7 +741,20 @@ class OrdersMixin:
             if k == "which_days" and not (isinstance(A.get("days"), Parsed) and A["days"].value):
                 continue                      # «أي الأيام؟» بلا معنى إذا ما انذكر عدد الأيام
             keys.append((k, o))
+        if self._home_needed(A):              # المكلف من المديرية: مدرسته الأصلية بعد جهة الملاك (أو بعد الوصف)
+            names = [k for k, _ in keys]
+            at = names.index("staff") + 1 if "staff" in names else names.index("job_desc") + 1
+            keys.insert(at, ("home_school", True))
         return keys + [("signer", True)]
+
+    def _home_needed(self, A):
+        """تُسأل المدرسة الأصلية: كادر تعليمي على ملاك المديرية العامة، ووصفه لا يذكر ملاك مدرسته (ولا محفوظة)."""
+        if "home_school" in A: return True        # أُجيب (أو تُخطّي): يبقى بمكانه فلا تتزحزح الأسئلة
+        if "person" not in A or not isinstance(A.get("job_desc"), Parsed): return False
+        p = A["person"].value
+        staff = A["staff"].value if isinstance(A.get("staff"), Parsed) else p.get("staff")
+        job = A["job_desc"].value or ""
+        return needs_home(p, staff, job) and not O.split_home(job)[1]
 
     def build_ans(self, A):
         p = dict(A["person"].value)
@@ -724,6 +765,8 @@ class OrdersMixin:
                 ans[k] = r.value
         if "prev_content" in ans and norm(ans["prev_content"]).startswith("اجازه"):
             ans["prev_for"] = True            # «إجازة … للسيد» وليس «تغيير طبيعة عمل السيد»
+        if ans.get("home_school") and ans.get("job_desc"):     # «معلمة على ملاك مدرسة (X) ومكلفة في مدرسة (Y)»
+            ans["job_desc"] = O.set_home(ans["job_desc"], ans["home_school"])
         sg = A["signer"].value if "signer" in A else None
         return ans, sg
 
@@ -748,6 +791,8 @@ class OrdersMixin:
             self.say((intro + " " + PREVIEW_SAY) if tries == 0 else PREVIEW_SAY)
             self.emit_trace(PREVIEW_MENU)
             t = self.listen(HINT_YN, silence=0.8)
+            if (t or "").startswith("__person__:"):          # حُفظت بيانات الموظف (نافذة الويب): يُعاد تحميله
+                return ("person", t.split(":", 1)[1].strip())
             if t: self.emit_trace(f"   سمعت: «{t}»")
             r = preview_pick(t)
             if r: return r
@@ -820,11 +865,16 @@ class OrdersMixin:
                     row[field] = value; mark_manual(row, field); changed = True
             if row.get("gender") not in ("m", "f"):
                 put("gender", p.get("gender"))          # الجنس الذي سُئل عنه يُحفظ فلا يُسأل مرة ثانية
-            put("job_desc", ans.get("job_desc"))
+            job, home = O.split_home(ans.get("job_desc") or "")     # المدرسة الأصلية تُحفظ بحقلها لا داخل الوصف
+            if home: job = O.g(job, fem)          # split_home يرجع «[مكلف/مكلفة]»: يُحسم فيطابق المحمّل ولا يُكتب بلا داعٍ
+            put("job_desc", job)
+            put("home_school", ans.get("home_school") or home)
             put("staff", ans.get("staff"))
             put("specialty", ans.get("specialty") if isinstance(ans.get("specialty"), str) else None)
             for f in PERSON_SAVED:
-                put(f, ans.get(f) if isinstance(ans.get(f), str) else None)
+                v = ans.get(f)
+                if isinstance(v, date): v = v.isoformat()          # المباشرة لأول مرة
+                put(f, v if isinstance(v, str) else None)
             wp = ans.get("work_place")
             if wp and wp.get("name") and (row.get("place") or {}).get("name") != wp["name"]:
                 put("place", {"name": wp["name"], "kind": wp.get("kind") or ""})
@@ -850,6 +900,61 @@ class OrdersMixin:
         """يعيد قراءة data.json من القرص (تعديلات صفحة الموظفين) قبل أمر جديد."""
         if self.data_path.exists():
             self.init_orders(load_data(self.data_path), self.data_path)
+
+    def person_card(self, A, key="person"):
+        """بيانات الموظف كما في الأمر الحالي (لنافذة «بيانات الموظف» في معاينة الويب): القيم المجابة فوق المحفوظة."""
+        if not isinstance(A.get(key), Parsed): return None
+        p = dict(A[key].value)
+        val = lambda k: A[k].value if isinstance(A.get(k), Parsed) and A[k].value not in (None, "") else None
+        female = bool(female_in(A)) if key == "person" else (p.get("gender") == "f" or bool(val("gender")))
+        job = val("job_desc") if key == "person" else None
+        job = job or p.get("job_desc", "")
+        job, home = O.split_home(job)
+        raw = p.get("job_desc", "")
+        if raw and O.g(job, female) == O.g(raw, female): job = raw     # لم يتغير: صيغة [مذكر/مؤنث] المحفوظة كما هي
+        out = {"name": p.get("name", ""), "gender": p.get("gender") or ("f" if female else "m"),
+               "staff": val("staff") or p.get("staff", ""), "job_desc": job,
+               "place": p.get("place") or {"name": "", "kind": ""}, "specialty": val("specialty") or p.get("specialty", ""),
+               "position": p.get("position", ""), "home_school": val("home_school") or home or p.get("home_school", "")}
+        for f in ("job_title", "grade", "stage", "first_start"):
+            v = val(f) or p.get(f, "")
+            out[f] = v.isoformat() if isinstance(v, date) else (v or "")
+        try:
+            out["indb"] = any(x["name"] == out["name"] for x in load_data(self.data_path).get("people", []))
+        except Exception:
+            out["indb"] = False
+        return out
+
+    def reload_person(self, A, name, key="person"):
+        """حُفظت بيانات الموظف من نافذة المعاينة: يُعاد تحميله من القاعدة وتُستبدل حقوله في الأمر (فيتحدث فوراً)."""
+        self.refresh_data()
+        r = self.people.match(name)
+        if r.status != "ok" or not isinstance(r.value, dict):
+            self.say("لم أجد الموظف بعد الحفظ. راجع صفحة الموظفين.")
+            return
+        row = r.value
+        A[key] = Parsed("ok", row, row["name"])
+        A.pop("gender", None) if key == "person" and row.get("gender") else None
+        if key != "person":                          # الإجازة الاعتيادية: الاسم + الملاك + المكان
+            if row.get("staff"): A["staff"] = Parsed("ok", row["staff"], STAFF_LABEL.get(row["staff"], row["staff"]))
+            if row.get("home_school"): A["home_school"] = Parsed("ok", row["home_school"], row["home_school"])
+            return
+        fem = row.get("gender") == "f"
+        if row.get("job_desc"):
+            job = O.g(row["job_desc"], fem)
+            A["job_desc"] = Parsed("ok", job, job)
+        if row.get("staff"): A["staff"] = Parsed("ok", row["staff"], STAFF_LABEL.get(row["staff"], row["staff"]))
+        if "home_school" in A or row.get("home_school"):
+            h = row.get("home_school") or None
+            A["home_school"] = Parsed("ok", h, h or "تخطي")
+        for f in ("specialty", "job_title", "grade", "stage", "first_start"):
+            if f in A and row.get(f):
+                v = row[f]
+                if f == "first_start":
+                    try: v = date.fromisoformat(v)
+                    except ValueError: continue
+                A[f] = Parsed("ok", v, str(row[f]))
+        self.say("حدّثت بيانات الموظف في الأمر. راجع المعاينة ثم اعتمد.")
 
     def run_orders(self, ids, prefill=None):
         """prefill: إجابات جاهزة («أمر مشابه») ← يذهب مباشرة للمعاينة، ويُسأل فقط ما نقص."""
@@ -881,6 +986,9 @@ class OrdersMixin:
                 r = self.preview_o(ids, A)
                 if r == "approve": return self.save_o(ids, A)
                 if r == CANCEL: return None
+                if isinstance(r, tuple) and r[0] == "person":     # «بيانات الموظف» حُفظت من نافذة المعاينة
+                    self.reload_person(A, r[1])
+                    continue
                 if r == EDIT:
                     k = self.choose_edit(names, A)
                     if k in names: i, edit = names.index(k), True

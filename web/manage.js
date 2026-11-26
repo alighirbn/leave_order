@@ -58,8 +58,11 @@
   const peopleSearch = $("#peopleSearch");
   const form = $("#personForm");
   const STAFF = { literacy: "ملاك محو الامية", general: "ملاك المديرية", contract: "عقد" };
-  const FIELD = { gender: "الجنس", staff: "جهة الملاك", job_desc: "الوصف", place: "المكان", specialty: "الاختصاص", position: "المنصب", added: "مضاف يدوياً" };
+  const FIELD = { gender: "الجنس", staff: "جهة الملاك", job_desc: "الوصف", place: "المكان", specialty: "الاختصاص", position: "المنصب", added: "مضاف يدوياً",
+    home_school: "المدرسة الأصلية", first_start: "المباشرة لأول مرة", job_title: "العنوان الوظيفي", grade: "الدرجة", stage: "المرحلة" };
+  const EXTRA = ["home_school", "first_start", "job_title", "grade", "stage"];
   let editing = null;          // الاسم الأصلي للشخص المفتوح (أو "" لشخص جديد)
+  let fromOrder = null;        // فُتح من معاينة الأمر: بعد الحفظ يتحدث الأمر بالبيانات الجديدة ويُغلق النموذج
 
   async function loadPlaces() {
     try {
@@ -73,6 +76,9 @@
         o.dataset.kind = p.kind;
         dl.appendChild(o);
       });
+      const hs = $("#homeSchoolsList");
+      hs.innerHTML = "";
+      (data.home_schools || []).forEach((n) => { const o = document.createElement("option"); o.value = n; hs.appendChild(o); });
     } catch { /* القائمة اختيارية */ }
   }
 
@@ -175,6 +181,7 @@
     form.place_kind.value = (p && p.place.kind) || "مدرسة";
     form.specialty.value = p ? p.specialty : "";
     form.position.value = p ? p.position : "";
+    EXTRA.forEach((f) => { form[f].value = (p && p[f]) || ""; });
     const man = (p && p.manual) || [];
     $("#personManual").textContent = man.length
       ? "مصحّح يدوياً (يحافظ عليه الاستيراد): " + man.map((f) => FIELD[f] || f).join("، ")
@@ -196,9 +203,17 @@
       place: { name: form.place_name.value, kind: form.place_kind.value },
       specialty: form.specialty.value, position: form.position.value,
     };
+    EXTRA.forEach((f) => { person[f] = form[f].value; });
     try {
       const data = await api("/api/people/save", { original: editing, person });
       toast(data.message || "تم الحفظ");
+      if (fromOrder) {                     // من معاينة الأمر: الحوار يعيد قراءة الموظف ويعرض الأمر محدَّثاً
+        fromOrder = null;
+        form.hidden = true; editing = null;
+        closePanel(peoplePanel);
+        if (window.App && window.App.sendHidden) window.App.sendHidden("__person__:" + data.person.name);
+        return;
+      }
       editing = data.person.name;
       openPerson(data.person);
       peopleSearch.value = peopleSearch.value || "";
@@ -207,7 +222,28 @@
     } catch (err) { toast(err.message); }
   });
 
-  $("#cancelPerson").addEventListener("click", () => { form.hidden = true; editing = null; searchPeople(); });
+  $("#cancelPerson").addEventListener("click", () => {
+    form.hidden = true; editing = null;
+    if (fromOrder) { fromOrder = null; closePanel(peoplePanel); return; }
+    searchPeople();
+  });
+
+  // زر «بيانات الموظف» في معاينة الأمر: نفس نموذج الموظف بقيم الأمر الحالية (indb: موجود بالقاعدة ← تعديل، وإلا إضافة)
+  function editFromOrder(p) {
+    fromOrder = true;
+    peopleFilter = null;
+    peoplePanel.classList.add("over");
+    openPanel(peoplePanel);
+    peopleSearch.value = p.name || "";
+    searchPeople();
+    loadPlaces();
+    openPerson({ manual: [], ...p, place: p.place || { name: "", kind: "" } });
+    editing = p.indb ? p.name : "";
+    $("#personFormTitle").textContent = "بيانات الموظف في هذا الأمر: " + (p.name || "");
+    $("#personManual").textContent = "عدّل ما تريد ثم «حفظ»: تُحفظ في قاعدة الموظفين ويتحدث الأمر فوراً، ثم اعتمده.";
+    $("#deletePerson").hidden = true;
+  }
+  window.Manage = Object.assign(window.Manage || {}, { editFromOrder });
   $("#deletePerson").addEventListener("click", async () => {
     if (!editing || !confirm(`حذف «${editing}» من القاعدة؟\nإذا كان من ملف المحافظة فلن يرجع مع الاستيراد القادم.`)) return;
     try {
@@ -609,6 +645,7 @@
     if (f.gender) parts.push(GENDER_T[f.gender] || f.gender);
     if (f.subject) parts.push(f.subject === "none" ? SUBJ_NONE : f.subject.includes("|") ? "اختصاصات أخرى" : f.subject);
     if (f.place) parts.push(f.place);
+    if (f.home) parts.push("مكلف من المديرية بلا مدرسة أصلية");
     return parts.join(" · ") || "كل الموظفين";
   }
   function linkCell(node, f) {
@@ -706,6 +743,7 @@
     alert("موظف بلا جهة ملاك", s.missing.staff, { staff: "none" });
     alert("معلم بلا اختصاص", s.missing.specialty, { subject: "none" });
     alert("موظف بلا مكان دوام", s.missing.place, { group: "none" });
+    alert("مكلف من المديرية بلا مدرسة أصلية", s.missing.home_school || [], { home: "none" });
     sec3.appendChild(al);
     sec3.appendChild(el("p", "form-note", "افتح التنبيه واضغط على أي اسم لفتحه في صفحة الموظفين."));
     two.append(sec2, sec3);

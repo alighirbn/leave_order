@@ -26,6 +26,8 @@ def public(p):
             "job_desc": p.get("job_desc", ""), "job_text": _g(p.get("job_desc", ""), p.get("gender") == "f"),
             "place": {"name": place.get("name", ""), "kind": place.get("kind", "")},
             "specialty": p.get("specialty", ""), "position": p.get("position", ""),
+            "home_school": p.get("home_school", ""), "first_start": p.get("first_start", ""),
+            "job_title": p.get("job_title", ""), "grade": p.get("grade", ""), "stage": p.get("stage", ""),
             "manual": p.get("manual", [])}
 
 
@@ -55,8 +57,21 @@ def places(path=None):
     return [{"n": i, "name": r["name"], "kind": r["kind"]} for i, r in enumerate(place_rows(load_data(path)), 1)]
 
 
+def home_schools(path=None):
+    """المدارس الأصلية المعروفة (قائمة الحوار المحفوظة + ما سُجّل للموظفين) لاقتراحها في النموذج."""
+    d = load_data(path)
+    out = list(d.get("home_schools", []))
+    for p in d.get("people", []):
+        h = p.get("home_school")
+        if h and h not in out: out.append(h)
+    return out
+
+
 def _clean(s):
     return re.sub(r"\s+", " ", str(s or "")).strip()
+
+
+EXTRA_FIELDS = ("home_school", "first_start", "job_title", "grade", "stage")
 
 
 def save_person(original, fields, path=None):
@@ -95,6 +110,16 @@ def save_person(original, fields, path=None):
         new = {"gender": gender, "staff": staff, "job_desc": _clean(fields.get("job_desc")),
                "specialty": _clean(fields.get("specialty")), "position": position,
                "place": {"name": pl_name, "kind": pl_kind} if pl_name else {}}
+        for f in EXTRA_FIELDS:                     # حقول تُرسل فقط من النموذج الكامل (لا تُمسح إذا لم تُرسل)
+            if f in fields:
+                v = _clean(fields.get(f))
+                if f == "home_school": v = re.sub(r"^(?:مدرسة|مدرسه)\s+", "", v).strip("() ")
+                new[f] = v
+        if new.get("first_start") and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", new["first_start"]):
+            return False, "تاريخ المباشرة لأول مرة غير صالح.", None
+        if new.get("home_school"):                 # المدرسة الأصلية: قائمة محفوظة (يقترحها الحوار ونموذج الموظف)
+            hs = d.setdefault("home_schools", [])
+            if new["home_school"] not in hs: hs.insert(0, new["home_school"])
         for f, v in new.items():
             old = row.get(f) or ({} if f == "place" else "")
             if v != old:
@@ -201,7 +226,7 @@ def merge_import(new, old):
             stats["added_people"] += 1
     data = dict(new)
     data["people"] = people
-    for k in ("parties", "purposes"):                  # جهات التأييد وأغراضه المحفوظة (ليست في ملف المحافظة)
+    for k in ("parties", "purposes", "universities", "home_schools"):   # القوائم المحفوظة بالحوار (ليست في ملف المحافظة)
         if old.get(k): data[k] = list(old[k])
     if old.get("deleted_people"):
         data["deleted_people"] = list(old["deleted_people"])

@@ -77,7 +77,7 @@ def _tie(desc):
     return "أصيل"
 
 
-FILTER_KEYS = ("staff", "group", "gender", "role", "tie", "subject", "place")
+FILTER_KEYS = ("staff", "group", "gender", "role", "tie", "subject", "place", "home")
 
 
 def matches(p, filters, kind_of=None):
@@ -95,12 +95,19 @@ def matches(p, filters, kind_of=None):
         elif key == "role": got = _role(p)
         elif key == "tie": got = _tie(p.get("job_desc"))
         elif key == "place": got = pname
+        elif key == "home": got = "" if _needs_home(p) else "ok"        # «none» = مكلف من المديرية بلا مدرسة أصلية
         else:                                   # subject: للمعلمين والإدارات فقط مثل compute
             if _role(p) == "موظف": return False
             got = subject_of(p.get("specialty"))
         if (got or "none") not in str(val).split("|"):
             return False
     return True
+
+
+def _needs_home(p):
+    """كادر تعليمي على ملاك المديرية العامة بلا مدرسة أصلية مسجّلة (تُذكر بالأوامر: «على ملاك مدرسة (…) ومكلفة في …»)."""
+    from core.admin_orders import is_teaching
+    return p.get("staff") == "general" and not p.get("home_school") and is_teaching(p.get("job_desc"), p.get("position", ""))
 
 
 def _blank():
@@ -132,7 +139,7 @@ def compute(path=None):
     groups = {g: _blank() for g, _ in GROUPS}
     places = {r["name"]: dict(_blank(), name=r["name"], kind=r["kind"], directors=[], assistants=[], by_subject={}) for r in rows}
     subjects = Counter()
-    missing = {"gender": [], "staff": [], "specialty": [], "place": []}
+    missing = {"gender": [], "staff": [], "specialty": [], "place": [], "home_school": []}
 
     for p in people:
         pl = p.get("place") or {}
@@ -154,6 +161,7 @@ def compute(path=None):
             missing["place"].append(p["name"])
         if not p.get("gender"): missing["gender"].append(p["name"])
         if not p.get("staff"): missing["staff"].append(p["name"])
+        if _needs_home(p): missing["home_school"].append(p["name"])
         sub = subject_of(p.get("specialty"))
         if sub: subjects[sub] += 1
         elif _role(p) in ("معلم", "مدير", "معاون"): missing["specialty"].append(p["name"])
