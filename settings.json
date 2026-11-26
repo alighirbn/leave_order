@@ -43,5 +43,8 @@
       "from": "2000-01-01",
       "name": "علي عمران موسى"
     }
-  ]
+  ],
+  "tts_online": "edge",
+  "tts_online_voice": "ar-IQ-BasselNeural",
+  "tts_online_rate": "+15%"
 }
