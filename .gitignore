@@ -25,3 +25,5 @@ wheels/
 install_log.txt
 # ملف التثبيت الناتج (LeaveOrder_Setup.exe)
 dist/
+
+gemini_key.txt
