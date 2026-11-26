@@ -374,6 +374,8 @@ regular (استناد الأمر الوزاري، مدير القسم)، sick (�
   الإجازة الاعتيادية `build_body(staff=)`: teacher «معلمة على ملاك قسم محو الامية في مدرسة»، principal «… على ملاك قسم محو الامية»، employee «موظفة على ملاك قسمنا». المخزون بالقاعدة لا يتغير.
   (صُحح معها: `staff_desc`/`perm_desc` ما كانا يعرفان «[مدير/مديرة]» بصيغة القالب فيكتبان «مديرة على ملاك … في مركز».)
 - **`first_start`** (ISO): من ملف المحافظة؛ `PERSON_SAVED` فيُقترح بالتأييد «المباشرة لأول مرة المحفوظ: 15/11/2013. هل هو صحيح؟» (التاريخ يُحوَّل من/إلى ISO).
+- **تبويب «المدارس الأصلية»** في صفحة «الجهات» (`/#home_schools`، `core/parties.py` بمفتاح `home_schools`، `LINKED` ← حقل `home_school`): القائمة تضم ما سُجّل للموظفين
+  مع عددهم وأسمائهم، والإضافة تشيل «مدرسة» والأقواس، و**التعديل ينتقل لكل موظفيها والحذف يزيلها عنهم** (مع `manual`). الاختبار في `test_places_refs.py`.
 - `job_title`/`grade`/`stage`/`home_school`/`first_start` في `MANUAL_FIELDS` ونموذج الموظف (`people.EXTRA_FIELDS`: تُحدَّث فقط إذا أُرسلت، فـ`quickSelect` لا يمسحها)، و`merge_import` يبقي `universities`/`home_schools` (كانت الجامعات تُمسح بالاستيراد).
 - **نافذة «بيانات الموظف»** (زر بمعاينة الويب): حدث `preview` يحمل `person` (`OrdersMixin.person_card`: قيم الأمر الحالية، `indb`)، والزر يفتح نموذج صفحة الموظفين نفسه (`Manage.editFromOrder`)؛
   «حفظ» ← `/api/people/save` ثم `App.sendHidden("__person__:الاسم")` (لا يُعرض كرسالة ولا يُسجَّل حدث user) ← `preview_menu`/`_preview_choice` يرجعان `("person", الاسم)`

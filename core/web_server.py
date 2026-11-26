@@ -191,8 +191,8 @@ def parse_options(line):
 
 
 def _lk(v):
-    """قائمة صفحة الجهات: parties (الجهات) أو purposes (أغراض التأييد)."""
-    return v if v in ("parties", "purposes") else "parties"
+    """قائمة صفحة الجهات: parties (الجهات) أو purposes (أغراض التأييد) أو home_schools (المدارس الأصلية)."""
+    return v if v in ("parties", "purposes", "home_schools") else "parties"
 
 
 def pretty_file(name):

@@ -355,6 +355,10 @@
     purposes: { one: "الغرض", label: "الغرض", ph: "مثل: احتساب شهادة (البكالوريوس)",
                 note: "يُكتب في التأييد بعد «لغرض» كما هو هنا.", newNote: "يُضاف في أول القائمة. اكتبه بدون «لغرض».",
                 empty: "لا توجد أغراض بعد. تُحفظ تلقائياً بعد كل تأييد، أو أضفها من «+ إضافة»." },
+    home_schools: { one: "المدرسة", label: "اسم المدرسة الأصلية", ph: "مثل: قباء الابتدائية",
+                    note: "تُكتب بالأوامر «على ملاك مدرسة (…)». تعديل الاسم يتحدث عند كل موظفيها.",
+                    newNote: "تُضاف في أول القائمة. اكتبها بدون «مدرسة».",
+                    empty: "لا توجد مدارس أصلية بعد. تُحفظ تلقائياً من الأوامر وصفحة الموظفين، أو أضفها من «+ إضافة»." },
   };
   let listKey = "parties";
   let allParties = [];
@@ -380,6 +384,11 @@
       row.appendChild(el("span", "place-n", String(p.n)));
       const main = el("span", "lr-main");
       main.appendChild(el("b", null, p.name));
+      if (p.count !== undefined) {         // المدارس الأصلية: عدد الموظفين المسجّلة لهم
+        const sub = el("small", null, p.count ? `${p.count} من الموظفين` : "لا موظفين مسجّلين");
+        if (p.people && p.people.length) sub.title = p.people.join("، ");
+        main.appendChild(sub);
+      }
       row.appendChild(main);
       row.addEventListener("click", () => openParty(p));
       partiesBox.appendChild(row);
@@ -394,7 +403,9 @@
     $("#partyLabel").textContent = L.label;
     tform.name.placeholder = L.ph;
     tform.name.value = p ? p.name : "";
-    $("#partyNote").textContent = p ? `${L.note} الرقم = رقمه في سؤال التأييد (المستعمل مؤخراً يطلع أولاً).` : L.newNote;
+    $("#partyNote").textContent = !p ? L.newNote
+      : listKey === "home_schools" ? `${L.note}${p.count ? " موظفوها: " + p.people.join("، ") + "." : ""}`
+      : `${L.note} الرقم = رقمه في سؤال التأييد (المستعمل مؤخراً يطلع أولاً).`;
     $("#deleteParty").hidden = !p;
     renderParties();
     tform.name.focus();
@@ -414,7 +425,8 @@
       const data = await api("/api/parties/save", { list: listKey, original: editingParty, name: tform.name.value });
       toast(data.message || "تم الحفظ");
       await loadParties();
-      const name = tform.name.value.trim().replace(/^(إلى|الى)\s*\/\s*/, "").replace(/^لغرض\s+/, "");
+      const name = tform.name.value.trim().replace(/^(إلى|الى)\s*\/\s*/, "").replace(/^لغرض\s+/, "")
+        .replace(/^(مدرسة|مدرسه)\s+/, "").replace(/^\(|\)$/g, "").trim();
       const now = allParties.find((p) => p.name === name);
       if (now) openParty(now); else { tform.hidden = true; editingParty = null; }
     } catch (err) { toast(err.message); }
@@ -422,7 +434,8 @@
   $("#cancelParty").addEventListener("click", () => { tform.hidden = true; editingParty = null; renderParties(); });
   $("#deleteParty").addEventListener("click", async () => {
     const p = allParties.find((x) => x.name === editingParty);
-    if (!p || !confirm(`حذف «${p.name}»؟`)) return;
+    const linked = p && p.count ? `\nستُزال عن ${p.count} من الموظفين (يُسألون عنها بالأمر القادم).` : "";
+    if (!p || !confirm(`حذف «${p.name}»؟${linked}`)) return;
     try {
       const data = await api("/api/parties/delete", { list: listKey, name: p.name });
       toast(data.message || "تم الحذف");
@@ -1269,6 +1282,7 @@
     else if (location.hash === "#places") $("#openPlaces").click();
     else if (location.hash === "#parties") $("#openParties").click();
     else if (location.hash === "#purposes") { $("#openParties").click(); switchList("purposes"); }
+    else if (location.hash === "#home_schools") { $("#openParties").click(); switchList("home_schools"); }
     else if (location.hash === "#refs") $("#openRefs").click();
     else if (location.hash === "#stats") $("#openStats").click();
     else if (location.hash === "#reconcile") openReconcile();

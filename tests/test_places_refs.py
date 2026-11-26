@@ -102,10 +102,31 @@ try:
           (True, ["احتساب شهادة (البكالوريوس)"]))
     check("الأغراض: التكرار بلا أقواس وبالهاء يُرفض", PA.save_party("", "احتساب شهاده البكالوريوس", path, key="purposes")[0], False)
     check("الأغراض: منفصلة عن الجهات", pl(), ["نقابة المعلمين/ فرع النجف الاشرف"])
+
+    # ---------------- المدارس الأصلية: مربوطة بالموظفين ----------------
+    from core.data import update_data
+    HS = "home_schools"
+    with update_data(path) as d:              # موظفان مسجّل لهما «قباء» بلا أن تكون بالقائمة (من صفحة الموظفين قديماً)
+        ppl = d["people"][:2]
+        for p in ppl: p["home_school"] = "قباء"
+        d["_changed"] = True
+    names = [p["name"] for p in ppl]
+    hs = lambda: {x["name"]: x["count"] for x in PA.list_parties(path, key=HS)}
+    check("المدارس الأصلية: ما سُجّل للموظفين يظهر بعدده", hs(), {"قباء": 2})
+    check("المدارس الأصلية: إضافة بلا «مدرسة» والأقواس", (PA.save_party("", "مدرسة (الامجاد الابتدائية)", path, key=HS)[0], hs()),
+          (True, {"الامجاد الابتدائية": 0, "قباء": 2}))
+    check("المدارس الأصلية: التكرار بإملاء آخر يُرفض", PA.save_party("", "مدرسه الامجاد الابتدائيه", path, key=HS)[0], False)
+    ok, msg = PA.save_party("قباء", "قباء الابتدائية", path, key=HS)
+    homes = lambda: [p.get("home_school") for p in load_data(path)["people"] if p["name"] in names]
+    check("المدارس الأصلية: التعديل ينتقل للموظفين", (ok, "2 من الموظفين" in msg, homes()), (True, True, ["قباء الابتدائية"] * 2))
+    check("المدارس الأصلية: مسجّل يدوياً (يبقى بعد الاستيراد)",
+          all("home_school" in p.get("manual", []) for p in load_data(path)["people"] if p["name"] in names), True)
+    ok, msg = PA.delete_party("قباء الابتدائية", path, key=HS)
+    check("المدارس الأصلية: الحذف يزيلها عن الموظفين", (ok, homes(), hs()), (True, [None, None], {"الامجاد الابتدائية": 0}))
     old = load_data(path)
     merged, _ = PE.merge_import({"people": [], "schools": [], "centers": []}, old)
-    check("الجهات: الاستيراد يبقيها", (merged.get("parties"), merged.get("purposes")),
-          (["نقابة المعلمين/ فرع النجف الاشرف"], ["احتساب شهادة (البكالوريوس)"]))
+    check("الجهات: الاستيراد يبقيها", (merged.get("parties"), merged.get("purposes"), merged.get(HS)),
+          (["نقابة المعلمين/ فرع النجف الاشرف"], ["احتساب شهادة (البكالوريوس)"], ["الامجاد الابتدائية"]))
 finally:
     O.SETTINGS.clear(); O.SETTINGS.update(saved_settings)          # لا نترك إعدادات الاختبار في الذاكرة
     import core.leave as L
