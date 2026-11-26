@@ -434,6 +434,9 @@ regular (استناد الأمر الوزاري، مدير القسم)، sick (�
 
 ### الأساس و API
 - جلسة واحدة عامة (`MANAGER`)؛ الحوار يعمل في خيط، والمتصفح يعمل long-poll.
+- **نسخة واحدة فقط من الخادم** (`ExclusiveServer`: `SO_EXCLUSIVEADDRUSE` بلا `allow_reuse_address`): ويندوز كان يسمح بنسختين على نفس المنفذ بلا خطأ
+  (2026-11-27: نسخة قديمة لم تُطفأ بقيت تجيب بعض الطلبات فظهرت صيغة قديمة بالمتصفح). الثانية الآن تطبع «already running»، تفتح المتصفح وتخرج (قبل تحميل الصوت).
+  عند إعادة التشغيل أطفئ **كل** عمليات `webapp.py` (Win32_Process)، لا فقط صاحب المنفذ؛ واختبار الـ API (`/api/session`) يمسح محادثة المستخدم المفتوحة.
 - `GET /api/events?since=N` (أحداث: say, await, preview, file, error, end)، `POST /api/input {text}`،
   `POST /api/session` (محادثة جديدة)، `GET /api/history`، `GET /api/file/<name>.docx`، `POST /api/open {name}` (يفتح في Word عبر os.startfile)،
   `POST /api/print {name}`، `POST /api/transcribe`، `GET /api/voice`، `POST /api/tts {text}`.

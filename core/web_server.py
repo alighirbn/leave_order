@@ -775,6 +775,18 @@ class Handler(BaseHTTPRequestHandler):
         sys.stderr.write("[web] %s\n" % msg)
 
 
+class ExclusiveServer(ThreadingHTTPServer):
+    """منفذ حصري: ويندوز مع SO_REUSEADDR كان يسمح بتشغيل نسختين على نفس المنفذ بلا خطأ (2026-11-27: نسخة قديمة
+    بقيت تجيب بعض الطلبات فظهرت صيغة قديمة بالمتصفح). الآن النسخة الثانية تفشل في الربط فتفتح الأولى وتخرج."""
+    allow_reuse_address = False
+
+    def server_bind(self):
+        import socket
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def main():
     ap = argparse.ArgumentParser(description="واجهة ويب محلية لنظام الأوامر والإجازات")
     ap.add_argument("--host", default="127.0.0.1")
@@ -784,6 +796,16 @@ def main():
     ap.add_argument("--no-whisper", action="store_true", help="بدون تعرف محلي (يستعمل تعرف المتصفح)")
     ap.add_argument("--no-tts", action="store_true", help="بدون صوت Piper (يستعمل صوت المتصفح)")
     a = ap.parse_args()
+    url = f"http://{'127.0.0.1' if a.host in ('0.0.0.0', '') else a.host}:{a.port}/"
+    try:
+        httpd = ExclusiveServer((a.host, a.port), Handler)      # قبل تحميل الصوت: لا داعي لتحميله إذا الخادم شغّال أصلاً
+    except OSError:
+        print("=" * 58)
+        print(f"  The server is already running: {url}")
+        print("  (only one copy can run). Opening it in the browser.")
+        print("=" * 58, flush=True)
+        if not a.no_browser: webbrowser.open(url)
+        sys.exit(1)
 
     # الصوت أولاً (أول سؤال يحتاجه فوراً)، و whisper بعده حتى ما يتنافسون على المعالج
     global NARRATOR, TRANSCRIBER
@@ -797,8 +819,6 @@ def main():
         else:
             TRANSCRIBER.load_async()
 
-    httpd = ThreadingHTTPServer((a.host, a.port), Handler)
-    url = f"http://{'127.0.0.1' if a.host in ('0.0.0.0', '') else a.host}:{a.port}/"
     print("=" * 58)
     print("  Leave / Orders Web UI")
     print("  " + url)
