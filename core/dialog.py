@@ -30,7 +30,7 @@ FIELD_LABELS = {
     "keep_place": "مكان بقاء النصاب", "home_place": "الدوام الأصلي", "days": "عدد الأيام", "which_days": "الأيام",
     "leave_days": "مدة الإجازة", "from_date": "تاريخ بداية الإجازة", "work_place": "مكان الدوام", "rel_date": "تاريخ الانفكاك",
     "start_date": "تاريخ المباشرة", "note": "عبارة إضافية", "signer": "الموقّع",
-    "endorse_type": "نوع التأييد", "referral_type": "نوع الإحالة", "to_party": "الجهة المرسل إليها", "purpose": "الغرض", "guaranteed": "المكفول",
+    "endorse_type": "نوع التأييد", "referral_type": "نوع الإحالة", "retire_doc": "كتاب التقاعد", "grade": "الدرجة", "stage": "المرحلة", "decision_ref": "رقم قرار اللجنة", "reward_days": "المكافأة التقاعدية", "summer_pay": "رواتب العطلة الصيفية", "to_party": "الجهة المرسل إليها", "purpose": "الغرض", "guaranteed": "المكفول",
     "first_start": "المباشرة لأول مرة", "salary": "الراتب الاسمي", "salary_net": "الراتب الصافي", "salary_total": "الراتب الكلي",
     "job_title": "العنوان الوظيفي", "year_from": "من عام", "year_to": "لغاية عام", "university": "الجامعة", "study_type": "نوع الدراسة",
     "degree": "الشهادة", "national_id": "رقم البطاقة الوطنية", "id_date": "تاريخ إصدار البطاقة",
@@ -38,7 +38,7 @@ FIELD_LABELS = {
 }
 # عند تغيير الاسم من المعاينة: الحقول التابعة للشخص تُسأل من جديد
 # (from_place/work_place يُقترح فيهما مكان الشخص المحفوظ، فلا يبقى مكان الشخص السابق)
-PERSON_DEPENDENTS = {"person": ("gender", "job_desc", "staff", "specialty", "from_place", "work_place", "job_title", "national_id", "id_date"),
+PERSON_DEPENDENTS = {"person": ("gender", "job_desc", "staff", "specialty", "from_place", "work_place", "job_title", "grade", "stage", "national_id", "id_date"),
                      "name": ("gender", "category", "staff", "place"),
                      "deputy": ("deputy_gender",)}
 
@@ -132,6 +132,11 @@ QUESTIONS = {
     "start_date": "في أي تاريخ [باشر/باشرت]؟",
     "endorse_type": "ما نوع التأييد؟",
     "referral_type": "إلى أين الإحالة؟",
+    "retire_doc": "أي كتاب من معاملة التقاعد؟",
+    "grade": "في أي درجة وظيفية؟ مثال: الخامسة.",
+    "stage": "وأي مرحلة؟ مثال: الثالثة.",
+    "reward_days": "كم المكافأة التقاعدية بالأيام؟ مثال: 180.",
+    "summer_pay": "هل تُصرف رواتب العطلة الصيفية؟",
     "to_party": "إلى أي جهة يُرسل التأييد؟",
     "purpose": "ما الغرض من التأييد؟",
     "guaranteed": "ما اسم المكفول؟",
@@ -153,25 +158,47 @@ TYPED_Q = {  # أرقام الكتب: سؤالان قصيران (العدد ثم
     "prev_ref": "ما رقم الأمر السابق؟",
     "letter_ref": "ما رقم الكتاب؟",
     "st_ref": "ما رقم البيان؟",
+    "decision_ref": "ما رقم قرار اللجنة الاستئنافية؟",
 }
 REF_DATE_Q = "وما تاريخه؟"
 SKIP_TIP = " (أو قل: تخطي)"     # السؤال الاختياري: «تخطي»، «0»، «بدون»، «ماكو»… (parsers.is_skip)
 HINT_REF = "44113 في 20/10/2026"
 SAVED_LISTS = {"to_party": "parties", "purpose": "purposes", "university": "universities"}   # حقل ← قائمة محفوظة في data.json
 SAVED_WHAT = {"to_party": "الجهة", "purpose": "الغرض", "university": "الجامعة"}
-PERSON_SAVED = {"job_title"}     # يُحفظ مع الشخص ويُقترح للتأكيد في الأمر التالي (مثل الاختصاص)
+PERSON_SAVED = {"job_title", "grade", "stage"}     # يُحفظ مع الشخص ويُقترح للتأكيد في الأمر التالي (مثل الاختصاص)
 # قوائم اختيار: (العنوان، جذور الكلمة بعد norm). غير ذلك يُكتب حراً
 CHOICES = {
     "study_type": [("الدراسة المسائية", ("مسائ",)), ("الدراسة الصباحية", ("صباح",))],
+    "summer_pay": [("نعم", ("نعم", "صرف", "تصرف")), ("لا", ("كلا", "بدون", "ماكو"))],
     "degree": [("البكالوريوس", ("بكالوري", "بكلوري", "بكالري")), ("الدبلوم", ("دبلوم",)),
                ("الماجستير", ("ماجست",)), ("الدكتوراه", ("دكتورا", "دكتوره"))],
 }
+ORDINALS = ["الأولى", "الثانية", "الثالثة", "الرابعة", "الخامسة", "السادسة", "السابعة", "الثامنة", "التاسعة", "العاشرة"]
+
+
+def parse_ordinal(text):
+    """الدرجة/المرحلة: «5» أو «خمسة» أو «الخامسه» أو «خامسة» ← «الخامسة» (1..10)؛ غير ذلك كما قيل."""
+    from core.parsers import spoken_int
+    s = re.sub(r"\s+", " ", text).strip(" .،()")
+    if not s: return retry("ما سمعت. أعد من فضلك.")
+    n = norm(s)
+    for w in ("الدرجه", "درجه", "المرحله", "مرحله"):
+        n = n.replace(w, " ")
+    n = " ".join(n.split())
+    for i, o in enumerate(ORDINALS):
+        k = norm(o)
+        if n in (k, k[2:]): return Parsed("ok", o, o)       # «الخامسه» أو «خامسة» (norm يوحّد ة/ه)
+    v = spoken_int(n) if n else None
+    if v and 1 <= v <= 10: return Parsed("ok", ORDINALS[v - 1], ORDINALS[v - 1])
+    return Parsed("ok", s, s)
+
+
 PARTIES_SHOWN = 15            # كم جهة محفوظة تُعرض مرقّمة في سؤال «إلى أي جهة؟» (الباقي يُطابق بالكلام)
-ORDER = ["person", "job_desc", "staff", "leave_type", "after", "endorse_type", "referral_type", "to_party", "purpose", "guaranteed", "first_start",
-         "salary", "salary_net", "salary_total", "job_title", "year_from", "year_to", "university", "study_type", "degree",
+ORDER = ["person", "job_desc", "staff", "leave_type", "after", "endorse_type", "referral_type", "retire_doc", "to_party", "purpose", "guaranteed", "first_start",
+         "salary", "salary_net", "salary_total", "job_title", "grade", "stage", "decision_ref", "year_from", "year_to", "university", "study_type", "degree",
          "national_id", "id_date", "specialty", "prev_ref", "prev_content", "hospital", "letter_from", "letter_ref",
          "letter_content", "st_text", "st_ref", "free_basis", "requester", "role", "from_place", "to_place",
-         "home_place", "days", "which_days", "keep_place", "leave_days", "from_date", "rel_date", "start_date",
+         "home_place", "days", "which_days", "keep_place", "leave_days", "from_date", "rel_date", "reward_days", "summer_pay", "start_date",
          "work_place", "note"]
 # keep_place بعد الأيام (كنص الأمر: «بواقع يومين (…) مع بقاء نصابه في …»)، و work_place بعد التواريخ (لسطر نسخة الإدارة فقط)
 PLACE_KEYS = {"to_place", "from_place", "keep_place", "home_place", "work_place"}
@@ -313,7 +340,7 @@ class OrdersMixin:
         self.people = NameIndex([{"name": p["name"], "gender": p.get("gender", ""), "job_desc": p.get("job_desc", ""),
                                   "staff": p.get("staff", ""), "place": p.get("place") or {},
                                   "specialty": p.get("specialty", ""), "position": p.get("position", ""),
-                                  "job_title": p.get("job_title", "")}
+                                  "job_title": p.get("job_title", ""), "grade": p.get("grade", ""), "stage": p.get("stage", "")}
                                  for p in data.get("people", [])])
         rows = place_rows(data)          # ترتيب ثابت (place_order): الجديد في الآخر
         self.place_rows = rows
@@ -557,6 +584,7 @@ class OrdersMixin:
             parser, hint = (lambda t: parse_date(t, date.today())), HINT_DATE
             if key in OLD_DATE_KEYS:
                 parser = lambda t, _p=parser: (lambda r: Parsed("ok", r.value, r.display) if r.status == "confirm" else r)(_p(t))
+        elif key in ("grade", "stage"): parser, hint = parse_ordinal, None
         else: parser, hint = self._free, None
         if optional:
             base = parser

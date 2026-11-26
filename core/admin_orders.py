@@ -16,7 +16,7 @@ _GEN = re.compile(r"\[([^/\]]*)/([^\]]+)\]")
 _OPT = re.compile(r"<<(.*?)>>", re.S)
 _KEY = re.compile(r"\{(\w+)\}")
 # مفاتيح يحسبها المحرك بنفسه (لا تُسأل من المستخدم)
-DERIVED = {"who", "who_named", "who_nisab", "who_prev", "who_for", "who_staff", "who_perm", "who_name", "staff_title", "days_text", "leave_days_text", "variant_title", "variant_phrase", "person", "admin_ref", "min_ref"}
+DERIVED = {"who", "who_named", "who_nisab", "who_prev", "who_for", "who_staff", "who_perm", "who_name", "who_ret", "who_ret_for", "summer_line", "staff_title", "days_text", "leave_days_text", "variant_title", "variant_phrase", "person", "admin_ref", "min_ref"}
 PLACES = ("to_place", "from_place", "keep_place", "home_place", "work_place")
 
 
@@ -124,9 +124,9 @@ def preamble_of(c, ans):
     return SPEC["followup_preamble"]
 
 
-def heading_of(c):
-    """السطر الأول: «أمر إداري»، أو «إلى/ {الجهة}» للكتاب (تأييد)."""
-    return c.get("heading") or "أمر إداري"
+def heading_of(c, ans=None):
+    """السطر الأول: «أمر إداري»، أو «إلى/ {الجهة}» للكتاب (تأييد)، أو من المتغيّر (حقوق تقاعدية: «الى /هيئة التقاعد…»)."""
+    return variant(c, ans).get("heading") or c.get("heading") or "أمر إداري"
 
 
 def needed_fields(ids, basis=None, ans=None):
@@ -135,7 +135,7 @@ def needed_fields(ids, basis=None, ans=None):
     cl = _clauses(ids)
     vr = variant(cl[0], ans)
     texts = [t for c in cl for t in text_of(c, ans)]
-    texts.append(heading_of(cl[0]))
+    texts.append(heading_of(cl[0], ans))
     if cl[0]["kind"] in ("followup", "letter"):
         texts.append(preamble_of(cl[0], ans))
     else:
@@ -187,6 +187,12 @@ def _prep(ids, ans, basis, issue):
     a["who_staff"] = f"[السيد/السيدة] ({a['person']}) {staff_desc(a['job_desc'], ans.get('staff'))}".strip()
     a["who_perm"] = f"[السيد/السيدة] ({a['person']}) {perm_desc(a['job_desc'], ans.get('staff'))}".strip()
     if ans.get("staff") in STAFF_TITLE: a["staff_title"] = STAFF_TITLE[ans["staff"]]   # عدم تعارض: «على ملاك الجهاز التنفيذي»
+    a["who_ret"] = f"[السيد/السيدة] ({a['person']}) {ret_desc(a['job_desc'], ans.get('staff'), a.get('job_title'), a.get('grade'), a.get('stage'))}".strip()
+    a["who_ret_for"] = a["who_ret"].replace("[السيد/السيدة]", "[للسيد/للسيدة]", 1)
+    if a.get("reward_days"):                                   # «180» ← «180 يوم»
+        r = str(a["reward_days"]).strip()
+        a["reward_days"] = r + " يوم" if r.isdigit() else r
+    if a.get("summer_pay") == "نعم": a["summer_line"] = "صرف رواتب العطلة الصيفية."
     a["who_for"] = a["who_named"].replace("[السيد/السيدة]", "[للسيد/للسيدة]")
     a["who_prev"] = a["who_named"].replace("[السيد/السيدة]", "[للسيد/للسيدة]") if a.get("prev_for") else a["who_named"]
     for k, src, b in (("admin_ref", "admin_orders", "admin_order"), ("min_ref", "ministerial_orders", "ministerial")):
@@ -234,6 +240,23 @@ def staff_desc(job, staff):
     else:
         out = f"{role} {ph} [ومكلف/ومكلفة] في {m[0]}"
     return f"{out} {rest}".strip()
+
+
+# التقاعد (نماذج samples/احالة الى التقاعد): «مديرة مدرسة (X) بعنوان (معلم ثاني) على ملاك مديريتنا / قسم محو الامية في الدرجة (الخامسة) المرحلة (الثالثة)»
+STAFF_RET = {"general": "على ملاك مديريتنا / قسم محو الامية",
+             "literacy": "على ملاك الجهاز التنفيذي لمحو الامية",
+             "contract": "بصفة (عقد)"}
+
+
+def ret_desc(job, staff, job_title=None, grade=None, stage=None):
+    """وصف معاملة التقاعد: الوصف + بعنوان (…) + جهة الملاك (إلا إذا ذُكر «ملاك» بالوصف) + الدرجة والمرحلة."""
+    from core.parsers import norm
+    out = (job or "").strip()
+    if job_title: out += f" بعنوان ({job_title})"
+    if staff in STAFF_RET and "ملاك" not in norm(job or ""): out += " " + STAFF_RET[staff]
+    if grade: out += f" في الدرجة ({grade})"
+    if stage: out += f" المرحلة ({stage})"
+    return out.strip()
 
 
 def perm_desc(job, staff):
@@ -335,10 +358,11 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
         if v == "AUTO_ADMINS":
             v = _admins(places)
             if v and vr.get("admins_start"): v = v.replace("للعلم مع التقدير.", "اعلامنا بالمباشرة ... مع التقدير.")
+            if v and vr.get("admins_tail"): v = v.replace("للعلم مع التقدير.", vr["admins_tail"])   # التقاعد: «لأجراء اللازم واعلامنا بالانفكاك…»
         elif v == "AUTO_STAFF":
             v = {**SPEC["staff_copies"], **vr.get("staff_copies", {})}.get(ans.get("staff") or "literacy")
         if v: copies.append(v)
-    heading = re.sub(r"\s+", " ", fill(g(heading_of(cl[0]), female), g_all(a, female), draft)).strip()
+    heading = re.sub(r"\s+", " ", fill(g(heading_of(cl[0], ans), female), g_all(a, female), draft)).strip()
     return dict(heading=heading, subject=" و".join(g(fill(c.get("subject", c["title"]), a, draft), female) for c in cl), preamble=preamble, paras=paras,
                 exec=SPEC["exec"][ex], signer_title=sg["title"], signer_name=name or "",
                 sign_month=str(issue.month), sign_year=str(issue.year), copies=copies)

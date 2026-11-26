@@ -28,6 +28,8 @@ def route(text):
             n = n.replace(f" {norm(a)} ", " ")
     is_leave = any(f" {a} " in n for a in LEAVE_ALIASES)
 
+    if "retire" in ids:                       # «انفكاك وصرف مكافأة تقاعدية»: كتاب من معاملة التقاعد لا انفكاك عادي
+        return Parsed("ok", ("orders", ["retire"]), _label("retire"))
     if ids and FOLLOWUPS & set(ids):          # «مباشرة بعد الاجازة» ← مباشرة وليست إجازة
         ids = [i for i in ids if i in FOLLOWUPS]   # «مباشرة بعد قطع الاجازة»: القطع هو مضمون الأمر السابق
         return Parsed("ok", ("orders", ids), " و".join(_label(i) for i in ids))

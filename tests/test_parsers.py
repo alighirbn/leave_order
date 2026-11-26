@@ -193,8 +193,17 @@ for t, e in [("اجازة اعتيادية", ("leave", None)), ("اجازة", ("
              ("اجازة مرضية", ("orders", ["sick_leave"])), ("تكليف", ("orders", ["assign"])),
              ("تكليف ونقل", ("orders", ["assign", "transfer"])), ("اكمال نصاب", ("orders", ["complete_quota"])),
              ("انفكاك ومباشرة", ("orders", ["release_start"])), ("مباشرة بعد قطع الاجازة", ("orders", ["start"])), ("مباشرة مديرة مدرسة", ("orders", ["start_principal"])),
-             ("قطع اجازة امومة", ("orders", ["cut_leave"])), ("كلام فارغ", "retry")]:
+             ("قطع اجازة امومة", ("orders", ["cut_leave"])), ("كلام فارغ", "retry"),
+             ("احالة الى مستشفى", ("orders", ["referral"])), ("احاله الى اللجان الطبيه", ("orders", ["referral"])),
+             ("احالة الى التقاعد", ("orders", ["retire"])), ("تقاعد", ("orders", ["retire"])),
+             ("انفكاك وصرف مكافأة تقاعدية", ("orders", ["retire"])), ("حقوق تقاعدية", ("orders", ["retire"]))]:
     check("الموجّه", t, val(route(t)), e)
+
+# ---------------- الدرجة والمرحلة (التقاعد) ----------------
+from core.dialog import parse_ordinal
+for t_, e in [("5", "الخامسة"), ("خمسة", "الخامسة"), ("الخامسه", "الخامسة"), ("خامسة", "الخامسة"),
+              ("الدرجة الثالثة", "الثالثة"), ("٣", "الثالثة"), ("عاشره", "العاشرة"), ("11", "11")]:
+    check("الدرجة", t_, parse_ordinal(t_).value, e)
 
 print(f"{total} حالة، المشاكل: {bad}")
 sys.exit(1 if bad else 0)
