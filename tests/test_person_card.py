@@ -78,6 +78,21 @@ check("set_home", O.g(O.set_home("[معلم/معلمة] [مكلف/مكلفة] ف
 check("split_home", O.split_home("معلم ضمن ملاك مدرسة (قباء الابتدائية) ومكلف في مركز (الوتر)"), ("معلم مكلف في مركز (الوتر)", "قباء الابتدائية"))
 check("set_home يستبدل", O.split_home(O.set_home("معلمة على ملاك مدرسة (س) ومكلفة في مدرسة (ص)", "ع"))[1], "ع")
 check("الإداري لا", O.is_teaching("[مدير/مديرة] مدرسة (هاجر)"), False)
+
+# ---------- ملاك محو الأمية يُذكر بكل الأوامر ----------
+def who(job, cid="assign", **kw):
+    a = {"person": {"name": "س ص", "gender": "f"}, "job_desc": job, "staff": "literacy", "to_place": HAJAR, **kw}
+    o = O.build_order([cid], a)
+    return " ".join([o["preamble"], *o["paras"]])
+check("محو الأمية: معلمة", "السيدة (س ص) معلمة على ملاك قسم محو الامية في مركز (الوتر)" in who("[معلم/معلمة] مركز (الوتر)"), True)
+check("محو الأمية: المديرة (صيغة القالب)", "(س ص) مديرة مركز (الوتر) على ملاك قسم محو الامية" in who("[مدير/مديرة] مركز (الوتر)"), True)
+check("محو الأمية: وصف فيه الملاك لا يتكرر", who("معلمة على ملاك قسمنا في مركز (الوتر)").count("ملاك"), 1)
+check("الكفالة تبقى بكليشتها", "المعلمة على ملاك الجهاز التنفيذي لمحو الامية (مركز الوتر)" in
+      who("[معلم/معلمة] مركز (الوتر)", "endorse", endorse_type="guarantee", to_party="x", guaranteed="علي"), True)
+for cat, job in [("teacher", "معلمة على ملاك قسم محو الامية في مدرسة (هاجر)"), ("principal", "مديرة مدرسة (هاجر) على ملاك قسم محو الامية"),
+                 ("employee", "موظفة على ملاك قسمنا")]:
+    check(f"الإجازة الاعتيادية محو الأمية: {cat}", job in build_body(name="س", female=True, category=cat, start=None, days=3,
+          place="هاجر", deputy_name="ع", ph=lambda k: "x", staff="literacy"), True)
 check("النص بلا وصف: عدم تعارض، مباشرة مدير مدرسة",
       (O.uses_desc(["no_conflict"]), O.uses_desc(["start"], {"prev_content": "تكليف مدراء مدارس التعليم المسرع"})), (False, False))
 check("النص بالوصف: مباشرة عامة، تكليف، إحالة",

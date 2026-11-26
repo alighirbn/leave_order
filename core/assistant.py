@@ -313,7 +313,8 @@ class Assistant(OrdersMixin):
                                                  and self.female_of(dep, A, "deputy_gender")),
                               ph=lambda k: ph_mark(k.lstrip("~"), k.startswith("~")),
                               place_kind=(place or {}).get("kind") or "مدرسة",
-                              home=(val("home_school") or (row or {}).get("home_school") or "") if cat == "assigned" else "")
+                              home=(val("home_school") or (row or {}).get("home_school") or "") if cat == "assigned" else "",
+                              staff=val("staff") or "")
             sname, stitle = signer_for(days, date.today()) if days else ("", "")
             self.show_draft({"kind": "leave", "subject": "إجازة اعتيادية", "preamble": "", "paras": [body], "exec": "",
                              "signer_name": sname, "signer_title": stitle,
@@ -325,7 +326,7 @@ class Assistant(OrdersMixin):
     def preview(self, A):
         try:
             kw = self.build_kwargs(A)
-            body = build_body(**{k: v for k, v in kw.items() if k != "staff"})
+            body = build_body(**kw)
         except ValueError as e:
             self.say(f"لا يمكن إكمال الأمر: {e}")
             return BACK

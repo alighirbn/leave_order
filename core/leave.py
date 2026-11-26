@@ -102,9 +102,10 @@ def at_place(text, place_kind):
 
 
 def build_body(*, name, female, category, start, days, place="", deputy_name="", deputy_female=False, ph=None,
-               place_kind="مدرسة", home=""):
+               place_kind="مدرسة", home="", staff=""):
     """ph (مسودة حية في الويب): key → علامة للحقل الناقص بدل الخطأ. بدونه كل الحقول مطلوبة.
-    home: المدرسة الأصلية للمكلف من المديرية ← «معلمة على ملاك مدرسة (X) ومكلفة في مدرسة (Y)» (كالنماذج)."""
+    home: المدرسة الأصلية للمكلف من المديرية ← «معلمة على ملاك مدرسة (X) ومكلفة في مدرسة (Y)» (كالنماذج).
+    staff=literacy: ملاك محو الأمية يُذكر ← «معلمة على ملاك قسم محو الامية في مدرسة (X)»، «مديرة مدرسة (X) على ملاك…»، «موظفة على ملاك قسمنا»."""
     if ph is not None and category not in CATEGORIES:       # الفئة بعد ما اختيرت: الصيغة العامة
         c = dict(job=(ph("category"), ph("category")), place=True, has_year=True, deputy=False, ref_extra="")
     else:
@@ -119,11 +120,18 @@ def build_body(*, name, female, category, start, days, place="", deputy_name="",
     if home and category == "assigned":       # بعد at_place: «مدرسة» في اسم المدرسة الأصلية تبقى كما هي
         role, tie = ("معلمة", "ومكلفة") if female else ("معلم", "ومكلف")
         job = f"{role} على ملاك مدرسة ({home}) {tie} في {'مركز' if place_kind == 'مركز' else 'مدرسة'}"
+    lit = staff == "literacy" and category in CATEGORIES
+    if lit and category == "teacher":
+        job = f"{'معلمة' if female else 'معلم'} على ملاك قسم محو الامية في {'مركز' if place_kind == 'مركز' else 'مدرسة'}"
+    elif lit and category == "employee":
+        job = "موظفة على ملاك قسمنا" if female else "موظف على ملاك قسمنا"
     if c["place"]:
         if not place:
             if ph is None: raise ValueError("اسم المدرسة/المركز مطلوب لهذه الفئة")
             place = ph("place")
         job += f" ({place})"
+    if lit and category == "principal":
+        job += " على ملاك قسم محو الامية"
     dur = duration_words(days) if days else ph("days")
     s = (f"استناداً للصلاحيات المخولين بها بموجب قانون محو الامية رقم (23) لسنة 2011 "
          f"والامر الوزاري المرقم ({ministerial_ref(ref_day)}) المتضمن صلاحيات{c['ref_extra']} "
@@ -204,7 +212,7 @@ def render(out_path, **kw):
     issue = kw.get("issue_date") or date.today()
     sname, stitle = signer_for(kw["days"], issue)
     tpl.render({
-        "body": build_body(**{k: v for k, v in kw.items() if k not in ("issue_date", "staff")}),
+        "body": build_body(**{k: v for k, v in kw.items() if k != "issue_date"}),
         "sign_month": str(issue.month), "sign_year": str(issue.year),
         "signer_name": sname, "signer_title": stitle,
         "copies": copies_for(kw["category"], kw.get("staff"), kw.get("place_kind") or "مدرسة"),

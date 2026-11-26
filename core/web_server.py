@@ -396,7 +396,7 @@ class WebAssistant(Assistant):
     def preview(self, A):
         try:
             kw = self.build_kwargs(A)
-            body = build_body(**{k: v for k, v in kw.items() if k != "staff"})
+            body = build_body(**kw)
         except ValueError as e:
             self.say(f"لا يمكن إكمال الأمر: {e}")
             return BACK

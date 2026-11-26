@@ -199,7 +199,10 @@ def _prep(ids, ans, basis, issue):
     female = p.get("gender") == "f"
     job = a.get("job_desc") or p.get("job_desc") or ""
     if a.get("specialty"): job += f" اختصاص ({a['specialty']})"
-    a["job_desc"] = job.strip()
+    raw = job.strip()                         # الكفالة والتقاعد لها صياغة ملاك خاصة (perm_desc/ret_desc): من الوصف كما هو
+    a["job_desc"] = raw
+    if (ans.get("staff") or p.get("staff")) == "literacy":    # ملاك محو الأمية يُذكر بكل الأوامر (كالنماذج، قرار المستخدم 2026-11-26)
+        a["job_desc"] = staff_desc(raw, "literacy")          # «معلمة على ملاك قسم محو الامية في مدرسة (X)»
     for k in PLACES:
         if k in a and a[k]: a[k] = place_text(a[k])
     for k, v in list(a.items()):
@@ -222,9 +225,9 @@ def _prep(ids, ans, basis, issue):
     a["who"] = "الموما [اليه/اليها] اعلاه" if in_pre else a["who_named"]
     a["who_nisab"] = "نصاب[ه/ها]" if in_pre else "نصاب " + a["who_named"]
     a["who_staff"] = f"[السيد/السيدة] ({a['person']}) {staff_desc(a['job_desc'], ans.get('staff'))}".strip()
-    a["who_perm"] = f"[السيد/السيدة] ({a['person']}) {perm_desc(a['job_desc'], ans.get('staff'))}".strip()
+    a["who_perm"] = f"[السيد/السيدة] ({a['person']}) {perm_desc(raw, ans.get('staff'))}".strip()
     if ans.get("staff") in STAFF_TITLE: a["staff_title"] = STAFF_TITLE[ans["staff"]]   # عدم تعارض: «على ملاك الجهاز التنفيذي»
-    a["who_ret"] = f"[السيد/السيدة] ({a['person']}) {ret_desc(a['job_desc'], ans.get('staff'), a.get('job_title'), a.get('grade'), a.get('stage'))}".strip()
+    a["who_ret"] = f"[السيد/السيدة] ({a['person']}) {ret_desc(raw, ans.get('staff'), a.get('job_title'), a.get('grade'), a.get('stage'))}".strip()
     a["who_ret_for"] = a["who_ret"].replace("[السيد/السيدة]", "[للسيد/للسيدة]", 1)
     if a.get("reward_days"):                                   # «180» ← «180 يوم»
         r = str(a["reward_days"]).strip()
@@ -270,7 +273,7 @@ def staff_desc(job, staff):
     if not words:
         return f"{job} {ph}"
     role = " ".join(words)
-    if norm(words[-1]) in ("مدير", "مديره", "معاون", "معاونه"):
+    if norm(words[-1].strip("[]").split("/")[0]) in ("مدير", "مديره", "معاون", "معاونه"):   # «[مدير/مديرة]» بصيغة القالب أيضاً
         out = f"{role} {m[0]} {ph}"
     elif staff == "literacy":
         out = f"{role} {ph} في {m[0]}"
@@ -356,7 +359,7 @@ def perm_desc(job, staff):
     if m:
         kind, name = m[0].split(None, 1) if " " in m[0] else (m[0], "")
         place = f"({kind} {name.strip().strip('()').strip()})"
-    if norm(words[-1]) in ("مدير", "مديره", "معاون", "معاونه"):
+    if norm(words[-1].strip("[]").split("/")[0]) in ("مدير", "مديره", "معاون", "معاونه"):   # «[مدير/مديرة]» بصيغة القالب أيضاً
         out = f"{' '.join(words)} {place} {ph}"
     else:
         words[0] = words[0] if words[0].startswith("ال") else "ال" + words[0]
