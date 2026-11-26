@@ -118,7 +118,10 @@ def text_of(c, ans):
 
 def preamble_of(c, ans):
     """ديباجة بدل الاستناد: الانفكاك/المباشرة (followup_preamble أو المتغيّر)، والكتاب (letter) «تحية طيبة ...»."""
-    return variant(c, ans).get("preamble") or c.get("preamble") or SPEC["followup_preamble"]
+    vr = variant(c, ans)
+    if "preamble" in vr: return vr["preamble"]
+    if "preamble" in c: return c["preamble"]          # "" = بلا ديباجة (الإحالة إلى مستشفى)
+    return SPEC["followup_preamble"]
 
 
 def heading_of(c):
@@ -389,6 +392,13 @@ def blank_lines_for(ctx):
     return before_sig, before_copies
 
 
+def one_copy(ids, ans):
+    """كتاب يخرج لجهة خارج القسم يُطبع نسخة واحدة A4 (التأييد، الإحالة إلى اللجان الطبية) — من المقطع أو متغيّره."""
+    c = SPEC["clauses"][ids[0]]
+    vr = variant(c, ans)
+    return bool(vr["one_copy"] if "one_copy" in vr else c.get("one_copy"))
+
+
 def render(out_path, ids, ans, **kw):
     ctx = build_order(ids, ans, **kw)
     tpl = DocxTemplate(str(ORDERS_TEMPLATE))
@@ -396,7 +406,7 @@ def render(out_path, ids, ans, **kw):
     from core.docx_tools import compact_blank_lines
     compact_blank_lines(out_path, keeps=list(blank_lines_for(ctx)))   # صفحة وحدة ومتزنة
     # أوامر مدير القسم (إلا one_copy مثل التأييد: يخرج لجهة خارج القسم فيُطبع A4 كاملة): نسختان (صفحتان) تُطبعان على ورقة واحدة بخيار «2 pages per sheet»
-    if SETTINGS.get("dept_two_copies", True) and not SPEC["clauses"][ids[0]].get("one_copy") and ctx["signer_title"] == SPEC["signers"]["dept"]["title"]:
+    if SETTINGS.get("dept_two_copies", True) and not one_copy(ids, ans) and ctx["signer_title"] == SPEC["signers"]["dept"]["title"]:
         from core.docx_tools import duplicate_as_second_page
         duplicate_as_second_page(out_path)
         ctx["two_copies"] = True

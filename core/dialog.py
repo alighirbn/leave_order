@@ -30,7 +30,7 @@ FIELD_LABELS = {
     "keep_place": "مكان بقاء النصاب", "home_place": "الدوام الأصلي", "days": "عدد الأيام", "which_days": "الأيام",
     "leave_days": "مدة الإجازة", "from_date": "تاريخ بداية الإجازة", "work_place": "مكان الدوام", "rel_date": "تاريخ الانفكاك",
     "start_date": "تاريخ المباشرة", "note": "عبارة إضافية", "signer": "الموقّع",
-    "endorse_type": "نوع التأييد", "to_party": "الجهة المرسل إليها", "purpose": "الغرض", "guaranteed": "المكفول",
+    "endorse_type": "نوع التأييد", "referral_type": "نوع الإحالة", "to_party": "الجهة المرسل إليها", "purpose": "الغرض", "guaranteed": "المكفول",
     "first_start": "المباشرة لأول مرة", "salary": "الراتب الاسمي", "salary_net": "الراتب الصافي", "salary_total": "الراتب الكلي",
     "job_title": "العنوان الوظيفي", "year_from": "من عام", "year_to": "لغاية عام", "university": "الجامعة", "study_type": "نوع الدراسة",
     "degree": "الشهادة", "national_id": "رقم البطاقة الوطنية", "id_date": "تاريخ إصدار البطاقة",
@@ -131,6 +131,7 @@ QUESTIONS = {
     "from_date": "من أي تاريخ تبدأ الإجازة؟",
     "start_date": "في أي تاريخ [باشر/باشرت]؟",
     "endorse_type": "ما نوع التأييد؟",
+    "referral_type": "إلى أين الإحالة؟",
     "to_party": "إلى أي جهة يُرسل التأييد؟",
     "purpose": "ما الغرض من التأييد؟",
     "guaranteed": "ما اسم المكفول؟",
@@ -166,7 +167,7 @@ CHOICES = {
                ("الماجستير", ("ماجست",)), ("الدكتوراه", ("دكتورا", "دكتوره"))],
 }
 PARTIES_SHOWN = 15            # كم جهة محفوظة تُعرض مرقّمة في سؤال «إلى أي جهة؟» (الباقي يُطابق بالكلام)
-ORDER = ["person", "job_desc", "staff", "leave_type", "after", "endorse_type", "to_party", "purpose", "guaranteed", "first_start",
+ORDER = ["person", "job_desc", "staff", "leave_type", "after", "endorse_type", "referral_type", "to_party", "purpose", "guaranteed", "first_start",
          "salary", "salary_net", "salary_total", "job_title", "year_from", "year_to", "university", "study_type", "degree",
          "national_id", "id_date", "specialty", "prev_ref", "prev_content", "hospital", "letter_from", "letter_ref",
          "letter_content", "st_text", "st_ref", "free_basis", "requester", "role", "from_place", "to_place",
@@ -435,8 +436,13 @@ class OrdersMixin:
                     s = items[i]
                     return Parsed("confirm", s, s, f"تقصد «{s}»؟ (نعم / لا)", fallback=r)
             return r
-        q = (O.SPEC["clauses"][self._ids[0]].get("questions") or {}).get(field) or QUESTIONS[field]
-        return self.ask(gq(q, A), parser, None)
+        return self.ask(gq(self.question_for(field, A), A), parser, None)
+
+    def question_for(self, key, A):
+        """نص السؤال: من المتغيّر (questions) ثم من المقطع ثم العام QUESTIONS (مثل «إلى أي مستشفى؟» في الإحالة)."""
+        c = O.SPEC["clauses"][self._ids[0]]
+        vr = O.variant(c, {k: r.value for k, r in A.items() if isinstance(r, Parsed)})
+        return (vr.get("questions") or {}).get(key) or (c.get("questions") or {}).get(key) or QUESTIONS[key]
 
     def _days7(self, text):
         r = parse_days(text)
@@ -542,7 +548,7 @@ class OrdersMixin:
                     return Parsed("ok", {"name": saved["name"], "kind": saved.get("kind") or None}, saved["name"])
                 if c in (BACK, CANCEL): return c
                 if isinstance(c, tuple): first = c[1]
-        q = gq(QUESTIONS[key], A) + (SKIP_TIP if optional else "")
+        q = gq(self.question_for(key, A), A) + (SKIP_TIP if optional else "")
         if key in PLACE_KEYS:
             return self.ask_place(q, optional, first)
         if key == "days": parser, hint = self._days7, HINT_DAYS
