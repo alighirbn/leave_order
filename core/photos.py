@@ -111,6 +111,72 @@ def link_order(bids, order_file, root=None):
             _write(m, meta)
 
 
+def _read_json(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def list_batches(q="", frm="", to="", root=None, limit=300):
+    """صفحة «الأوليات»: الدفعات الأحدث أولاً. q: كل الكلمات في نص القراءة أو أسماء الأوامر؛ frm/to: YYYY-MM-DD."""
+    base = root or PHOTOS
+    words = [w for w in re.split(r"\s+", digits(q).strip()) if w]
+    items, total = [], 0
+    for d in sorted(base.iterdir(), reverse=True) if base.exists() else []:
+        if not (d.is_dir() and ID_RE.match(d.name)):
+            continue
+        day = f"{d.name[:4]}-{d.name[4:6]}-{d.name[6:8]}"
+        if (frm and day < frm) or (to and day > to):
+            continue
+        meta, reading = _read_json(d / "meta.json"), _read_json(d / "reading.json")
+        f = reading.get("fields") or {}
+        rows = summary(reading) if reading else []
+        hay = " ".join([*(r["value"] for r in rows), *(p.get("name", "") for p in f.get("people") or []),
+                        f.get("letter_number", ""), *(meta.get("orders") or [])])
+        hay_n = _loose(hay)
+        if words and not all(_loose(w) in hay_n for w in words):
+            continue
+        total += 1
+        if len(items) >= limit:
+            continue
+        items.append({
+            "id": d.name, "when": f"{day} {d.name[9:11]}:{d.name[11:13]}",
+            "count": len(images_of(d.name, root)), "source": meta.get("source", ""),
+            "status": "done" if reading.get("source") else ("error" if reading else "unread"),
+            "via": reading.get("source", ""), "error": reading.get("error", "") if not reading.get("source") else "",
+            "title": " — ".join(x for x in (f.get("subject", ""), " في ".join(y for y in (f.get("letter_number") or f.get("letter_serial"), f.get("letter_date")) if y)) if x),
+            "people": [p["name"] for p in f.get("people") or []],
+            "rows": rows, "warnings": [w["text"] for w in reading.get("warnings") or []],
+            "orders": list(meta.get("orders") or []),
+        })
+    return {"items": items, "total": total}
+
+
+def _loose(s):
+    """للبحث: بلا فرق ة/ه وأ/ا وى/ي، وبلا تشكيل."""
+    s = digits(s)
+    s = re.sub(r"[ً-ْـ]", "", s)
+    return s.translate(str.maketrans("ةأإآى", "هاااي"))
+
+
+def remove_batch(bid, root=None, backups=None):
+    """حذف من صفحة الأوليات = نقل المجلد إلى backups/awliyat_<وقت>/ (يمكن استرجاعه يدوياً)."""
+    import shutil
+    from core.paths import BACKUPS
+    src = batch_dir(bid, root)
+    if not src.is_dir():
+        raise FileNotFoundError(bid)
+    dest = (backups or BACKUPS) / f"awliyat_{datetime.now():%Y%m%d_%H%M%S_%f}"
+    dest.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dest / bid))
+    return dest / bid
+
+
+def load_reading(bid, root=None):
+    return _read_json(batch_dir(bid, root) / "reading.json") or None
+
+
 def _write(path, obj):
     path.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
 

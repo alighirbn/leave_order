@@ -581,6 +581,126 @@
   [aq, afrom, ato].forEach((x) => x.addEventListener("input", refreshArchive));
   $("#openArchive").addEventListener("click", () => { openPanel(archivePanel, "#archiveSearch"); searchArchive(); });
 
+  /* ----------------------------- الأوليات ----------------------------- */
+  // الكتب المصوّرة (من الموبايل أو الحاسبة) بصورها وما قُرئ منها، والأوامر التي صدرت بها.
+  // «استعمل في الأمر الحالي»: قيمه أزرار «📷» على أسئلة الأمر المفتوح. الحذف = نقل إلى backups.
+  const awPanel = $("#awliyatPanel");
+  const awList = $("#awliyatList");
+  const awq = $("#awliyatSearch"), awfrom = $("#awliyatFrom"), awto = $("#awliyatTo");
+
+  async function searchAwliyat() {
+    const qs = new URLSearchParams({ q: awq.value.trim(), from: awfrom.value, to: awto.value });
+    try {
+      const data = await api("/api/awliyat?" + qs);
+      $("#awliyatCount").textContent = data.total > data.items.length ? `${data.items.length} من ${data.total}` : `${data.total}`;
+      renderAwliyat(data.items || []);
+    } catch (e) { toast(e.message); }
+  }
+
+  function awCard(it) {
+    const card = el("article", "aw-card");
+    const thumbs = el("div", "aw-thumbs");
+    for (let i = 1; i <= it.count; i++) {
+      const a = el("a");
+      a.href = `/api/photo/${it.id}/${i}.jpg`;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.title = "فتح الصورة بالحجم الكامل";
+      const img = el("img");
+      img.src = a.href;
+      img.alt = `صورة ${i}`;
+      img.loading = "lazy";
+      a.appendChild(img);
+      thumbs.appendChild(a);
+    }
+    card.appendChild(thumbs);
+
+    const info = el("div", "aw-info");
+    const head = el("div", "aw-head");
+    head.appendChild(el("b", null, it.title || (it.status === "done" ? "كتاب مصوّر" : "لم يُقرأ")));
+    head.appendChild(el("span", "aw-meta",
+      `${it.when.slice(11)} · ${it.source === "phone" ? "📱 الموبايل" : "💻 الحاسبة"}` +
+      (it.via === "windows" ? " · قراءة بلا إنترنت" : "")));
+    info.appendChild(head);
+    if (it.status === "done") {
+      const dl = el("dl", "photo-rows");
+      it.rows.filter((r) => r.label !== "الموضوع" && r.label !== "العدد والتاريخ")
+        .forEach((r) => dl.append(el("dt", null, r.label), el("dd", null, r.value)));
+      info.appendChild(dl);
+      it.warnings.forEach((w) => info.appendChild(el("div", "photo-warn", "⚠ " + w)));
+    } else {
+      info.appendChild(el("div", "photo-warn", it.status === "error" ? "تعذرت القراءة: " + (it.error || "") : "لم يُقرأ بعد."));
+    }
+    const ord = el("div", "aw-orders");
+    if (it.orders.length) {
+      ord.appendChild(el("span", "aw-label", "صدر بها:"));
+      it.orders.forEach((o) => {
+        const b = el("button", "btn ghost sm", `${o.kind} — ${o.person}`);
+        b.type = "button";
+        b.disabled = !o.exists;
+        b.title = o.exists ? "فتح الأمر في Word" : "الأمر لم يعد في الأرشيف";
+        b.addEventListener("click", () => App.openInWord && App.openInWord(o.name));
+        ord.appendChild(b);
+      });
+    } else {
+      ord.appendChild(el("span", "aw-label", "لم يصدر بها أمر بعد"));
+    }
+    info.appendChild(ord);
+    card.appendChild(info);
+
+    const acts = el("div", "aw-acts");
+    const use = el("button", "btn primary sm", "استعمل في الأمر الحالي");
+    use.type = "button";
+    use.disabled = it.status !== "done";
+    use.title = "قيم هذا الكتاب تظهر أزراراً «📷» على أسئلة الأمر المفتوح";
+    use.addEventListener("click", async () => {
+      try {
+        const r = await api("/api/awliyat/use", { id: it.id });
+        closePanel(awPanel);
+        toast(r.now ? "قيم الكتاب ظاهرة على السؤال الحالي" : "قيم الكتاب ستظهر على الأسئلة المناسبة");
+      } catch (e) { toast(e.message); }
+    });
+    const again = el("button", "btn ghost sm", "إعادة القراءة");
+    again.type = "button";
+    again.title = "مثلاً إذا قُرئ بلا إنترنت، أو تعذرت قراءته";
+    again.addEventListener("click", async () => {
+      again.disabled = true;
+      again.textContent = "جارٍ القراءة…";
+      try {
+        const r = await api("/api/awliyat/reread", { id: it.id });
+        toast(r.via === "windows" ? "قُرئ بلا إنترنت (المكتوب باليد لا يُقرأ)" : "تمت القراءة");
+      } catch (e) { toast(e.message); }
+      searchAwliyat();
+    });
+    acts.append(use, again, iconBtn("h-dl h-del", "حذف", TRASH, async () => {
+      if (!confirm("حذف صور هذا الكتاب؟\nتُنقل إلى مجلد احتياطي (backups) وتختفي من الأوليات.")) return;
+      try { toast((await api("/api/awliyat/delete", { id: it.id })).message || "تم الحذف"); } catch (e) { toast(e.message); }
+      searchAwliyat();
+    }));
+    card.appendChild(acts);
+    return card;
+  }
+
+  function renderAwliyat(items) {
+    awList.innerHTML = "";
+    if (!items.length) {
+      awList.appendChild(el("div", "list-empty",
+        awq.value || awfrom.value || awto.value ? "لا توجد أوليات مطابقة"
+          : "لا توجد أوليات بعد. صوّر الكتاب من الموبايل («ربط الموبايل») أو أرفق صوره بزر 📎 في المحادثة."));
+      return;
+    }
+    let lastDay = "";
+    items.forEach((it) => {
+      const day = it.when.slice(0, 10);
+      if (day !== lastDay) { awList.appendChild(el("div", "day-head", day)); lastDay = day; }
+      awList.appendChild(awCard(it));
+    });
+  }
+
+  const refreshAwliyat = debounce(searchAwliyat, 200);
+  [awq, awfrom, awto].forEach((x) => x.addEventListener("input", refreshAwliyat));
+  $("#openAwliyat").addEventListener("click", () => { openPanel(awPanel, "#awliyatSearch"); searchAwliyat(); });
+
   /* ----------------------------- الإحصائية ----------------------------- */
   const statsPanel = $("#statsPanel");
   const statsBody = $("#statsBody");
@@ -1279,6 +1399,7 @@
   const fromHash = () => {
     if (location.hash === "#people") $("#openPeople").click();
     else if (location.hash === "#archive") $("#openArchive").click();
+    else if (location.hash === "#awliyat") $("#openAwliyat").click();
     else if (location.hash === "#places") $("#openPlaces").click();
     else if (location.hash === "#parties") $("#openParties").click();
     else if (location.hash === "#purposes") { $("#openParties").click(); switchList("purposes"); }

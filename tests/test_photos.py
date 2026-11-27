@@ -267,6 +267,86 @@ h.do_POST()
 W.MANAGER.reset = real_reset
 check("phone similar order refused", sent, [403])
 
+# ---------- صفحة الأوليات ----------
+aw = Path(tempfile.mkdtemp())
+a1 = P.new_batch([JPG], source="phone", root=aw)
+time.sleep(0.01)
+a2 = P.new_batch([JPG, JPG], source="pc", root=aw)
+P._write(aw / a1 / "reading.json", dict(reading, id=a1, source="gemini", error="",
+                                         warnings=[{"field": "letter_number", "text": "العدد بعيد"}]))
+P.link_order([a1], "20261127_130000_start_احمد_فؤاد_عبد_اليمة.docx", root=aw)
+lst = P.list_batches(root=aw)
+check("newest first", [i["id"] for i in lst["items"]], [a2, a1])
+i1 = lst["items"][1]
+check("item fields", (i1["status"], i1["source"], i1["count"], i1["people"], i1["warnings"]),
+      ("done", "phone", 1, ["احمد فؤاد عبد اليمة"], ["العدد بعيد"]))
+check("title", i1["title"], "انفكاك ومباشرة — 19/1/1300 في 15/11/2026")
+check("unread", lst["items"][0]["status"], "unread")
+check("search by name (ة/ه)", [i["id"] for i in P.list_batches("اليمه", root=aw)["items"]], [a1])
+check("search by number", [i["id"] for i in P.list_batches("1286", root=aw)["items"]], [a1])
+check("search all words", P.list_batches("احمد نقل", root=aw)["total"], 0)
+check("search by order file", P.list_batches("start", root=aw)["total"], 1)
+today_s = date.today().isoformat()
+check("date filter in", P.list_batches(frm=today_s, to=today_s, root=aw)["total"], 2)
+check("date filter out", P.list_batches(to="2000-01-01", root=aw)["total"], 0)
+check("limit keeps total", (len(P.list_batches(root=aw, limit=1)["items"]), P.list_batches(root=aw, limit=1)["total"]), (1, 2))
+bk = Path(tempfile.mkdtemp())
+moved = P.remove_batch(a2, root=aw, backups=bk)
+check("delete moves to backups", (moved.exists(), (aw / a2).exists(), moved.name), (True, False, a2))
+try:
+    P.remove_batch(a2, root=aw, backups=bk)
+    problems.append("remove missing did not raise")
+except FileNotFoundError:
+    pass
+checks += 1
+check("load_reading", P.load_reading(a1, root=aw)["source"], "gemini")
+check("phone blocked from awliyat", guard("192.168.100.30", "/api/awliyat", cookie=f"lo_k={tok}"), (False, [403]))
+check("phone blocked from awliyat use", guard("192.168.100.30", "/api/awliyat/use", post=True, cookie=f"lo_k={tok}"), (False, [403]))
+
+
+def post_local(path, obj):
+    body = json.dumps(obj).encode()
+    h = W.Handler.__new__(W.Handler)
+    h.client_address = ("127.0.0.1", 5555)
+    h.path = path
+    h.headers = FakeHeaders({"Content-Length": str(len(body))})
+    h.rfile = io.BytesIO(body)
+    out = []
+    h._send = lambda code, b=b"", *a, **k: out.append((code, json.loads(b or b"{}")))
+    h.do_POST()
+    return out[0]
+
+
+W.PH.PHOTOS = aw
+s3 = FakeSession()
+real_current = W.MANAGER.current
+W.MANAGER.current = lambda: s3
+code, res = post_local("/api/awliyat/use", {"id": a1})
+check("use: ok and shown now", (code, res.get("now")), (200, True))
+check("use: buttons on current question", [o["value"] for o in s3.events[-1]["options"]], ["1300 في 15/11/2026", "1286 في 12/11/2026"])
+check("use: linked to order on save", (s3.photo["id"], s3.photo_ids), (a1, [a1]))
+check("use: bad id", post_local("/api/awliyat/use", {"id": "../x"})[0], 400)
+unread = P.new_batch([JPG], root=aw)
+check("use: unread refused", post_local("/api/awliyat/use", {"id": unread})[0], 400)
+W.MANAGER.current = real_current
+
+
+def get_local(path):
+    h = W.Handler.__new__(W.Handler)
+    h.client_address = ("127.0.0.1", 5555)
+    h.path = path
+    h.headers = FakeHeaders({})
+    out = []
+    h._send = lambda code, b=b"", *a, **k: out.append((code, json.loads(b or b"{}")))
+    h.do_GET()
+    return out[0]
+
+
+code, res = get_local("/api/awliyat?q=" + __import__("urllib.parse").parse.quote("اليمة"))
+check("GET /api/awliyat through do_GET", (code, [i["id"] for i in res["items"]]), (200, [a1]))
+check("orders enriched", {k: res["items"][0]["orders"][0][k] for k in ("person", "exists")}, {"person": "احمد فؤاد عبد اليمة", "exists": False})
+W.PH.PHOTOS = tmp
+
 # ---------- سجل الإدخال لمقارنة محرّكات التعرف ----------
 import csv
 vlog = Path(tempfile.mkdtemp()) / "logs" / "voice_inputs.csv"

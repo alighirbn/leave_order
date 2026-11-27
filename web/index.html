@@ -38,6 +38,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 12h4"/></svg>
         الأرشيف
       </button>
+      <button class="nav-btn" id="openAwliyat" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        الأوليات
+      </button>
       <button class="nav-btn" id="openPlaces" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V9l7-5 7 5v12"/><path d="M9 21v-6h6v6"/></svg>
         الأماكن
@@ -361,6 +365,25 @@
       كل سطر يبدأ من تاريخه، والكتاب يأخذ السطر الساري يوم إصداره. عند تغيّر المدير أو الأمر <b>أضف سطراً جديداً بتاريخ بدايته</b> ولا تحذف القديم.
     </div>
     <div class="refs-body" id="refsBody"></div>
+  </div>
+</div>
+
+<!-- لوحة الأوليات: الكتب المصوّرة (orders/awliyat) -->
+<div class="panel" id="awliyatPanel" hidden role="dialog" aria-modal="true" aria-labelledby="awliyatTitle">
+  <div class="panel-box">
+    <header class="panel-head">
+      <h2 id="awliyatTitle">الأوليات</h2>
+      <span class="panel-count" id="awliyatCount"></span>
+      <button class="icon-btn" data-close aria-label="إغلاق">✕</button>
+    </header>
+    <div class="panel-tools">
+      <input id="awliyatSearch" type="search" placeholder="ابحث بالاسم أو العدد أو الموضوع…" autocomplete="off">
+      <label class="date-f">من<input id="awliyatFrom" type="date" dir="ltr"></label>
+      <label class="date-f">إلى<input id="awliyatTo" type="date" dir="ltr"></label>
+    </div>
+    <div class="panel-body">
+      <div class="aw-list" id="awliyatList"></div>
+    </div>
   </div>
 </div>
 

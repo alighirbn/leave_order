@@ -1156,3 +1156,23 @@ html[data-theme="dark"] .paper { background: #f6f2ea; }
 .phone-steps { text-align: start; margin: 14px 0 6px; padding-inline-start: 20px; line-height: 1.8; }
 .phone-url { font-size: .8em; color: var(--faint); overflow-wrap: anywhere; margin: 6px 0 12px; }
 .phone-err { color: var(--danger); margin: 8px 0 12px; }
+
+/* ----------------------------- صفحة الأوليات ----------------------------- */
+.aw-list { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.aw-card { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: start; padding: 12px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.aw-thumbs { display: flex; gap: 6px; flex-wrap: wrap; max-width: 220px; }
+.aw-thumbs img { width: 66px; height: 88px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line-strong); display: block; }
+.aw-info { min-width: 0; }
+.aw-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 4px; }
+.aw-head b { overflow-wrap: anywhere; }
+.aw-meta { color: var(--muted); font-size: .85em; }
+.aw-orders { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.aw-label { color: var(--muted); font-size: .85em; }
+.aw-acts { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.aw-acts .h-del { align-self: flex-end; }
+@media (max-width: 760px) {
+  .aw-card { grid-template-columns: 1fr; }
+  .aw-thumbs { max-width: none; }
+  .aw-acts { flex-direction: row; flex-wrap: wrap; }
+}

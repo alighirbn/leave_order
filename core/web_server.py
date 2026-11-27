@@ -825,6 +825,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._static("index.html")
         if path == "/m":
             return self._phone_page(u)
+        if path == "/api/awliyat":                  # صفحة الأوليات: الكتب المصوّرة وقراءتها والأوامر التي صدرت بها
+            q = parse_qs(u.query)
+            g = lambda k: (q.get(k) or [""])[0]
+            data = PH.list_batches(g("q"), g("from"), g("to"))
+            for it in data["items"]:
+                orders = []
+                for name in it["orders"]:
+                    kind, person, _ = pretty_file(name)
+                    orders.append({"name": name, "kind": kind, "person": person, "exists": (ORDERS / name).is_file()})
+                it["orders"] = orders
+            return self._json(data)
         if path == "/api/ui":                       # حالة زرّي الحاسبة (المايك التلقائي، القراءة) لصفحة الموبايل
             with PC_UI_LOCK:
                 return self._json(dict(PC_UI))
@@ -909,6 +920,40 @@ class Handler(BaseHTTPRequestHandler):
             source = "phone" if self._remote() else "pc"
             snap = set_pc_ui(data, source, MANAGER.current(), announce=not (data.get("report") and source == "pc"))
             return self._json({"ok": True, **snap})
+        if path in ("/api/awliyat/delete", "/api/awliyat/reread", "/api/awliyat/use"):
+            bid = str(data.get("id") or "")
+            try:
+                PH.batch_dir(bid)
+            except ValueError:
+                return self._json({"ok": False, "error": "رقم غير صالح"}, 400)
+            if path == "/api/awliyat/delete":        # نقل إلى backups/awliyat_<وقت>/ لا حذف نهائي
+                try:
+                    dest = PH.remove_batch(bid)
+                except FileNotFoundError:
+                    return self._json({"ok": False, "error": "غير موجود"}, 404)
+                except OSError as e:
+                    return self._json({"ok": False, "error": f"تعذر النقل: {e}"}, 409)
+                return self._json({"ok": True, "message": f"نُقل إلى المجلد الاحتياطي ({dest.parent.name})"})
+            if not PH.images_of(bid):
+                return self._json({"ok": False, "error": "غير موجود"}, 404)
+            session = MANAGER.current()
+            if path == "/api/awliyat/reread":        # مثلاً قُرئ بلا إنترنت، أو تعذرت قراءته
+                r = PH.read_batch(bid)
+                if session.photo and session.photo.get("id") == bid:
+                    session.photo = r
+                return self._json({"ok": bool(r["source"]), "via": r["source"], "rows": PH.summary(r),
+                                   "warnings": [w["text"] for w in r["warnings"]],
+                                   "error": "" if r["source"] else "تعذرت القراءة: " + r["error"]})
+            r = PH.load_reading(bid)                  # «استعمل في الأمر الحالي»: قيمه أزرار «📷» على أسئلته
+            if not r or not r.get("source"):
+                return self._json({"ok": False, "error": "هذا الكتاب لم يُقرأ بعد. اضغط «إعادة القراءة» أولاً."}, 400)
+            session.photo = r
+            if bid not in session.photo_ids:
+                session.photo_ids.append(bid)
+            opts = PH.suggestions(session.asking, r)
+            if session.awaiting and opts:
+                session.push("say", text="📷 من الأوليات — اضغط للاعتماد، أو أجب كالعادة:", options=opts)
+            return self._json({"ok": True, "now": bool(session.awaiting and opts)})
         if path == "/api/photos":                    # {images: [JPEG base64 أو data URL], source: phone|pc}
             images = []
             for s in (data.get("images") or [])[:PH.MAX_IMAGES]:
