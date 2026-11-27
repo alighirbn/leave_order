@@ -1,10 +1,10 @@
 {
   "menu": [
-    {"title": "الإجازات", "ids": ["leave", "sick_leave", "cut_leave"]},
+    {"title": "الإجازات والإحالات", "ids": ["leave", "sick_leave", "cut_leave", "referral"]},
     {"title": "التكليف", "ids": ["assign", "assign_manager", "confirm_assign", "extend_assign", "change_place", "complete_quota", "cancel_assign", "relieve_acting"]},
     {"title": "التعيين والنقل", "ids": ["appoint", "transfer", "secondment", "loan", "contract_post"]},
     {"title": "الانفكاك والمباشرة والتقاعد", "ids": ["release", "start", "release_start", "retire"]},
-    {"title": "الكتب", "ids": ["endorse", "no_conflict", "referral"]}
+    {"title": "الكتب", "ids": ["endorse", "no_conflict"]}
   ],
   "_help": "كل شيء هنا بيانات. [مذكر/مؤنث] تُحسم بالجنس. <<...>> مقطع اختياري يسقط إذا نقص أحد حقوله. {حقل} يُملأ من الإجابات.",
   "basis": {
