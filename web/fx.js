@@ -20,6 +20,7 @@
     { id: "stars", label: "نجوم", icon: "✧" },
     { id: "bubbles", label: "فقاعات", icon: "◯" },
     { id: "waves", label: "موجات", icon: "〰" },
+    { id: "physics", label: "فيزياء حقيقية", icon: "⚽" },
     { id: "off", label: "بلا حركة", icon: "⦸" },
   ];
   let style = new URLSearchParams(location.search).get("fx")          // ?fx=stars للتجربة (لا يُحفظ)
@@ -297,8 +298,242 @@
       },
     },
 
+    /* فيزياء حقيقية: كرات بكتلة (∝ r²) وجاذبية وارتداد واحتكاك وتدحرج، تتصادم فيما بينها بدفع حقيقي
+       وتستقر فوق عناصر الصفحة (صندوق الكتابة، الرسائل، الأزرار، الكتاب). الماوس يدفعها، والضغط عليها
+       يمسكها وإفلاتها يرميها بسرعة اليد. بالموبايل الجاذبية تتبع ميلان الجهاز، والهزّ يبعثرها.
+       المايك يسمع ← بئر جاذبية حوله، والمساعد يفكر ← جاذبية القمر. */
+    physics: {
+      count: () => Math.max(8, Math.round((coarse ? 16 : 26) * Math.min(1.3, Math.max(0.6, (W * H) / (1400 * 900))) * quality)),
+      make: () => {
+        const r = (coarse ? 9 : 11) + Math.pow(R(), 1.5) * (coarse ? 20 : 26);
+        return { x: r + R() * Math.max(1, W - 2 * r), y: R() * H * 0.55 - H * 0.35, vx: (R() - 0.5) * 3, vy: R() * 2,
+                 r, im: 1 / (r * r), a: R() * TAU, w: 0, c: R() < 0.55 ? 0 : 1 };
+      },
+      frame(dt, k) {
+        refreshSolids();
+        const mc = micCenter(), S = 3, h = k / S, E = 0.72;          // خطوات فرعية لثبات التصادم
+        const G = busy ? 0.08 : 0.42;
+        const gx = tilt ? tilt.x * G : 0, gy = tilt ? tilt.y * G : G;
+        // سرعة الماوس (أول حركة بعد دخوله لا تُحسب قفزة من خارج الشاشة)
+        const seen = mouse.on && phys.mOn;
+        const mvx = seen ? Math.max(-30, Math.min(30, (mouse.x - phys.mx) / Math.max(k, 0.5))) : 0;
+        const mvy = seen ? Math.max(-30, Math.min(30, (mouse.y - phys.my) / Math.max(k, 0.5))) : 0;
+        phys.mx = mouse.x; phys.my = mouse.y; phys.mOn = mouse.on;
+        const held = phys.drag && phys.drag.ball;
+        for (let s = 0; s < S; s++) {
+          for (const p of pts) {
+            if (p === held) {                                         // الممسوكة تتبع اليد كنابض
+              const d = phys.drag;
+              p.vx = (d.x - p.x) * 0.3 / h; p.vy = (d.y - p.y) * 0.3 / h;
+              p.vx = Math.max(-40, Math.min(40, p.vx)); p.vy = Math.max(-40, Math.min(40, p.vy));
+            } else {
+              p.vx += gx * h; p.vy += gy * h;
+              if (mc) {                                               // بئر جاذبية المايك (∝ 1/d²، محدود)
+                const dx = mc.x - p.x, dy = mc.y - p.y, d2 = dx * dx + dy * dy + 900, d = Math.sqrt(d2);
+                const f = Math.min(0.9, 2600 / d2) * h;
+                p.vx += (dx / d) * f; p.vy += (dy / d) * f;
+              }
+              p.vx *= 1 - 0.0015 * h; p.vy *= 1 - 0.0015 * h;     // مقاومة الهواء
+            }
+            p.x += p.vx * h; p.y += p.vy * h; p.a += p.w * h;
+            edges(p);
+          }
+          // تصادم الكرات: عدة تمريرات (حتى تثبت الأكوام)، ثم الحواف من جديد
+          for (let it = 0; it < 3; it++) {
+            for (let i = 0; i < pts.length; i++) {
+              const a = pts[i], ia = a === held ? 0 : a.im;
+              for (let j = i + 1; j < pts.length; j++) {
+                const b = pts[j], dx = b.x - a.x, dy = b.y - a.y, rr = a.r + b.r;
+                if (Math.abs(dx) > rr || Math.abs(dy) > rr) continue;
+                const d2 = dx * dx + dy * dy;
+                if (d2 >= rr * rr || d2 < 1e-6) continue;
+                const ib = b === held ? 0 : b.im, sum = ia + ib;
+                if (!sum) continue;
+                const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, pen = (rr - d) * 0.8;
+                a.x -= nx * pen * (ia / sum); a.y -= ny * pen * (ia / sum);
+                b.x += nx * pen * (ib / sum); b.y += ny * pen * (ib / sum);
+                const vrel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+                if (vrel < 0) {
+                  const e = -vrel < 0.8 ? 0 : E * 0.9;                 // تلامس هادئ = بلا ارتداد (استقرار)
+                  const J = -(1 + e) * vrel / sum;
+                  a.vx -= J * ia * nx; a.vy -= J * ia * ny;
+                  b.vx += J * ib * nx; b.vy += J * ib * ny;
+                  // احتكاك التلامس: يبطئ الانزلاق بين الكرتين ويدوّرهما
+                  const tx = -ny, ty = nx, vt = (b.vx - a.vx) * tx + (b.vy - a.vy) * ty, Jt = vt * 0.15 / sum;
+                  a.vx += Jt * ia * tx; a.vy += Jt * ia * ty;
+                  b.vx -= Jt * ib * tx; b.vy -= Jt * ib * ty;
+                  a.w += vt * 0.2 / a.r; b.w -= vt * 0.2 / b.r;
+                }
+              }
+            }
+            for (const p of pts) edges(p);
+          }
+          for (const p of pts) {                                       // مقاومة التدحرج: السرعة الضئيلة تخمد
+            if (p !== held && p.vx * p.vx + p.vy * p.vy < 0.02) { p.vx *= 0.8; p.vy *= 0.8; p.w *= 0.9; }
+          }
+        }
+        function edges(p) {
+          // الحواف: جدران وأرض وسقف بعيد (الكرات تولد فوق الشاشة وتسقط)
+          if (p.x < p.r) { p.x = p.r; if (p.vx < 0) p.vx = -p.vx * E; }
+          else if (p.x > W - p.r) { p.x = W - p.r; if (p.vx > 0) p.vx = -p.vx * E; }
+          if (p.y > H - p.r) { p.y = H - p.r; if (p.vy > 0) p.vy = p.vy < 1 ? 0 : -p.vy * E; ground(p, 0, -1, h); }
+          else if (p.y < -H) { p.y = -H; if (p.vy < 0) p.vy = -p.vy * E; }
+          if (tilt && p.y < p.r) { p.y = p.r; if (p.vy < 0) p.vy = -p.vy * E; ground(p, 0, 1, h); }   // سقف حقيقي مع الميلان
+          for (const b of phys.solids) collideBox(p, b, E, h);
+          if (mouse.on && !coarse && p !== held) {                    // الماوس جسم متحرك بكتلة لا نهائية
+            const dx = p.x - mouse.x, dy = p.y - mouse.y, rr = p.r + 16, d2 = dx * dx + dy * dy;
+            if (d2 < rr * rr && d2 > 0.01) {
+              const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
+              p.x += nx * (rr - d); p.y += ny * (rr - d);
+              const vn = (p.vx - mvx) * nx + (p.vy - mvy) * ny;
+              if (vn < 0) { p.vx -= (1 + E) * vn * nx; p.vy -= (1 + E) * vn * ny; }
+            }
+          }
+        }
+        // الرسم: كرة زجاجية بتدرّج وظل، وخط «درزة» يدور مع التدحرج، ولمعة ثابتة من الأعلى
+        ctx.clearRect(0, 0, W, H);
+        for (const p of pts) {
+          if (p.y < -p.r) continue;
+          const col = colors[p.c];
+          const g = ctx.createRadialGradient(p.x - p.r * 0.35, p.y - p.r * 0.4, p.r * 0.15, p.x, p.y, p.r);
+          g.addColorStop(0, rgba(col, light ? 0.55 : 0.6));
+          g.addColorStop(1, rgba(col, light ? 0.2 : 0.18));
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill();
+          ctx.strokeStyle = rgba(col, light ? 0.7 : 0.75); ctx.lineWidth = p === held ? 2.5 : 1.2;
+          ctx.stroke();
+          ctx.save();
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r - 1, 0, TAU); ctx.clip();
+          ctx.strokeStyle = rgba(light ? "#ffffff" : ink, light ? 0.55 : 0.32); ctx.lineWidth = Math.max(1, p.r * 0.12);
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y, p.r * 0.95, p.r * 0.35, p.a, 0, TAU);
+          ctx.stroke();
+          ctx.restore();
+          ctx.fillStyle = rgba("#ffffff", light ? 0.75 : 0.5);
+          ctx.beginPath(); ctx.arc(p.x - p.r * 0.4, p.y - p.r * 0.45, Math.max(1, p.r * 0.16), 0, TAU); ctx.fill();
+        }
+      },
+      // الضغط على كرة يمسكها (true = لا شرارة ولا تحديد نص)
+      grab(e) {
+        let best = null, bd = 1e9;
+        for (const p of pts) {
+          const d = Math.hypot(p.x - e.clientX, p.y - e.clientY);
+          if (d < p.r + (coarse ? 14 : 6) && d < bd) { best = p; bd = d; }
+        }
+        if (!best) return false;
+        phys.drag = { id: e.pointerId, ball: best, x: e.clientX, y: e.clientY };
+        return true;
+      },
+      blast(x, y) {                                       // الحفظ: انفجار يدفع الكرات بحسب البعد والكتلة
+        for (const p of pts) {
+          const dx = p.x - x, dy = p.y - y, d = Math.hypot(dx, dy) || 1, f = Math.min(14, 9000 / (d + 60)) * Math.sqrt(p.im) * 18;
+          p.vx += (dx / d) * f; p.vy += (dy / d) * f - 3;
+        }
+      },
+    },
+
     off: { count: () => 0, frame() {} },
   };
+
+  /* ---------- أدوات الفيزياء: الأجسام الثابتة من عناصر الصفحة، والميلان ---------- */
+  const phys = { solids: [], at: 0, drag: null, mx: 0, my: 0, mOn: false };
+  // [عنصر، الحاوية التي تقصّه إن كان داخل قائمة تتمرر]
+  const SOLIDS = [[".composer"], [".bubble", "#chat"], [".option", "#optionBar"], [".paper"], [".new-chat"],
+                  [".card"], [".dock"], [".opt", "#opts"]];
+  function refreshSolids() {
+    if (T - phys.at < 250) return;
+    phys.at = T;
+    const out = [];
+    for (const [sel, clipSel] of SOLIDS) {
+      const clip = clipSel && document.querySelector(clipSel);
+      const c = clip && clip.getBoundingClientRect();
+      for (const el of document.querySelectorAll(sel)) {
+        const r = el.getBoundingClientRect();
+        if (r.width < 4 || r.height < 4) continue;
+        let l = r.left, t = r.top, rr = r.right, b = r.bottom;
+        if (c) { l = Math.max(l, c.left); t = Math.max(t, c.top); rr = Math.min(rr, c.right); b = Math.min(b, c.bottom); }
+        if (rr - l < 4 || b - t < 4 || b < 0 || t > H) continue;
+        // فراغ بين الجسم وحافة الشاشة أضيق من كرة كبيرة ← يمتد الجسم للحافة (كانت الكرة تنحشر وترتجف)
+        const GAP = coarse ? 60 : 80;
+        if (H - b < GAP) b = H + 50;
+        if (l < GAP) l = -50;
+        if (W - rr < GAP) rr = W + 50;
+        out.push({ l, t, r: rr, b });
+      }
+    }
+    // فراغ ضيق بين جسمين (رسائل متتالية، أزرار متجاورة، الكتاب وصندوق الكتابة) يُسد بجسر بقدر الفراغ فقط:
+    // الكرة أعرض منه فكانت تنحشر فيه وترتجف. (دمج الجسمين كله كان يتسلسل حتى يغطي الشاشة)
+    const M = coarse ? 44 : 60, n = out.length;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const a = out[i], b = out[j];
+        const ox = Math.min(a.r, b.r) - Math.max(a.l, b.l), oy = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+        if (ox > 0 && oy <= 0 && -oy < M) {                 // فوق بعض
+          const [u, d] = a.t < b.t ? [a, b] : [b, a];
+          out.push({ l: Math.max(a.l, b.l), r: Math.min(a.r, b.r), t: u.b - 1, b: d.t + 1 });
+        } else if (oy > 0 && ox <= 0 && -ox < M) {          // جنب بعض
+          const [L, Rt] = a.l < b.l ? [a, b] : [b, a];
+          out.push({ l: L.r - 1, r: Rt.l + 1, t: Math.max(a.t, b.t), b: Math.min(a.b, b.b) });
+        }
+      }
+    }
+    for (const s of out) s.rad = Math.min(14, (s.r - s.l) / 2, (s.b - s.t) / 2);
+    phys.solids = out;
+  }
+  function ground(p, nx, ny, h) {
+    // تلامس مع سطح: احتكاك يبطئ الانزلاق، والدوران يساوي سرعة التدحرج (v = ωr)
+    const tx = -ny, ty = nx, vt = p.vx * tx + p.vy * ty;
+    p.vx -= tx * vt * 0.012 * h; p.vy -= ty * vt * 0.012 * h;
+    p.w = vt / p.r;
+  }
+  function collideBox(p, b, E, h) {
+    if (p.x + p.r < b.l || p.x - p.r > b.r || p.y + p.r < b.t || p.y - p.r > b.b) return;
+    // أقرب نقطة على المستطيل (بزوايا مدوّرة)
+    const cx = Math.max(b.l + b.rad, Math.min(p.x, b.r - b.rad)), cy = Math.max(b.t + b.rad, Math.min(p.y, b.b - b.rad));
+    let dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy);
+    const lim = p.r + b.rad;
+    if (d >= lim) return;
+    let nx, ny;
+    if (d < 1e-6 || (p.x > b.l && p.x < b.r && p.y > b.t && p.y < b.b && d < b.rad)) {
+      // المركز داخل الجسم (وُلدت فيه أو دفعها جسم مجاور): تخرج من فوقه دائماً
+      // (الإخراج من أقرب ضلع كان يرميها في الجسر تحته فيعيدها، فتعلق داخله)
+      nx = 0; ny = -1;
+      p.y = b.t - p.r;
+    } else {
+      nx = dx / d; ny = dy / d;
+      p.x += nx * (lim - d); p.y += ny * (lim - d);
+    }
+    const vn = p.vx * nx + p.vy * ny;
+    if (vn < 0) {
+      const e = Math.abs(vn) < 1 ? 0 : E;
+      p.vx -= (1 + e) * vn * nx; p.vy -= (1 + e) * vn * ny;
+    }
+    ground(p, nx, ny, h);
+  }
+
+  // الميلان (الموبايل): accelerationIncludingGravity ← اتجاه الجاذبية على الشاشة
+  let tilt = null;
+  function onMotion(e) {
+    const g = e.accelerationIncludingGravity;
+    if (!g || g.x == null) return;
+    let x = -g.x / 9.8, y = g.y / 9.8;
+    const ang = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * Math.PI / 180;
+    if (ang) { const c = Math.cos(ang), s = Math.sin(ang); [x, y] = [x * c + y * s, -x * s + y * c]; }
+    if (Math.hypot(x, y) < 0.05 && !tilt) return;
+    tilt = { x: Math.max(-1.2, Math.min(1.2, x)), y: Math.max(-1.2, Math.min(1.2, y)) };
+    const a = e.acceleration;                                // هزّ قوي ← تبعثر
+    if (style === "physics" && a && Math.hypot(a.x || 0, a.y || 0, a.z || 0) > 14) {
+      for (const p of pts) { p.vx += (R() - 0.5) * 14; p.vy += (R() - 0.5) * 14; }
+    }
+  }
+  let motionOn = false;
+  function enableMotion() {
+    if (motionOn || !coarse || !("DeviceMotionEvent" in window)) return;
+    const go = () => { motionOn = true; addEventListener("devicemotion", onMotion, { passive: true }); };
+    if (typeof DeviceMotionEvent.requestPermission === "function") {   // iOS: يحتاج إذناً بعد لمسة
+      DeviceMotionEvent.requestPermission().then((s) => { if (s === "granted") go(); }).catch(() => {});
+    } else go();
+  }
 
   const mode = () => MODES[style];
 
@@ -369,8 +604,19 @@
   document.addEventListener("pointerdown", (e) => {
     const b = e.target.closest && e.target.closest(PRESSABLE);
     if (b && !b.disabled) { burst(e.clientX, e.clientY, coarse ? 10 : 12, 2.4, 520); return; }
-    if (mode().tap && !(e.target.closest && e.target.closest("input, textarea, select, a"))) mode().tap(e.clientX, e.clientY);
+    if (e.target.closest && e.target.closest("input, textarea, select, a, .bubble, .paper, .fx-pick, label")) return;
+    const m = mode();
+    if (m.grab && m.grab(e)) { e.preventDefault(); return; }    // كرة ممسوكة: بلا تحديد نص
+    if (m.tap) m.tap(e.clientX, e.clientY);
+  });
+  // سحب الكرة الممسوكة وإفلاتها (السرعة لحظة الإفلات = سرعة اليد، من محاكاة النابض)
+  addEventListener("pointermove", (e) => {
+    const d = phys.drag;
+    if (d && e.pointerId === d.id) { d.x = e.clientX; d.y = e.clientY; }
   }, { passive: true });
+  const release = (e) => { if (phys.drag && e.pointerId === phys.drag.id) phys.drag = null; };
+  addEventListener("pointerup", release, { passive: true });
+  addEventListener("pointercancel", release, { passive: true });
   document.addEventListener("pointermove", (e) => {
     const b = e.target.closest && e.target.closest(GLOW);
     if (!b) return;
@@ -415,7 +661,8 @@
       sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 0.09, r: 1.4 + R() * 2.4,
                     col: colors[i % 3 === 0 ? 1 : 0], life: 1300 + R() * 700, max: 2000 });
     }
-    for (const p of pts) {
+    if (mode().blast) mode().blast(x, y);
+    else for (const p of pts) {
       if (p.vx === undefined) continue;
       const dx = p.x - x, dy = p.y - y, d = Math.hypot(dx, dy) || 1;
       p.vx += (dx / d) * 2.2; p.vy += (dy / d) * 2.2;
@@ -427,6 +674,8 @@
   function setStyle(id) {
     if (!MODES[id]) return;
     style = id; ls.set("fx.style", id);
+    phys.drag = null;
+    if (id === "physics") enableMotion();      // لمسة المستخدم هنا تسمح بإذن الميلان (iOS)
     rebuild();
     document.querySelectorAll(".fx-pick [data-fx]").forEach((b) => b.setAttribute("aria-checked", b.dataset.fx === id ? "true" : "false"));
     start();
@@ -489,11 +738,13 @@
   window.FX = {
     burst, celebrate, setStyle, styles: STYLES,
     get style() { return style; },
+    _debug: () => ({ pts, solids: phys.solids, W, H }),
     busy(on) { busy = !!on; },
     listen(el) { listenEl = el || null; },
   };
 
   readColors();
   resize();
+  if (style === "physics") enableMotion();
   start();
 })();
