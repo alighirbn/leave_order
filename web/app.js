@@ -804,7 +804,7 @@
 
   // قائمة صوت القراءة (كريم / Dii): تُحفظ في settings.json ويتبدل الصوت بلا إعادة تشغيل الخادم
   const voiceSel = $("#voiceSel");
-  async function loadVoices() {
+  async function loadTtsVoices() {
     if (!voiceSel) return;
     try {
       const r = await (await fetch("/api/tts/voices", { cache: "no-store" })).json();
@@ -830,9 +830,9 @@
         if (!res.ok || data.ok === false) throw new Error(data.error || "تعذر تغيير الصوت");
         stopSpeaking();
         toast(`صوت القراءة: ${label} (يجهز خلال ثوانٍ)`);
-      } catch (err) { toast(err.message); loadVoices(); }
+      } catch (err) { toast(err.message); loadTtsVoices(); }
     });
-    loadVoices();
+    loadTtsVoices();
   }
 
   // الزرّان يُشغَّلان من هنا أو من الموبايل (حدث «ui» من الخادم). from: "phone" يضيف «من الموبايل» للتنبيه

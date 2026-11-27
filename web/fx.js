@@ -1,186 +1,351 @@
 /* =====================================================================
-   طبقة الحركة المشتركة (الحاسبة والموبايل): جزيئات بالخلفية تتفاعل مع المؤشر واللمس،
-   تلتف حول المايك وهو يسمع، وتسرع قليلاً والمساعد يفكر، وتنفجر احتفالاً بالحفظ،
-   وشرارة صغيرة عند ضغط أي زر، وضوء يتبع المؤشر على الأزرار.
-   خفيفة: تتوقف إذا الصفحة مخفية، تقلّل العدد إذا الجهاز بطيء، وثابتة مع «تقليل الحركة».
+   طبقة الحركة المشتركة (الحاسبة والموبايل): خلفية متحركة بأنماط يختارها المستخدم
+   (كوكبة، سائل، نجوم، فقاعات، موجات، بلا) — كلها تتفاعل مع المؤشر/اللمس، وتستجيب للمايك وهو يسمع،
+   وتسرع قليلاً والمساعد يفكر؛ وشرارة عند ضغط أي زر، واحتفال بالحفظ، وضوء يتبع المؤشر على الأزرار.
+   خفيفة: تتوقف إذا الصفحة مخفية، وتقلّل الكثافة إذا الجهاز بطيء.
+   لا تتبع «تقليل الحركة» من النظام: ويندوز هنا «تأثيرات الحركة» فيه مطفأة فكانت الخلفية ثابتة،
+   والمستخدم طلب الحركة صراحة (2026-11-27). النمط محفوظ بكل جهاز: localStorage fx.style.
    ===================================================================== */
 (() => {
   "use strict";
-  // لا نتبع «تقليل الحركة» من النظام: ويندوز هنا «تأثيرات الحركة» فيه مطفأة فكانت الخلفية ثابتة،
-  // والمستخدم طلب الحركة صراحة (2026-11-27). للإطفاء: localStorage fx.off = 1
-  const reduce = (() => { try { return localStorage.getItem("fx.off") === "1"; } catch { return false; } })();
   const coarse = matchMedia("(pointer: coarse)").matches;
+  const ls = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  };
 
-  const cv = document.createElement("canvas");
-  cv.className = "fx-canvas";
-  cv.setAttribute("aria-hidden", "true");
-  const ctx = cv.getContext("2d");
+  const STYLES = [
+    { id: "constellation", label: "كوكبة", icon: "✦" },
+    { id: "flow", label: "سائل", icon: "≋" },
+    { id: "stars", label: "نجوم", icon: "✧" },
+    { id: "bubbles", label: "فقاعات", icon: "◯" },
+    { id: "waves", label: "موجات", icon: "〰" },
+    { id: "off", label: "بلا حركة", icon: "⦸" },
+  ];
+  let style = new URLSearchParams(location.search).get("fx")          // ?fx=stars للتجربة (لا يُحفظ)
+    || ls.get("fx.style") || (ls.get("fx.off") === "1" ? "off" : "constellation");
+  if (!STYLES.some((s) => s.id === style)) style = "constellation";
+
+  /* ---------- اللوحتان: الخلفية خلف كل شيء، والشرارات فوق كل شيء ---------- */
+  const mk = (cls) => {
+    const c = document.createElement("canvas");
+    c.className = cls; c.setAttribute("aria-hidden", "true");
+    return c;
+  };
+  const cv = mk("fx-canvas"), top = mk("fx-sparks");
+  const ctx = cv.getContext("2d"), tctx = top.getContext("2d");
   document.body.prepend(cv);
-  // الشرارات فوق كل شيء (تظهر فوق الزر المضغوط)، والجزيئات خلف كل شيء
-  const top = document.createElement("canvas");
-  top.className = "fx-sparks";
-  top.setAttribute("aria-hidden", "true");
-  const tctx = top.getContext("2d");
   document.body.append(top);
 
-  let W = 0, H = 0, DPR = 1;
+  let W = 0, H = 0, DPR = 1, quality = 1;
   let pts = [], sparks = [];
-  let colors = ["#2dd4a7", "#38bdf8"], light = false;
+  let colors = ["#2dd4a7", "#38bdf8"], ink = "#eaf1ff", light = false;
   const mouse = { x: -1e4, y: -1e4, on: false };
-  let listenEl = null, busy = false, running = false, last = 0, frames = 0, slowMs = 0;
-
-  const area = () => W * H;
-  const targetCount = () => Math.round(Math.min(coarse ? 42 : 90, Math.max(22, area() / (coarse ? 11000 : 15000))));
-  const linkDist = () => (coarse ? 95 : 125);
+  let listenEl = null, busy = false, running = false, last = 0, frames = 0, slowMs = 0, T = 0;
 
   /* ---------- الألوان من متغيّرات الصفحة (تتبدّل مع الداكن/الفاتح) ---------- */
   function readColors() {
     const cs = getComputedStyle(document.documentElement);
     const a = (cs.getPropertyValue("--accent") || cs.getPropertyValue("--brand")).trim() || "#2dd4a7";
-    const b = cs.getPropertyValue("--accent-2").trim() || (cs.getPropertyValue("--fx-2").trim() || "#38bdf8");
+    const b = cs.getPropertyValue("--accent-2").trim() || "#38bdf8";
     colors = [a, b];
-    const bg = cs.getPropertyValue("--bg").trim();
-    light = isLight(bg);
-    if (reduce) drawStatic();
+    ink = (cs.getPropertyValue("--text") || cs.getPropertyValue("--ink")).trim() || "#eaf1ff";
+    light = isLight(cs.getPropertyValue("--bg").trim());
+    if (style === "flow") ctx.clearRect(0, 0, W, H);
   }
+  function hexN(hex) { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ""); return m ? parseInt(m[1], 16) : null; }
   function isLight(hex) {
-    const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
-    if (!m) return false;
-    const n = parseInt(m[1], 16);
-    return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 150;
+    const n = hexN(hex);
+    return n != null && ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 150;
   }
   function rgba(hex, a) {
-    const m = /^#?([0-9a-f]{6})$/i.exec(hex);
-    if (!m) return hex;
-    const n = parseInt(m[1], 16);
-    return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+    const n = hexN(hex);
+    return n == null ? hex : `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
   }
 
-  /* ---------- الحجم والجزيئات ---------- */
+  /* ---------- مساعدات مشتركة للأنماط ---------- */
+  const R = Math.random, TAU = Math.PI * 2;
+  function micCenter() {
+    if (!listenEl || !listenEl.isConnected) return null;
+    const r = listenEl.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+  function pushFromMouse(p, k, R0 = 150, f = 0.55) {
+    if (!mouse.on) return;
+    const dx = p.x - mouse.x, dy = p.y - mouse.y, d2 = dx * dx + dy * dy;
+    if (d2 < R0 * R0 && d2 > 1) {
+      const d = Math.sqrt(d2), s = (1 - d / R0) * f * k;
+      p.vx += (dx / d) * s; p.vy += (dy / d) * s;
+    }
+  }
+  function swirlTo(p, c, k, pull = 22, swirl = 0.05) {
+    const dx = c.x - p.x, dy = c.y - p.y, d = Math.hypot(dx, dy) || 1;
+    const g = Math.min(0.05, pull / d) * k;
+    p.vx += (dx / d) * g - (dy / d) * swirl * k;
+    p.vy += (dy / d) * g + (dx / d) * swirl * k;
+    return d;
+  }
+  function wrap(p, m = 20) {
+    if (p.x < -m) p.x = W + m; else if (p.x > W + m) p.x = -m;
+    if (p.y < -m) p.y = H + m; else if (p.y > H + m) p.y = -m;
+  }
+  function cap(p, c) {
+    const s = Math.hypot(p.vx, p.vy);
+    if (s > c) { p.vx *= c / s; p.vy *= c / s; }
+    return s;
+  }
+  const dens = (desk, phone, per) => Math.round(Math.min(coarse ? phone : desk, Math.max(16, (W * H) / per)) * quality);
+
+  /* =====================================================================
+     الأنماط: count (العدد)، make (جزيء جديد)، init (اختياري)، frame(dt, k) يحرّك ويرسم
+     ===================================================================== */
+  const MODES = {
+    /* كوكبة: نقاط تسبح في تيار ناعم وبينها خيوط، والمؤشر يزيحها ويمد لها خيوطاً */
+    constellation: {
+      count: () => dens(90, 42, coarse ? 11000 : 15000),
+      make: () => {
+        const sp = 0.12 + R() * 0.22, a = R() * TAU;
+        return { x: R() * W, y: R() * H, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: 0.8 + R() * 1.8, c: R() < 0.62 ? 0 : 1, tw: R() * TAU };
+      },
+      frame(dt, k) {
+        const mc = micCenter();
+        for (const p of pts) {
+          const f = Math.sin(p.y * 0.0042 + T * 0.00021) + Math.cos(p.x * 0.0037 - T * 0.00017);
+          p.vx += Math.cos(f * 1.7) * 0.0065 * k * (busy ? 2 : 1);
+          p.vy += Math.sin(f * 1.7) * 0.0065 * k * (busy ? 2 : 1);
+          pushFromMouse(p, k);
+          if (mc && swirlTo(p, mc, k, 22, 0.05) < 26) { p.x = R() * W; p.y = R() < 0.5 ? -8 : H + 8; }
+          const s = cap(p, mc ? 3.2 : busy ? 1.5 : 0.9);
+          p.vx *= 1 - 0.012 * k; p.vy *= 1 - 0.012 * k;
+          if (s < 0.08) { p.vx += (R() - 0.5) * 0.04; p.vy += (R() - 0.5) * 0.04; }
+          p.x += p.vx * k; p.y += p.vy * k; wrap(p); p.tw += 0.02 * k;
+        }
+        ctx.clearRect(0, 0, W, H);
+        const L = coarse ? 95 : 125, L2 = L * L, lineA = light ? 0.18 : 0.26, dotA = light ? 0.55 : 0.8;
+        ctx.lineWidth = 1;
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i];
+          for (let j = i + 1; j < pts.length; j++) {
+            const b = pts[j], dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy;
+            if (d2 < L2) {
+              ctx.strokeStyle = rgba(colors[a.c], (1 - d2 / L2) * lineA);
+              ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+            }
+          }
+        }
+        if (mouse.on && !coarse) {
+          const M = 190 * 190;
+          for (const p of pts) {
+            const dx = p.x - mouse.x, dy = p.y - mouse.y, d2 = dx * dx + dy * dy;
+            if (d2 < M) {
+              ctx.strokeStyle = rgba(colors[p.c], (1 - d2 / M) * (light ? 0.22 : 0.3));
+              ctx.beginPath(); ctx.moveTo(mouse.x, mouse.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+            }
+          }
+        }
+        for (const p of pts) {
+          const a = dotA * (0.65 + 0.35 * Math.sin(p.tw));
+          ctx.fillStyle = rgba(colors[p.c], a * 0.18);
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 3.2, 0, TAU); ctx.fill();
+          ctx.fillStyle = rgba(colors[p.c], a);
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill();
+        }
+      },
+    },
+
+    /* سائل: مئات الذرات تتبع حقل تيارات وتترك أثراً يتلاشى كالحبر في الماء؛ المؤشر يصنع دوّامة */
+    flow: {
+      count: () => dens(520, 240, coarse ? 1500 : 2400),
+      make: () => ({ x: R() * W, y: R() * H, px: 0, py: 0, vx: 0, vy: 0, life: 80 + R() * 220, c: R() < 0.6 ? 0 : 1 }),
+      init() { ctx.clearRect(0, 0, W, H); },
+      frame(dt, k) {
+        // التلاشي: نمحو قليلاً من الإطار السابق فيبقى أثر الحركة
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.fillStyle = `rgba(0,0,0,${0.022 * k})`;
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalCompositeOperation = "source-over";
+        const mc = micCenter(), sp = (busy ? 1.9 : 1.1) * k, t = T * 0.00008;
+        ctx.lineWidth = coarse ? 1.3 : 1.1;
+        for (const p of pts) {
+          p.px = p.x; p.py = p.y;
+          const a = (Math.sin(p.x * 0.0047 + t) + Math.cos(p.y * 0.0053 - t * 1.3) + Math.sin((p.x - p.y) * 0.0023 + t * 0.7)) * 1.5;
+          p.vx = p.vx * 0.9 + Math.cos(a) * sp * 0.1;
+          p.vy = p.vy * 0.9 + Math.sin(a) * sp * 0.1;
+          if (mouse.on) {                               // دوّامة حول المؤشر
+            const dx = p.x - mouse.x, dy = p.y - mouse.y, d2 = dx * dx + dy * dy;
+            if (d2 < 170 * 170 && d2 > 1) {
+              const d = Math.sqrt(d2), s = (1 - d / 170) * 0.9 * k;
+              p.vx += (-dy / d) * s + (dx / d) * s * 0.25; p.vy += (dx / d) * s + (dy / d) * s * 0.25;
+            }
+          }
+          if (mc) swirlTo(p, mc, k, 30, 0.12);
+          cap(p, mc ? 4 : 2.6);
+          p.x += p.vx * k; p.y += p.vy * k; p.life -= k;
+          if (p.life <= 0 || p.x < -10 || p.x > W + 10 || p.y < -10 || p.y > H + 10 || (mc && Math.hypot(p.x - mc.x, p.y - mc.y) < 20)) {
+            Object.assign(p, MODES.flow.make()); continue;
+          }
+          ctx.strokeStyle = rgba(colors[p.c], light ? 0.3 : 0.38);
+          ctx.beginPath(); ctx.moveTo(p.px, p.py); ctx.lineTo(p.x, p.y); ctx.stroke();
+        }
+      },
+    },
+
+    /* نجوم: سفر هادئ بين النجوم نحوك؛ المؤشر يميل بالاتجاه، والمايك يسرّع السفر فتصير خطوطاً */
+    stars: {
+      count: () => dens(320, 160, coarse ? 2500 : 4500),
+      // x/y بنسبة المسافة: x/z*f داخل الشاشة لحظة الولادة (كانت أغلب النجوم تولد خارجها)
+      make: (fresh) => {
+        const z = fresh ? 0.15 + R() * 0.85 : 1, f = Math.max(W, H) * 0.5;
+        return { x: (R() - 0.5) * (W / f) * 1.1 * z, y: (R() - 0.5) * (H / f) * 1.1 * z, z, pz: z, c: R() < 0.25 ? 1 : R() < 0.45 ? 0 : 2, tw: R() * TAU };
+      },
+      frame(dt, k) {
+        ctx.clearRect(0, 0, W, H);
+        const mc = micCenter();
+        const warp = mc ? 0.016 : busy ? 0.0055 : 0.0018;
+        const cx = W / 2 + (mouse.on ? (mouse.x - W / 2) * -0.18 : 0), cy = H / 2 + (mouse.on ? (mouse.y - H / 2) * -0.18 : 0);
+        const f = Math.max(W, H) * 0.5;
+        for (const p of pts) {
+          p.pz = p.z; p.z -= warp * k; p.tw += 0.05 * k;
+          if (p.z <= 0.03) { Object.assign(p, MODES.stars.make(false)); continue; }
+          const sx = cx + (p.x / p.z) * f, sy = cy + (p.y / p.z) * f;
+          if (sx < -50 || sx > W + 50 || sy < -50 || sy > H + 50) { Object.assign(p, MODES.stars.make(false)); continue; }
+          const near = 1 - p.z, a = Math.min(1, 0.28 + near * 1.3) * (0.7 + 0.3 * Math.sin(p.tw)) * (light ? 0.75 : 1);
+          const col = p.c === 2 ? (light ? colors[0] : ink) : colors[p.c];
+          if (mc || busy) {                              // سرعة: خط من الموضع السابق
+            const ox = cx + (p.x / p.pz) * f, oy = cy + (p.y / p.pz) * f;
+            ctx.strokeStyle = rgba(col, a * 0.8); ctx.lineWidth = 0.6 + near * 2;
+            ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(sx, sy); ctx.stroke();
+          }
+          ctx.fillStyle = rgba(col, a);
+          ctx.beginPath(); ctx.arc(sx, sy, 0.6 + near * 2.4, 0, TAU); ctx.fill();
+        }
+      },
+    },
+
+    /* فقاعات: تصعد متمايلة بلمعتها، المؤشر يدفعها، والضغط عليها يفقعها شرارات */
+    bubbles: {
+      count: () => dens(38, 20, coarse ? 22000 : 36000),
+      make: (fresh) => {
+        const r = 5 + Math.pow(R(), 1.6) * 30;
+        return { x: R() * W, y: fresh ? R() * H : H + r + R() * 60, r, vx: 0, vy: -(0.25 + R() * 0.55) * (16 / (r + 8)) * 1.6, w: R() * TAU, c: R() < 0.55 ? 0 : 1 };
+      },
+      frame(dt, k) {
+        ctx.clearRect(0, 0, W, H);
+        const mc = micCenter();
+        for (const p of pts) {
+          p.w += 0.02 * k;
+          pushFromMouse(p, k, 140 + p.r, 0.4);
+          if (mc) swirlTo(p, mc, k, 16, 0.03);
+          p.vx *= 1 - 0.03 * k;
+          p.x += (p.vx + Math.sin(p.w) * 0.35) * k;
+          p.y += p.vy * (busy ? 1.8 : 1) * k;
+          if (p.y < -p.r - 10 || p.x < -60 || p.x > W + 60) { Object.assign(p, MODES.bubbles.make(false)); continue; }
+          const g = ctx.createRadialGradient(p.x - p.r * 0.35, p.y - p.r * 0.4, p.r * 0.1, p.x, p.y, p.r);
+          g.addColorStop(0, rgba(colors[p.c], light ? 0.14 : 0.2));
+          g.addColorStop(0.75, rgba(colors[p.c], light ? 0.05 : 0.06));
+          g.addColorStop(1, rgba(colors[p.c], light ? 0.22 : 0.3));
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill();
+          ctx.strokeStyle = rgba(colors[p.c], light ? 0.35 : 0.45); ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = rgba(light ? "#ffffff" : ink, light ? 0.8 : 0.55);   // اللمعة
+          ctx.beginPath(); ctx.arc(p.x - p.r * 0.38, p.y - p.r * 0.42, Math.max(0.8, p.r * 0.14), 0, TAU); ctx.fill();
+        }
+      },
+      tap(x, y) {
+        for (const p of pts) {
+          if (Math.hypot(p.x - x, p.y - y) < p.r + 6) {
+            burst(p.x, p.y, 10 + Math.round(p.r / 2), 1.6 + p.r / 12, 600, colors[p.c]);
+            Object.assign(p, MODES.bubbles.make(false));
+            return;
+          }
+        }
+      },
+    },
+
+    /* موجات: أشرطة ضوئية متموجة كالشفق؛ المؤشر يجذبها نحوه، والمايك يجعلها تهتز كموجة صوت */
+    waves: {
+      count: () => 0,
+      frame(dt, k) {
+        ctx.clearRect(0, 0, W, H);
+        const mc = micCenter(), n = coarse ? 4 : 6, step = coarse ? 10 : 8;
+        const t = T * 0.001 * (busy ? 2 : 1);
+        const amp = mc ? 1.9 + 0.5 * Math.sin(T * 0.012) : 1;
+        ctx.lineWidth = coarse ? 1.6 : 1.8;
+        for (let i = 0; i < n; i++) {
+          const base = H * (0.42 + i * (0.42 / n)), A = (18 + i * 9) * amp, fq = 0.0042 - i * 0.00035;
+          const col = colors[i % 2], a = (light ? 0.26 : 0.34) * (1 - i / (n + 2));
+          ctx.beginPath();
+          for (let x = -step; x <= W + step; x += step) {
+            let y = base + Math.sin(x * fq + t * (0.9 + i * 0.17) + i) * A + Math.sin(x * fq * 0.47 - t * 0.6 + i * 2.1) * A * 0.6;
+            if (mc) y += Math.sin(x * 0.03 - T * 0.02 + i) * 6 * amp;
+            if (mouse.on) {
+              const dx = x - mouse.x, bump = Math.exp(-(dx * dx) / (2 * 140 * 140));
+              y += (mouse.y - y) * bump * 0.28;
+            }
+            if (x === -step) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = rgba(col, a);
+          ctx.stroke();
+          if (i === 0 || i === Math.floor(n / 2)) {      // ستارة ضوء خافتة تحت بعض الأشرطة
+            ctx.lineTo(W + step, H); ctx.lineTo(-step, H); ctx.closePath();
+            const g = ctx.createLinearGradient(0, base - A, 0, H);
+            g.addColorStop(0, rgba(col, light ? 0.07 : 0.09)); g.addColorStop(1, rgba(col, 0));
+            ctx.fillStyle = g; ctx.fill();
+          }
+        }
+      },
+    },
+
+    off: { count: () => 0, frame() {} },
+  };
+
+  const mode = () => MODES[style];
+
+  function rebuild() {
+    const m = mode(), n = m.count();
+    pts = [];
+    for (let i = 0; i < n; i++) pts.push(m.make(true));
+    ctx.clearRect(0, 0, W, H);
+  }
+
+  /* ---------- الحجم ---------- */
   function resize() {
     DPR = Math.min(window.devicePixelRatio || 1, 1.5);
-    W = innerWidth; H = innerHeight;
+    const w = innerWidth, h = innerHeight, changed = Math.abs(w - W) > 40 || Math.abs(h - H) > 120;
+    W = w; H = h;
     cv.width = top.width = Math.round(W * DPR); cv.height = top.height = Math.round(H * DPR);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     tctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    const n = targetCount();
-    while (pts.length < n) pts.push(spawn());
-    if (pts.length > n) pts.length = n;
-    if (reduce) drawStatic();
-  }
-  function spawn(x, y) {
-    const sp = 0.12 + Math.random() * 0.22, ang = Math.random() * Math.PI * 2;
-    return {
-      x: x ?? Math.random() * W, y: y ?? Math.random() * H,
-      vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
-      r: 0.8 + Math.random() * 1.8, c: Math.random() < 0.62 ? 0 : 1,
-      tw: Math.random() * Math.PI * 2,          // وميض خفيف لكل جزيء
-    };
+    if (changed || !pts.length) rebuild();
   }
 
-  /* ---------- الحركة ---------- */
-  function step(dt, t) {
-    const k = dt / 16.67;
-    const speedCap = busy ? 1.5 : 0.9;
-    let cx = 0, cy = 0, lr = 0;
-    if (listenEl && listenEl.isConnected) {
-      const r = listenEl.getBoundingClientRect();
-      cx = r.left + r.width / 2; cy = r.top + r.height / 2; lr = Math.max(W, H);
-    }
-    for (const p of pts) {
-      // تيار ناعم (حقل اتجاهات يتبدّل ببطء) فتبدو الحركة سائلة لا عشوائية
-      const f = Math.sin(p.y * 0.0042 + t * 0.00021) + Math.cos(p.x * 0.0037 - t * 0.00017);
-      p.vx += Math.cos(f * 1.7) * 0.0065 * k * (busy ? 2 : 1);
-      p.vy += Math.sin(f * 1.7) * 0.0065 * k * (busy ? 2 : 1);
-
-      if (mouse.on) {                         // المؤشر يزيح الجزيئات كإصبع في الماء
-        const dx = p.x - mouse.x, dy = p.y - mouse.y, d2 = dx * dx + dy * dy, R = 150;
-        if (d2 < R * R && d2 > 1) {
-          const d = Math.sqrt(d2), s = (1 - d / R) * 0.55 * k;
-          p.vx += (dx / d) * s; p.vy += (dy / d) * s;
-        }
-      }
-      if (lr) {                                // المايك يسمع: الجزيئات تدور حوله وتقترب
-        const dx = cx - p.x, dy = cy - p.y, d = Math.hypot(dx, dy) || 1;
-        const pull = Math.min(0.05, 22 / d) * k, swirl = 0.035 * k;
-        p.vx += (dx / d) * pull - (dy / d) * swirl * 1.4;
-        p.vy += (dy / d) * pull + (dx / d) * swirl * 1.4;
-        if (d < 26) { p.x = Math.random() * W; p.y = Math.random() < 0.5 ? -8 : H + 8; }
-      }
-      const sp = Math.hypot(p.vx, p.vy), cap = lr ? 3.2 : speedCap;
-      if (sp > cap) { p.vx *= cap / sp; p.vy *= cap / sp; }
-      p.vx *= 1 - 0.012 * k; p.vy *= 1 - 0.012 * k;
-      if (sp < 0.08) { p.vx += (Math.random() - 0.5) * 0.04; p.vy += (Math.random() - 0.5) * 0.04; }
-      p.x += p.vx * k; p.y += p.vy * k;
-      if (p.x < -20) p.x = W + 20; else if (p.x > W + 20) p.x = -20;
-      if (p.y < -20) p.y = H + 20; else if (p.y > H + 20) p.y = -20;
-      p.tw += 0.02 * k;
-    }
-    for (const s of sparks) {
-      s.vx *= 0.985; s.vy = s.vy * 0.985 + s.g * k;
-      s.x += s.vx * k; s.y += s.vy * k; s.life -= dt;
-    }
-    sparks = sparks.filter((s) => s.life > 0);
-  }
-
-  function draw() {
-    ctx.clearRect(0, 0, W, H);
-    const L = linkDist(), L2 = L * L;
-    const lineA = light ? 0.18 : 0.26, dotA = light ? 0.55 : 0.8;
-    ctx.lineWidth = 1;
-    for (let i = 0; i < pts.length; i++) {      // خيوط بين المتقاربة (كوكبة)
-      const a = pts[i];
-      for (let j = i + 1; j < pts.length; j++) {
-        const b = pts[j], dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy;
-        if (d2 < L2) {
-          ctx.strokeStyle = rgba(colors[a.c], (1 - d2 / L2) * lineA);
-          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-        }
-      }
-    }
-    if (mouse.on && !coarse) {                   // خيوط من المؤشر لأقرب الجزيئات
-      for (const p of pts) {
-        const dx = p.x - mouse.x, dy = p.y - mouse.y, d2 = dx * dx + dy * dy;
-        if (d2 < 190 * 190) {
-          ctx.strokeStyle = rgba(colors[p.c], (1 - d2 / (190 * 190)) * (light ? 0.22 : 0.3));
-          ctx.beginPath(); ctx.moveTo(mouse.x, mouse.y); ctx.lineTo(p.x, p.y); ctx.stroke();
-        }
-      }
-    }
-    for (const p of pts) {
-      const a = dotA * (0.65 + 0.35 * Math.sin(p.tw));
-      ctx.fillStyle = rgba(colors[p.c], a * 0.18);
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 3.2, 0, 6.2832); ctx.fill();   // هالة
-      ctx.fillStyle = rgba(colors[p.c], a);
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.2832); ctx.fill();
-    }
-    tctx.clearRect(0, 0, W, H);
-    for (const s of sparks) {
-      const a = Math.max(0, s.life / s.max);
-      tctx.fillStyle = rgba(s.col, a);
-      tctx.beginPath(); tctx.arc(s.x, s.y, s.r * (0.5 + a * 0.5), 0, 6.2832); tctx.fill();
-    }
-  }
-
-  function drawStatic() {                        // «تقليل الحركة»: لوحة ثابتة بلا تحريك
-    if (!W) return;
-    draw();
-  }
-
+  /* ---------- الحلقة ---------- */
   function frame(t) {
     if (!running) return;
     const dt = Math.min(50, last ? t - last : 16.67);
-    last = t;
-    step(dt, t); draw();
-    // الجهاز بطيء (متوسط > 22 ث/إطار): نقلّل الجزيئات بدل التقطيع
+    last = t; T = t;
+    const k = dt / 16.67;
+    mode().frame(dt, k);
+    tctx.clearRect(0, 0, W, H);                       // الشرارات (فوق كل شيء)
+    for (const s of sparks) {
+      s.vx *= 0.985; s.vy = s.vy * 0.985 + s.g * k;
+      s.x += s.vx * k; s.y += s.vy * k; s.life -= dt;
+      const a = Math.max(0, s.life / s.max);
+      tctx.fillStyle = rgba(s.col, a);
+      tctx.beginPath(); tctx.arc(s.x, s.y, s.r * (0.5 + a * 0.5), 0, TAU); tctx.fill();
+    }
+    sparks = sparks.filter((s) => s.life > 0);
+    // الجهاز بطيء (متوسط > 22 ث/إطار): نقلّل الكثافة بدل التقطيع
     frames++; slowMs += dt;
     if (frames === 90) {
-      if (slowMs / frames > 22 && pts.length > 18) pts.length = Math.round(pts.length * 0.7);
+      if (slowMs / frames > 22 && quality > 0.35) { quality *= 0.7; rebuild(); }
       frames = 0; slowMs = 0;
     }
+    if (style === "off" && !sparks.length) { running = false; return; }
     requestAnimationFrame(frame);
   }
-  function start() { if (reduce || running) return; running = true; last = 0; requestAnimationFrame(frame); }
+  function start() { if (running || document.hidden) return; running = true; last = 0; requestAnimationFrame(frame); }
   function stop() { running = false; }
 
   /* ---------- الأحداث ---------- */
@@ -190,21 +355,21 @@
     if (e.pointerType === "touch") return;
     mouse.x = e.clientX; mouse.y = e.clientY; mouse.on = true;
   }, { passive: true });
-  document.addEventListener("pointerleave", () => { mouse.on = false; });
+  document.documentElement.addEventListener("pointerleave", () => { mouse.on = false; });
   addEventListener("blur", () => { mouse.on = false; });
-  addEventListener("touchmove", (e) => {      // اللمس يحرّك الجزيئات أثناء السحب
+  addEventListener("touchmove", (e) => {               // اللمس يحرّك الخلفية أثناء السحب
     const t = e.touches[0]; if (!t) return;
     mouse.x = t.clientX; mouse.y = t.clientY; mouse.on = true;
   }, { passive: true });
   addEventListener("touchend", () => { mouse.on = false; }, { passive: true });
 
-  // شرارة عند ضغط زر، وضوء يتبع المؤشر عليه
+  // شرارة عند ضغط زر (وإلا فرقعة فقاعة)، وضوء يتبع المؤشر على الأزرار
   const GLOW = ".fx-glow, .option, .nav-btn, .history-item, .opt, .chip";
   const PRESSABLE = "button, [role=button], .option, .opt, .nav-btn, a.btn";
   document.addEventListener("pointerdown", (e) => {
     const b = e.target.closest && e.target.closest(PRESSABLE);
-    if (!b || b.disabled) return;
-    burst(e.clientX, e.clientY, coarse ? 10 : 12, 2.4, 520);
+    if (b && !b.disabled) { burst(e.clientX, e.clientY, coarse ? 10 : 12, 2.4, 520); return; }
+    if (mode().tap && !(e.target.closest && e.target.closest("input, textarea, select, a"))) mode().tap(e.clientX, e.clientY);
   }, { passive: true });
   document.addEventListener("pointermove", (e) => {
     const b = e.target.closest && e.target.closest(GLOW);
@@ -215,57 +380,120 @@
   }, { passive: true });
 
   // المايك: يكفي أن يحمل الزر الصنف rec أو recording
-  function watchMic() {
-    for (const el of document.querySelectorAll("#micBtn")) {
-      const upd = () => { listenEl = (el.classList.contains("rec") || el.classList.contains("recording")) ? el : (listenEl === el ? null : listenEl); };
-      new MutationObserver(upd).observe(el, { attributes: true, attributeFilter: ["class"] });
-      upd();
-    }
+  for (const el of document.querySelectorAll("#micBtn")) {
+    const upd = () => {
+      if (el.classList.contains("rec") || el.classList.contains("recording")) listenEl = el;
+      else if (listenEl === el) listenEl = null;
+    };
+    new MutationObserver(upd).observe(el, { attributes: true, attributeFilter: ["class"] });
+    upd();
   }
 
   // تغيّر المظهر (زر الحاسبة أو إعداد الجهاز)
   new MutationObserver(() => requestAnimationFrame(readColors))
-    .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
+    .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => requestAnimationFrame(readColors));
 
-  /* ---------- الواجهة العامة ---------- */
-  function burst(x, y, n = 14, power = 3, life = 700) {
-    if (reduce) return;
+  /* ---------- الشرارات والاحتفال ---------- */
+  function burst(x, y, n = 14, power = 3, life = 700, col = null) {
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * Math.PI * 2, v = power * (0.4 + Math.random() * 0.8);
-      sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 0.02, r: 1.2 + Math.random() * 1.8,
-                    col: colors[Math.random() < 0.6 ? 0 : 1], life: life * (0.6 + Math.random() * 0.5), max: life });
+      const a = R() * TAU, v = power * (0.4 + R() * 0.8);
+      sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 0.02, r: 1.2 + R() * 1.8,
+                    col: col || colors[R() < 0.6 ? 0 : 1], life: life * (0.6 + R() * 0.5), max: life });
     }
     start();
   }
   // احتفال الحفظ: نافورة من العنصر (أو منتصف الشاشة) + الجزيئات تندفع للخارج لحظة
   function celebrate(el) {
-    if (reduce) return;
     let x = W / 2, y = H / 2;
     if (el && el.getBoundingClientRect) {
       const r = el.getBoundingClientRect();
       if (r.width) { x = r.left + r.width / 2; y = r.top + r.height / 2; }
     }
     for (let i = 0; i < 70; i++) {
-      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4, v = 3 + Math.random() * 6;
-      sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 0.09, r: 1.4 + Math.random() * 2.4,
-                    col: colors[i % 3 === 0 ? 1 : 0], life: 1300 + Math.random() * 700, max: 2000 });
+      const a = -Math.PI / 2 + (R() - 0.5) * 2.4, v = 3 + R() * 6;
+      sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 0.09, r: 1.4 + R() * 2.4,
+                    col: colors[i % 3 === 0 ? 1 : 0], life: 1300 + R() * 700, max: 2000 });
     }
     for (const p of pts) {
+      if (p.vx === undefined) continue;
       const dx = p.x - x, dy = p.y - y, d = Math.hypot(dx, dy) || 1;
       p.vx += (dx / d) * 2.2; p.vy += (dy / d) * 2.2;
     }
     start();
   }
 
+  /* ---------- اختيار النمط: زر [data-fx-picker] يفتح قائمة صغيرة (الحاسبة والموبايل) ---------- */
+  function setStyle(id) {
+    if (!MODES[id]) return;
+    style = id; ls.set("fx.style", id);
+    rebuild();
+    document.querySelectorAll(".fx-pick [data-fx]").forEach((b) => b.setAttribute("aria-checked", b.dataset.fx === id ? "true" : "false"));
+    start();
+  }
+
+  let pop = null;
+  function closePicker() { if (pop) { pop.remove(); pop = null; } }
+  function openPicker(anchor) {
+    if (pop) return closePicker();
+    pop = document.createElement("div");
+    pop.className = "fx-pick";
+    pop.setAttribute("role", "radiogroup");
+    pop.setAttribute("aria-label", "نمط الخلفية");
+    const h = document.createElement("div");
+    h.className = "fx-pick-h"; h.textContent = "نمط الخلفية";
+    pop.append(h);
+    for (const s of STYLES) {
+      const b = document.createElement("button");
+      b.type = "button"; b.dataset.fx = s.id;
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", s.id === style ? "true" : "false");
+      const i = document.createElement("span"); i.className = "fx-ic"; i.textContent = s.icon;
+      const l = document.createElement("span"); l.textContent = s.label;
+      b.append(i, l);
+      b.addEventListener("click", () => setStyle(s.id));
+      pop.append(b);
+    }
+    document.body.append(pop);
+    const r = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+    const x = r.left + r.width / 2 - pw / 2;
+    let y = r.bottom + 8;
+    if (y + ph > innerHeight - 8) y = r.top - ph - 8;
+    pop.style.left = `${Math.max(8, Math.min(innerWidth - pw - 8, x))}px`;
+    pop.style.top = `${Math.max(8, y)}px`;
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (pop && !pop.contains(e.target) && !e.target.closest("[data-fx-picker]")) closePicker();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePicker(); });
+  for (const b of document.querySelectorAll("[data-fx-picker]")) b.addEventListener("click", () => openPicker(b));
+
+  // تنسيق القائمة (بمتغيّرات الصفحتين: --surface-2/--card و --text/--ink و --accent/--brand)
+  const css = document.createElement("style");
+  css.textContent = `
+    .fx-pick { position: fixed; z-index: 2147482000; min-width: 168px; padding: 6px; border-radius: 16px;
+      background: var(--surface-2, var(--card)); border: 1px solid var(--line-strong, var(--line2));
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 24px 50px -24px rgba(0,0,0,.6);
+      display: grid; gap: 2px; animation: fxPop .28s cubic-bezier(.16, 1, .3, 1) both; }
+    .fx-pick-h { font-size: 12px; font-weight: 700; color: var(--muted); padding: 4px 10px 6px; }
+    .fx-pick button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; min-height: 38px;
+      border: 1px solid transparent; border-radius: 11px; background: transparent; color: var(--text, var(--ink));
+      font: inherit; font-size: 14px; text-align: start; cursor: pointer; }
+    .fx-pick button:hover { background: var(--accent-soft, var(--soft)); }
+    .fx-pick button[aria-checked="true"] { border-color: var(--accent, var(--brand)); color: var(--accent, var(--brand)); font-weight: 700; }
+    .fx-pick .fx-ic { width: 22px; text-align: center; font-size: 16px; }
+    @keyframes fxPop { from { opacity: 0; transform: translateY(-6px) scale(.96); } to { opacity: 1; transform: none; } }
+  `;
+  document.head.append(css);
+
   window.FX = {
-    burst, celebrate,
+    burst, celebrate, setStyle, styles: STYLES,
+    get style() { return style; },
     busy(on) { busy = !!on; },
     listen(el) { listenEl = el || null; },
   };
 
   readColors();
   resize();
-  watchMic();
-  if (reduce) drawStatic(); else start();
+  start();
 })();
