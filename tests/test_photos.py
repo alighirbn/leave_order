@@ -1,0 +1,208 @@
+# -*- coding: utf-8 -*-
+"""صور الأوليات وربط الموبايل: استخراج الحقول من نص ويندوز، الفحص بالقواعد (الأخطاء التي فاتت Gemini بالتجربة)،
+الاقتراحات بصيغة يفهمها محلّل كل سؤال، التخزين والربط بالأمر (مجلد مؤقت)، وحماية الخادم من بقية الشبكة."""
+import json, sys, tempfile, threading, time
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from core import photos as P
+from core.parsers import parse_date, parse_ref
+
+TODAY = date(2026, 11, 27)
+problems, checks = [], 0
+
+
+def check(name, got, want):
+    global checks
+    checks += 1
+    if got != want:
+        problems.append(f"{name}: got {got!r}, want {want!r}")
+
+
+# ---------- التواريخ ----------
+check("fix_date visual order", P.fix_date("٢٠٢٦/١١/١٢"), "12/11/2026")
+check("fix_date normal", P.fix_date("01/11/2026"), "1/11/2026")
+check("fix_date spaces", P.fix_date("12 / 11 / 2026"), "12/11/2026")
+check("fix_date invalid", P.fix_date("31/2/2026"), "")
+check("fix_date junk", P.fix_date("ه026/11/1 2"), "")
+
+# ---------- نص ويندوز (أسطر الصورة الرابعة بعد تصحيح ترتيب الكلمات) ----------
+LINES = [
+    "المديرية العامة للتربية في محافظة", "م / انفكاك ومباشرة",
+    "بناع على الامر الاداري المرقم (١٢٨٦ فى ٢٠٢٦/١١/١٢) المتضمن (تغير",
+    "موظف) السيد (احمد فؤاد عبد اليمة) موظف خدمة مكلف في شعبة محو الاميه في قضاء",
+    "انفكت الموما اليه أعلاه من الشعبة يوم الخميس الموافق ٢٠٢٦/١١/١٢.",
+    "باشر في مدرسة (الرحيق للتعليم المسرع) يوم الخميس الموافق ١١/١٢/ ٢٠٢٦.",
+]
+f = P.clean_fields(P.extract_from_text(LINES))
+check("win subject", f["subject"], "انفكاك ومباشرة")
+check("win prev number", f["prev_order"].get("number"), "1286")
+check("win prev date", f["prev_order"].get("date"), "12/11/2026")
+check("win prev content across lines", f["prev_order"].get("content"), "تغير موظف")
+check("win name keeps ة", [p["name"] for p in f["people"]], ["احمد فؤاد عبد اليمة"])
+check("win release", f["release"].get("date"), "12/11/2026")
+check("win start (day/month swapped back)", f["start"].get("date"), "12/11/2026")
+check("win start place", f["start"].get("place"), "مدرسة (الرحيق للتعليم المسرع)")
+check("win handwritten number empty", f["letter_number"], "")
+two = P.extract_from_text(["للسيد (مهند حمد هادي)", "والسيدة (حوراء يوسف جميل/ الموظفين في قسمن :-", "• ف موما اليهما (ه026/11/1 2)"])
+check("win names: unclosed paren not swallowed", [p["name"] for p in two.get("people", [])], ["مهند حمد هادي"])
+
+# ---------- الفحص بالقواعد (خطآ Gemini في التجربة: 2020 بدل 2026، و130 بدل 1300) ----------
+gem2 = P.clean_fields({"letter_number": "19/1/1286", "letter_date": "12/11/2020", "signature_date": "12/11/2026"})
+w = P.validate(gem2, [], TODAY)
+check("far year warned", any("بعيد عن اليوم" in x["text"] for x in w), True)
+check("corner vs signature warned", any("التوقيع" in x["text"] for x in w), True)
+gem4 = P.clean_fields({"letter_number": "19/1/130", "letter_date": "15/11/2026"})
+hist = [("19/1", 1189, date(2026, 11, 1)), ("19/1", 1296, date(2026, 11, 15))]
+w = P.validate(gem4, hist, TODAY)
+check("serial out of sequence", [x["field"] for x in w], ["letter_number"])
+ok = P.clean_fields({"letter_number": "19/1/1300", "letter_date": "15/11/2026", "signature_date": "15/11/2026"})
+check("good reading no warnings", P.validate(ok, hist, TODAY), [])
+check("other prefix not compared", P.validate(P.clean_fields({"letter_number": "ث/130", "letter_date": "15/11/2026"}), hist, TODAY), [])
+check("future date", [x["field"] for x in P.validate(P.clean_fields({"letter_date": "20/12/2026"}), [], TODAY)], ["letter_date"])
+check("uncertain from model", P.validate(P.clean_fields({"uncertain": ["prev_order.date"]}), [], TODAY)[0]["text"],
+      "غير متأكد من قراءة: تاريخ الأمر السابق.")
+check("serial from number", P.clean_fields({"letter_number": "19/1/1286"})["letter_serial"], "1286")
+
+# ---------- صيغة رقم الكتاب ----------
+check("own prefix → serial only", P.ref_text("19/1/1286", "12/11/2026", "19/1"), "1286 في 12/11/2026")
+check("own prefix hindi digits", P.ref_text("١٩/١/١٢٨٦", "12/11/2026", "19/1"), "1286 في 12/11/2026")
+check("external kept", P.ref_text("ث/11324", "1/10/2026", "19/1"), "ث/11324 في 1/10/2026")
+check("plain number", P.ref_text("50041", "11/11/2026", "19/1"), "50041 في 11/11/2026")
+check("no number", P.ref_text("", "11/11/2026", "19/1"), "")
+check("place_text", P.place_text("مدرسة (الرحيق للتعليم المسرع)"), "الرحيق للتعليم المسرع")
+check("place_text other", P.place_text("الشعبة"), "")
+
+# ---------- الاقتراحات: القيمة يفهمها محلّل السؤال ----------
+reading = {"fields": P.clean_fields({
+    "letter_number": "19/1/1300", "letter_date": "15/11/2026", "subject": "انفكاك ومباشرة",
+    "prev_order": {"number": "1286", "date": "12/11/2026", "content": "تغيير جهة تكليف موظف"},
+    "people": [{"name": "احمد فؤاد عبد اليمة"}], "release": {"date": "12/11/2026", "from": "الشعبة"},
+    "start": {"date": "12/11/2026", "place": "مدرسة (الرحيق للتعليم المسرع)"}}),
+    "warnings": [{"field": "letter_number", "text": "…"}]}
+refs = P.suggestions("prev_ref", reading, "19/1")
+check("ref suggestions", [s["value"] for s in refs], ["1300 في 15/11/2026", "1286 في 12/11/2026"])
+check("ref warned label", refs[0]["label"].endswith("⚠") and not refs[1]["label"].endswith("⚠"), True)
+for s in refs:
+    r = parse_ref(s["value"], TODAY)
+    check(f"parse_ref {s['value']}", (r.status, r.value[0]), ("ok", s["value"].split(" في ")[0]))
+for key in ("rel_date", "start_date"):
+    s = P.suggestions(key, reading)
+    check(f"{key} parses", parse_date(s[0]["value"], TODAY).status, "ok")
+check("names", [s["value"] for s in P.suggestions("person", reading)], ["احمد فؤاد عبد اليمة"])
+check("deputy names too", len(P.suggestions("deputy", reading)), 1)
+check("prev_content", [s["value"] for s in P.suggestions("prev_content", reading)], ["انفكاك ومباشرة", "تغيير جهة تكليف موظف"])
+check("to_place", [s["value"] for s in P.suggestions("to_place", reading)], ["الرحيق للتعليم المسرع"])
+check("from_place not a school", P.suggestions("from_place", reading), [])
+check("unrelated key", P.suggestions("days", reading), [])
+check("no reading", P.suggestions("prev_ref", None), [])
+check("labels start with camera", all(s["label"].startswith("📷") for s in refs), True)
+check("summary rows", [r["label"] for r in P.summary(reading)],
+      ["العدد والتاريخ", "الموضوع", "بناءً على", "الأسماء", "الانفكاك", "المباشرة"])
+
+# ---------- التخزين والربط بالأمر (مجلد مؤقت) ----------
+tmp = Path(tempfile.mkdtemp())
+JPG = b"\xff\xd8\xff\xe0fake"
+b1 = P.new_batch([JPG, JPG], root=tmp)
+b2 = P.new_batch([JPG], root=tmp)
+check("distinct ids", b1 != b2, True)
+check("images saved", [p.name for p in P.images_of(b1, root=tmp)], ["p1.jpg", "p2.jpg"])
+check("image_path", P.image_path(b1, 2, root=tmp).read_bytes(), JPG)
+check("image_path missing", P.image_path(b1, 3, root=tmp), None)
+for bad in ("../x", "20261127_120000_000/..", ""):
+    try:
+        P.batch_dir(bad, root=tmp)
+        problems.append(f"batch_dir accepted {bad!r}")
+    except ValueError:
+        pass
+    checks += 1
+P.link_order([b1], "20261127_130000_start_احمد.docx", root=tmp)
+P.link_order([b1], "20261127_130000_start_احمد.docx", root=tmp)
+check("linked once", json.loads((tmp / b1 / "meta.json").read_text(encoding="utf-8"))["orders"], ["20261127_130000_start_احمد.docx"])
+(tmp / b2 / "reading.json").write_text(json.dumps({"fields": {"letter_number": "19/1/1296", "letter_serial": "1296",
+                                                               "letter_date": date.today().strftime("%d/%m/%Y")}}), encoding="utf-8")
+check("history", [(p, s) for p, s, _ in P.history(exclude=b1, root=tmp)], [("19/1", 1296)])
+check("history excludes self", P.history(exclude=b2, root=tmp), [])
+
+# بلا مفتاح ولا قارئ ويندوز: القراءة تفشل بهدوء وتُحفظ
+real_key, real_win = P.gemini_key, P.windows_lines
+P.gemini_key = lambda: ""
+P.windows_lines = lambda paths: (_ for _ in ()).throw(RuntimeError("no ocr"))
+r = P.read_batch(b1, root=tmp, today=TODAY)
+check("read fails gracefully", (r["source"], "Windows: no ocr" in r["error"]), ("", True))
+check("reading saved", (tmp / b1 / "reading.json").exists(), True)
+P.windows_lines = lambda paths: LINES
+r = P.read_batch(b1, root=tmp, today=TODAY)
+check("windows fallback", (r["source"], r["fields"]["subject"]), ("windows", "انفكاك ومباشرة"))
+P.gemini_key = lambda: "k"
+P.gemini_read = lambda paths, key: ({"letter_number": "19/1/130", "letter_date": "15/11/2026"}, "m")
+r = P.read_batch(b1, root=tmp, today=TODAY)
+check("gemini first + sequence check vs history", (r["source"], [w["field"] for w in r["warnings"]]), ("gemini", ["letter_number"]))
+P.gemini_key, P.windows_lines = real_key, real_win
+
+# ---------- الخادم: start_photos يدفع الأحداث والأزرار، والحماية من الشبكة ----------
+import core.web_server as W
+
+W.PH.PHOTOS = tmp
+
+
+class FakeSession:
+    def __init__(self):
+        self.events, self.photo, self.photo_ids, self.awaiting, self.asking = [], None, [], True, "prev_ref"
+
+    def push(self, type_, **data):
+        self.events.append(dict(type=type_, **data))
+
+
+s = FakeSession()
+real_read, real_err = W.PH.read_batch, sys.stderr
+W.PH.read_batch = lambda bid: dict(reading, id=bid, source="gemini", error="")
+sys.stderr = open(Path(tempfile.mkdtemp()) / "log.txt", "w", encoding="utf-8")   # سطر [photo] لا يغطي نتيجة الاختبار
+bid = W.start_photos(s, [JPG], "phone")
+for _ in range(50):
+    if any(e["type"] == "say" for e in s.events):
+        break
+    time.sleep(0.05)
+time.sleep(0.05)
+sys.stderr.close()
+W.PH.read_batch, sys.stderr = real_read, real_err
+check("events order", [e["type"] + ":" + e.get("status", "") for e in s.events], ["photo:reading", "photo:done", "say:"])
+check("say has photo options", [o["value"] for o in s.events[-1]["options"]], ["1300 في 15/11/2026", "1286 في 12/11/2026"])
+check("session remembers", (s.photo_ids, s.photo["id"]), ([bid], bid))
+
+
+class FakeHeaders(dict):
+    def get(self, k, d=None):
+        return super().get(k, d)
+
+
+def guard(ip, path, post=False, cookie="", query=""):
+    h = W.Handler.__new__(W.Handler)
+    h.client_address = (ip, 5555)
+    h.headers = FakeHeaders({"Cookie": cookie} if cookie else {})
+    sent = []
+    h._send = lambda code, *a, **k: sent.append(code)
+    from urllib.parse import urlparse
+    ok = h._phone_ok(urlparse(path + query), path, post)
+    return ok, sent
+
+
+tok = W.phone_token()
+check("local always ok", guard("127.0.0.1", "/api/people")[0], True)
+check("remote no token", guard("192.168.100.30", "/api/events"), (False, [403]))
+check("remote bad token", guard("192.168.100.30", "/api/events", cookie="lo_k=wrong"), (False, [403]))
+check("remote token: events", guard("192.168.100.30", "/api/events", cookie=f"lo_k={tok}")[0], True)
+check("remote token in QR link", guard("192.168.100.30", "/m", query=f"?k={tok}")[0], True)
+check("remote token: photos", guard("192.168.100.30", "/api/photos", post=True, cookie=f"lo_k={tok}")[0], True)
+check("remote token: photo image", guard("192.168.100.30", "/api/photo/x/1.jpg", cookie=f"lo_k={tok}")[0], True)
+check("remote token: people blocked", guard("192.168.100.30", "/api/people", cookie=f"lo_k={tok}"), (False, [403]))
+check("remote token: archive delete blocked", guard("192.168.100.30", "/api/archive/delete", post=True, cookie=f"lo_k={tok}"), (False, [403]))
+check("remote token: phone QR info blocked", guard("192.168.100.30", "/api/phone", cookie=f"lo_k={tok}"), (False, [403]))
+check("remote token: main page blocked", guard("192.168.100.30", "/", cookie=f"lo_k={tok}"), (False, [403]))
+
+if problems:
+    print("\n".join(problems))
+    print(f"صور الأوليات: {checks} فحصاً، {len(problems)} مشكلة")
+    sys.exit(1)
+print(f"صور الأوليات: {checks} فحصاً، 0 مشاكل")

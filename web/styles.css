@@ -1130,3 +1130,29 @@ html[data-theme="dark"] .paper { background: #f6f2ea; }
 .voice-sel:hover, .voice-sel:focus { color: var(--text); border-color: var(--line-strong); outline: none; }
 .voice-sel[hidden] { display: none; }
 @media (max-width: 600px) { .voice-sel { max-width: 96px; font-size: 12px; } }
+
+/* ----------------------------- صور الأوليات وربط الموبايل ----------------------------- */
+.photo-card .bubble { min-width: min(420px, 100%); }
+.photo-thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.photo-thumbs a img { width: 64px; height: 86px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line-strong); display: block; }
+.photo-rows { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 6px 0 0; font-size: .95em; }
+.photo-rows dt { color: var(--muted); }
+.photo-rows dd { margin: 0; overflow-wrap: anywhere; }
+.photo-warn { margin-top: 8px; padding: 7px 10px; border-radius: 10px; color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: .92em; }
+.photo-note { margin: 8px 0 0; color: var(--muted); font-size: .88em; }
+.photo-spin { width: 14px; height: 14px; border: 2px solid var(--line-strong); border-top-color: var(--accent);
+  border-radius: 50%; display: inline-block; vertical-align: -2px; margin-inline-end: 6px; animation: photoSpin 1s linear infinite; }
+@keyframes photoSpin { to { transform: rotate(360deg); } }
+.option.photo { border-color: var(--accent); background: var(--accent-soft); }
+.chat.drop-over { outline: 2px dashed var(--accent); outline-offset: -8px; }
+.phone-panel { display: flex; align-items: center; justify-content: center; }
+.phone-panel[hidden] { display: none; }
+.phone-box { background: var(--bg-soft); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--radius);
+  padding: 22px; width: min(440px, calc(100vw - 32px)); box-shadow: var(--shadow); text-align: center; }
+.phone-box h2 { margin: 0 0 14px; font-size: 1.15em; }
+.phone-qr { background: #fff; border-radius: 14px; padding: 12px; display: inline-block; line-height: 0; }
+.phone-qr img { width: 240px; height: 240px; image-rendering: pixelated; }
+.phone-steps { text-align: start; margin: 14px 0 6px; padding-inline-start: 20px; line-height: 1.8; }
+.phone-url { font-size: .8em; color: var(--faint); overflow-wrap: anywhere; margin: 6px 0 12px; }
+.phone-err { color: var(--danger); margin: 8px 0 12px; }

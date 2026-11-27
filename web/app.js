@@ -142,6 +142,7 @@
       if (isNum) btn.appendChild(el("span", "kbd", String(opt.value)));
       btn.appendChild(el("span", null, opt.label || String(opt.value)));
       if (/إلغاء|الغاء/.test(opt.label || "")) btn.classList.add("danger");
+      if (String(opt.label || "").startsWith("📷")) btn.classList.add("photo");   // قيمة من صورة الكتاب
       btn.disabled = !state.awaiting;
       btn.addEventListener("click", () => send(String(opt.value)));
       optionBar.appendChild(btn);
@@ -435,6 +436,10 @@
       }
       case "draft": {
         renderDraft(ev.doc);
+        break;
+      }
+      case "photo": {
+        photoCard(ev);
         break;
       }
       case "user": {
@@ -1169,6 +1174,135 @@
   $("#docPrint").addEventListener("click", (e) => doc.saved && printFile(doc.saved, e.currentTarget));
   scrim.addEventListener("click", closeSidebar);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSidebar(); });
+
+  /* ----------------------------- صور الأوليات ----------------------------- */
+  // الصور من الموبايل (صفحة /m) أو من هنا (📎 أو سحب وإفلات) تُرسل إلى /api/photos، والقراءة تصل كحدث «photo»
+  // (reading ثم done/error)، وقيمها تظهر أزراراً «📷 …» على السؤال المناسب (الخادم يضيفها لخيارات السؤال).
+
+  function photoCard(ev) {
+    let wrap = chat.querySelector(`[data-photo="${ev.id}"]`);
+    if (!wrap) {
+      wrap = addMessage("assistant", "");
+      wrap.classList.add("photo-card");
+      wrap.dataset.photo = ev.id;
+    }
+    const bubble = $(".bubble", wrap);
+    bubble.innerHTML = "";
+    const src = ev.source === "phone" ? " من الموبايل" : "";
+    if (ev.status === "reading") {
+      const t = el("div", "bubble-text");
+      t.append(el("span", "photo-spin"), document.createTextNode(`جارٍ قراءة ${ev.count > 1 ? ev.count + " صور" : "صورة"} الكتاب${src}…`));
+      bubble.appendChild(t);
+    } else {
+      bubble.appendChild(el("div", "bubble-text", ev.status === "error"
+        ? "📷 تعذرت قراءة صورة الكتاب: " + (ev.error || "")
+        : "📷 قراءة صورة الكتاب" + (ev.via === "windows" ? " (بلا إنترنت)" : "")));
+    }
+    const thumbs = el("div", "photo-thumbs");
+    for (let i = 1; i <= (ev.count || 0); i++) {
+      const a = el("a");
+      a.href = `/api/photo/${ev.id}/${i}.jpg`;
+      a.target = "_blank";
+      a.rel = "noopener";
+      const img = el("img");
+      img.src = a.href;
+      img.alt = `صورة ${i}`;
+      img.loading = "lazy";
+      a.appendChild(img);
+      thumbs.appendChild(a);
+    }
+    bubble.appendChild(thumbs);
+    if (ev.status === "done") {
+      const dl = el("dl", "photo-rows");
+      (ev.rows || []).forEach((r) => dl.append(el("dt", null, r.label), el("dd", null, r.value)));
+      bubble.appendChild(dl);
+      (ev.warnings || []).forEach((w) => bubble.appendChild(el("div", "photo-warn", "⚠ " + w)));
+      if (ev.note) bubble.appendChild(el("p", "photo-note", ev.note));
+      bubble.appendChild(el("p", "photo-note", "القيم تظهر كأزرار «📷» عند السؤال المناسب، وتُراجع قبل الاعتماد."));
+    }
+    scrollDown();
+  }
+
+  // تصغير الصورة قبل الإرسال (أطول ضلع 2000 بكسل JPEG): يكفي للقراءة وأخف بكثير
+  async function shrinkImage(file) {
+    let src;
+    try {
+      src = await createImageBitmap(file, { imageOrientation: "from-image" });
+    } catch {
+      src = await new Promise((ok, bad) => {
+        const img = new Image();
+        img.onload = () => ok(img);
+        img.onerror = bad;
+        img.src = URL.createObjectURL(file);
+      });
+    }
+    const k = Math.min(1, 2000 / Math.max(src.width, src.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(src.width * k);
+    c.height = Math.round(src.height * k);
+    c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.85);
+  }
+
+  async function uploadPhotos(files) {
+    files = [...files].filter((f) => f.type.startsWith("image/")).slice(0, 6);
+    if (!files.length) { toast("اختر صوراً (JPG أو PNG)"); return; }
+    toast(`جارٍ إرسال ${files.length > 1 ? files.length + " صور" : "الصورة"}…`);
+    try {
+      const images = [];
+      for (const f of files) images.push(await shrinkImage(f));
+      const res = await fetch("/api/photos", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ images, source: "pc" }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || "تعذر الإرسال");
+    } catch (err) {
+      toast(err.message || "تعذر إرسال الصور");
+    }
+  }
+
+  const attachInput = $("#attachInput");
+  $("#attachBtn").addEventListener("click", () => attachInput.click());
+  attachInput.addEventListener("change", () => { uploadPhotos(attachInput.files); attachInput.value = ""; });
+  chat.addEventListener("dragover", (e) => {
+    if ([...(e.dataTransfer?.items || [])].some((i) => i.kind === "file")) { e.preventDefault(); chat.classList.add("drop-over"); }
+  });
+  chat.addEventListener("dragleave", () => chat.classList.remove("drop-over"));
+  chat.addEventListener("drop", (e) => {
+    chat.classList.remove("drop-over");
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    uploadPhotos(e.dataTransfer.files);
+  });
+
+  // ربط الموبايل: رمز QR لرابط صفحة الكاميرا (فيه رمز الربط؛ الخادم يرفض غيره من الشبكة)
+  const phonePanel = $("#phonePanel");
+  async function openPhone() {
+    closeSidebar();
+    phonePanel.hidden = false;
+    $("#phoneQr").innerHTML = "";
+    $("#phoneUrl").textContent = "";
+    $("#phoneErr").hidden = true;
+    try {
+      const data = await (await fetch("/api/phone")).json();
+      if (!data.ok) throw new Error(data.error || "تعذر الربط");
+      const qr = qrcode(0, "M");
+      qr.addData(data.url);
+      qr.make();
+      $("#phoneQr").innerHTML = qr.createImgTag(6, 0);
+      $("#phoneUrl").textContent = data.url.replace(/\?k=.*/, "");
+    } catch (err) {
+      $("#phoneQr").hidden = true;
+      $("#phoneErr").textContent = err.message;
+      $("#phoneErr").hidden = false;
+      return;
+    }
+    $("#phoneQr").hidden = false;
+  }
+  const closePhone = () => { phonePanel.hidden = true; };
+  $("#openPhone").addEventListener("click", openPhone);
+  $("#phoneClose").addEventListener("click", closePhone);
+  phonePanel.addEventListener("click", (e) => { if (e.target === phonePanel) closePhone(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !phonePanel.hidden) closePhone(); });
 
   /* ----------------------------- ربط الأحداث ----------------------------- */
 

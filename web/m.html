@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f5132">
+<title>كاميرا الأوامر</title>
+<style>
+  :root {
+    --bg: #f4f5f2; --card: #ffffff; --ink: #1d2320; --muted: #66706a; --line: #dfe3de;
+    --brand: #0f5132; --brand-ink: #ffffff; --soft: #e6f0ea; --warn: #8a5a00; --warn-bg: #fff4d6;
+    --err: #9b1c1c; --err-bg: #fde8e8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121614; --card: #1b201d; --ink: #e8ece9; --muted: #9aa49e; --line: #2c332f;
+      --brand: #3fa772; --brand-ink: #0b1510; --soft: #1f3128; --warn: #f2c26b; --warn-bg: #3a2f17;
+      --err: #f19999; --err-bg: #3b1c1c;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", system-ui, sans-serif; font-size: 17px; }
+  body { padding: 12px 16px calc(24px + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  header img { width: 34px; height: 34px; object-fit: contain; }
+  header h1 { font-size: 18px; margin: 0; flex: 1; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); display: inline-block; }
+  .dot.on { background: #2e9e5b; } .dot.off { background: #c0392b; }
+  #status { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .q { font-size: 18px; line-height: 1.7; white-space: pre-wrap; }
+  .q.wait { color: var(--muted); }
+  .opts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  button { font: inherit; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    padding: 10px 14px; cursor: pointer; }
+  button:disabled { opacity: .45; }
+  button.primary { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+  .opts button { flex: 1 1 auto; text-align: start; }
+  .opts button.photo { background: var(--soft); border-color: var(--brand); }
+  .row { display: flex; gap: 8px; margin-top: 12px; }
+  .row input { flex: 1; min-width: 0; font: inherit; padding: 10px 12px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .cam { width: 100%; padding: 22px; font-size: 20px; font-weight: 600; }
+  .cam-row { display: flex; gap: 8px; margin-top: 8px; }
+  .cam-row button { flex: 1; }
+  .thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .thumbs img { width: 72px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+  .reading h3 { margin: 0 0 8px; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+  .reading dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 15px; }
+  .reading dt { color: var(--muted); } .reading dd { margin: 0; overflow-wrap: anywhere; }
+  .warn { background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 8px 10px; margin-top: 8px; font-size: 14px; }
+  .err { background: var(--err-bg); color: var(--err); border-radius: 10px; padding: 8px 10px; font-size: 14px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .spin { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--brand); border-radius: 50%;
+    animation: s 1s linear infinite; display: inline-block; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <img src="/static/eagle.jpg" alt="">
+  <h1>كاميرا الأوامر</h1>
+  <span id="status"><span class="dot" id="dot"></span><span id="statusText">جارٍ الاتصال…</span></span>
+</header>
+
+<section class="card" aria-live="polite">
+  <div class="q wait" id="question">بانتظار سؤال من الحاسبة…</div>
+  <div class="opts" id="opts"></div>
+  <form class="row" id="form" autocomplete="off">
+    <input id="input" type="text" placeholder="اكتب الجواب…" enterkeyhint="send">
+    <button class="primary" id="sendBtn" type="submit">إرسال</button>
+  </form>
+</section>
+
+<section class="card">
+  <button class="primary cam" id="camBtn" type="button">📷 صوّر الكتاب</button>
+  <div class="cam-row">
+    <button id="galleryBtn" type="button">🖼 من المعرض</button>
+    <button id="clearBtn" type="button" hidden>مسح</button>
+  </div>
+  <div class="thumbs" id="thumbs"></div>
+  <button class="primary cam" id="uploadBtn" type="button" hidden style="margin-top:10px">إرسال للقراءة</button>
+  <p class="muted" id="camNote">صوّر الكتاب كاملاً ومستوياً بإضاءة جيدة. يمكن 2 أو 3 صور للكتاب الواحد.</p>
+  <input id="camInput" type="file" accept="image/*" capture="environment" hidden>
+  <input id="galleryInput" type="file" accept="image/*" multiple hidden>
+</section>
+
+<div id="readings"></div>
+
+<script src="/static/m.js"></script>
+</body>
+</html>

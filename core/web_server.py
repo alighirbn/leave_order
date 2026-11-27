@@ -9,8 +9,9 @@
 say / listen / typed فقط. لذلك كل قواعد الفهم والتحقق وتوليد ملف الوورد
 تبقى كما هي، بلا تكرار.
 """
-import argparse, io, json, mimetypes, os, queue, re, sys, threading, time, traceback, webbrowser
+import argparse, base64, hmac, io, json, mimetypes, os, queue, re, secrets, socket, sys, threading, time, traceback, webbrowser
 from datetime import date, datetime
+from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse, parse_qs
@@ -24,7 +25,8 @@ from core.data import load_data
 from core.constants import BACK, CANCEL
 from core.parsers import loose_command, parse_command, parse_yes_no
 import core.admin_orders as O
-from core.paths import WHISPER_DEFAULT, WEB, OUTPUT as ORDERS
+from core import photos as PH
+from core.paths import ROOT, WHISPER_DEFAULT, WEB, OUTPUT as ORDERS
 
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -32,6 +34,7 @@ MIME = {
     ".js": "application/javascript; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".jpg": "image/jpeg",
     ".ico": "image/x-icon",
     ".woff2": "font/woff2",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -40,6 +43,82 @@ MIME = {
 _OPT_RE = re.compile(r"(\d+)\)\s*(.*?)(?=\s+\d+\)|\s*$)")
 _NOISE_RE = re.compile(r"^\s*(سمعت:|←|الملف:|\(|⌨|🔊|🎤)")
 _NAME_RE = re.compile(r"^(\d{8})_(\d{6})_(.+)$")
+
+
+# ---- الموبايل (كاميرا الأوليات، طلب المستخدم 2026-11-27) ----
+# الخادم يستمع على الشبكة المحلية، لكن من غير هذه الحاسبة لا يُقبل إلا: رمز الربط (من QR في الصفحة) + مسارات صفحة الموبايل.
+# فلا يصل أحد على الواي فاي لصفحة الموظفين أو حذف الأرشيف.
+PHONE_TOKEN_FILE = ROOT / "phone_token.txt"
+LOCAL_IPS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
+PHONE_GET = {"/m", "/api/events", "/static/m.js", "/static/eagle.jpg"}
+PHONE_GET_PREFIX = ("/api/photo/",)
+PHONE_POST = {"/api/input", "/api/photos", "/api/transcribe"}
+MAX_PHOTO_BYTES = 8 * 1024 * 1024
+PHOTO_NO_SUGGEST = ("وجدت أكثر من اسم",)     # أسئلة فرعية لا تُفهم فيها قيمة الصورة
+SERVER = {"host": "127.0.0.1", "port": 8000}
+
+
+def phone_token():
+    """رمز ربط ثابت (لا يتغير بإعادة التشغيل فلا يُعاد مسح QR). ملف phone_token.txt مستثنى من git."""
+    try:
+        t = PHONE_TOKEN_FILE.read_text(encoding="utf-8").strip()
+        if len(t) >= 16:
+            return t
+    except OSError:
+        pass
+    t = secrets.token_urlsafe(18)
+    PHONE_TOKEN_FILE.write_text(t, encoding="utf-8")
+    return t
+
+
+def lan_ip():
+    """عنوان الحاسبة على الواي فاي (بلا إرسال أي شيء: connect لـ UDP يختار الواجهة فقط)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            ip = s.getsockname()[0]
+            if not ip.startswith("127."):
+                return ip
+    except OSError:
+        pass
+    try:
+        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
+            if not ip.startswith("127."):
+                return ip
+    except OSError:
+        pass
+    return ""
+
+
+def start_photos(session, images, source):
+    """يحفظ الدفعة ويقرأها بالخلفية. الحدث «photo» (reading ثم done/error) يظهر في الحاسبة والموبايل، وإذا كان
+    السؤال الحالي يقبل قيمة من الصورة تظهر أزرار «📷 …» فوراً (وإلا عند وصول السؤال المناسب: WebAssistant.say)."""
+    bid = PH.new_batch(images, source)
+    n = len(PH.images_of(bid))
+    session.photo_ids.append(bid)
+    session.push("photo", id=bid, status="reading", count=n, source=source)
+
+    def run():
+        try:
+            r = PH.read_batch(bid)
+        except Exception as e:
+            traceback.print_exc()
+            session.push("photo", id=bid, status="error", count=n, error=str(e))
+            return
+        session.photo = r
+        sys.stderr.write(f"[photo] {bid} {r['source'] or 'failed'} {r.get('model', '')} {r['error']}\n")
+        if not r["source"]:
+            session.push("photo", id=bid, status="error", count=n, error="تعذرت القراءة. الصور محفوظة في الأوليات.")
+            return
+        session.push("photo", id=bid, status="done", count=n, via=r["source"], rows=PH.summary(r),
+                     warnings=[w["text"] for w in r["warnings"]],
+                     note="" if r["source"] == "gemini" else "قراءة بلا إنترنت: المكتوب باليد (العدد والتاريخ) لا يُقرأ.")
+        opts = PH.suggestions(session.asking, r)
+        if session.awaiting and opts:
+            session.push("say", text="📷 من صورة الكتاب — اضغط للاعتماد، أو أجب كالعادة:", options=opts)
+
+    threading.Thread(target=run, name="photo-read", daemon=True).start()
+    return bid
 
 
 class SessionClosed(Exception):
@@ -258,6 +337,9 @@ class Session:
         self.awaiting = False
         self.closed = False
         self.hint = ""                      # تلميح السؤال الحالي (يُمرَّر لـ whisper)
+        self.asking = ""                    # حقل السؤال الحالي (لاقتراحات صورة الكتاب)
+        self.photo = None                   # آخر قراءة صورة كتاب في هذه المحادثة
+        self.photo_ids = []                 # دفعات الصور في هذه المحادثة (تُربط بالأمر عند الحفظ)
         self.started = time.time()
         self.thread = threading.Thread(target=self._run, name="assistant", daemon=True)
         self.thread.start()
@@ -369,7 +451,24 @@ class WebAssistant(Assistant):
     # ---- إخراج ----
     def say(self, text):
         options, details = self.session.take_trace()
+        if not text.startswith(PHOTO_NO_SUGGEST):        # قائمة «وجدت أكثر من اسم» تقبل رقماً أو «لا» فقط
+            options = options + PH.suggestions(self.session.asking, self.session.photo)   # «📷 …» من صورة الكتاب
         self.session.push("say", text=text, options=options, details=details)
+
+    # الحقل الحالي يُعرف من خطوة الحوار، فتظهر قيم الصورة على سؤالها فقط (منطق الحوار لا يتغير)
+    def step(self, key, A):
+        self.session.asking = key
+        try:
+            return super().step(key, A)
+        finally:
+            self.session.asking = ""
+
+    def step_o(self, key, optional, A):
+        self.session.asking = key
+        try:
+            return super().step_o(key, optional, A)
+        finally:
+            self.session.asking = ""
 
     def emit_trace(self, text=""):
         self.session.trace(text)
@@ -493,6 +592,7 @@ class WebAssistant(Assistant):
         return True, "تمت الطباعة" + (": نسختان على ورقة واحدة." if res.get("two_up") else ".")
 
     def _announce(self, path, kind, person):
+        PH.link_order(self.session.photo_ids, path.name)      # أرشيف الأوليات: الصور ← الأمر الذي صدر بها
         self.session.push("file", name=path.name, url="/api/file/" + quote(path.name),
                           kind=kind, person=person,
                           size=path.stat().st_size if path.exists() else 0)
@@ -613,6 +713,8 @@ class Handler(BaseHTTPRequestHandler):
     def _body(self):
         try:
             n = int(self.headers.get("Content-Length") or 0)
+            if n > 64 * 1024 * 1024:          # الصور: حتى 6 × 8 MB بعد base64
+                return {}
             return json.loads(self.rfile.read(n).decode("utf-8") or "{}")
         except Exception:
             return {}
@@ -628,12 +730,66 @@ class Handler(BaseHTTPRequestHandler):
         ctype = MIME.get(target.suffix.lower()) or mimetypes.guess_type(str(target))[0] or "application/octet-stream"
         self._send(200, data, ctype)
 
+    # ---- الموبايل: من خارج الحاسبة رمز الربط + مسارات صفحة الكاميرا فقط ----
+    def _remote(self):
+        return self.client_address[0] not in LOCAL_IPS
+
+    def _phone_ok(self, u, path, post):
+        """True إذا يُسمح بالطلب. الطلب المحلي مسموح دائماً."""
+        if not self._remote():
+            return True
+        given = (parse_qs(u.query).get("k") or [""])[0]
+        if not given:
+            c = SimpleCookie()
+            try:
+                c.load(self.headers.get("Cookie") or "")
+            except Exception:
+                pass
+            given = c["lo_k"].value if "lo_k" in c else ""
+        if not given or not hmac.compare_digest(given, phone_token()):
+            self._send(403, "امسح رمز QR من صفحة النظام على الحاسبة (زر «ربط الموبايل»).".encode("utf-8"),
+                       "text/plain; charset=utf-8")
+            return False
+        allowed = path in PHONE_POST if post else (path in PHONE_GET or path.startswith(PHONE_GET_PREFIX))
+        if not allowed:
+            self._send(403, b"forbidden", "text/plain; charset=utf-8")
+            return False
+        return True
+
+    def _phone_page(self, u):
+        data = (WEB / "m.html").read_bytes()
+        k = (parse_qs(u.query).get("k") or [""])[0]
+        headers = {}
+        if k:          # الرابط من QR يحمل الرمز: يُحفظ ككوكي فلا يظهر بعدها
+            headers["Set-Cookie"] = f"lo_k={k}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Strict"
+        self._send(200, data, MIME[".html"], headers)
+
     # ---- GET ----
     def do_GET(self):
         u = urlparse(self.path)
         path = unquote(u.path)
+        if not self._phone_ok(u, path, post=False):
+            return
         if path in ("/", "/index.html"):
             return self._static("index.html")
+        if path == "/m":
+            return self._phone_page(u)
+        if path == "/api/phone":                    # بيانات رمز QR لربط الموبايل (من الحاسبة فقط)
+            ip = lan_ip()
+            on_lan = SERVER["host"] in ("0.0.0.0", "")
+            url = f"http://{ip}:{SERVER['port']}/m?k={phone_token()}" if ip and on_lan else ""
+            return self._json({"ok": bool(url), "url": url, "ip": ip, "on_lan": on_lan,
+                               "error": "" if url else ("الخادم لا يستمع على الشبكة (شغّله بلا --host 127.0.0.1)."
+                                                         if not on_lan else "الحاسبة غير متصلة بشبكة واي فاي.")})
+        if path.startswith("/api/photo/"):          # /api/photo/<الدفعة>/<n>.jpg
+            parts = path[len("/api/photo/"):].split("/")
+            try:
+                p = PH.image_path(parts[0], int(parts[1].split(".")[0])) if len(parts) == 2 else None
+            except (ValueError, IndexError):
+                p = None
+            if not p:
+                return self._send(404, b"not found", "text/plain; charset=utf-8")
+            return self._send(200, p.read_bytes(), "image/jpeg")
         if path.startswith("/static/"):
             return self._static(path[len("/static/"):])
         if path == "/api/events":
@@ -688,9 +844,26 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         path = unquote(u.path)
+        if not self._phone_ok(u, path, post=True):
+            return
         if path == "/api/transcribe":                # جسم الطلب ملف صوت (ليس JSON)
             return self._transcribe()
         data = self._body()
+        if path == "/api/photos":                    # {images: [JPEG base64 أو data URL], source: phone|pc}
+            images = []
+            for s in (data.get("images") or [])[:PH.MAX_IMAGES]:
+                try:
+                    b = base64.b64decode(str(s).split(",", 1)[-1], validate=False)
+                except (ValueError, TypeError):
+                    b = b""
+                if not b.startswith(b"\xff\xd8") or len(b) > MAX_PHOTO_BYTES:
+                    return self._json({"ok": False, "error": "الصورة غير صالحة (JPEG فقط، حتى 8 MB)."}, 400)
+                images.append(b)
+            if not images:
+                return self._json({"ok": False, "error": "لا توجد صور."}, 400)
+            source = "phone" if self._remote() else (str(data.get("source") or "pc")[:10])
+            bid = start_photos(MANAGER.current(), images, source)
+            return self._json({"ok": True, "id": bid, "count": len(images)})
         if path == "/api/tts/voice":               # تبديل صوت القراءة (يُحفظ في settings.json، بلا إعادة تشغيل)
             if NARRATOR is None:
                 return self._json({"ok": False, "error": "القراءة الصوتية معطّلة"}, 503)
@@ -835,13 +1008,17 @@ class ExclusiveServer(ThreadingHTTPServer):
 
 def main():
     ap = argparse.ArgumentParser(description="واجهة ويب محلية لنظام الأوامر والإجازات")
-    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--host", default=None,
+                    help="الافتراضي 0.0.0.0 (لربط الموبايل) إلا إذا phone_link=false في settings.json؛ 127.0.0.1 = هذه الحاسبة فقط")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--no-browser", action="store_true", help="لا تفتح المتصفح تلقائياً")
     ap.add_argument("--model", default=str(WHISPER_DEFAULT), help="مسار موديل faster-whisper للتعرف على الصوت")
     ap.add_argument("--no-whisper", action="store_true", help="بدون تعرف محلي (يستعمل تعرف المتصفح)")
     ap.add_argument("--no-tts", action="store_true", help="بدون صوت Piper (يستعمل صوت المتصفح)")
     a = ap.parse_args()
+    if a.host is None:
+        a.host = "0.0.0.0" if PH.settings().get("phone_link", True) else "127.0.0.1"
+    SERVER.update(host=a.host, port=a.port)
     url = f"http://{'127.0.0.1' if a.host in ('0.0.0.0', '') else a.host}:{a.port}/"
     try:
         httpd = ExclusiveServer((a.host, a.port), Handler)      # قبل تحميل الصوت: لا داعي لتحميله إذا الخادم شغّال أصلاً
@@ -868,6 +1045,8 @@ def main():
     print("=" * 58)
     print("  Leave / Orders Web UI")
     print("  " + url)
+    if a.host in ("0.0.0.0", ""):
+        print("  Phone: press 'Link phone' in the page and scan the QR code")
     print("  Ctrl+C to stop")
     print("=" * 58, flush=True)
     if not a.no_browser:

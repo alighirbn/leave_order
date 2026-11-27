@@ -1,0 +1,406 @@
+# -*- coding: utf-8 -*-
+"""صور الأوليات (طلب المستخدم 2026-11-27): الكتاب الوارد يُصوَّر بكاميرا الموبايل (أو يُرفع من الحاسبة)، فيُحفظ في
+أرشيف الأوليات (orders/awliyat/<الدفعة>/) ويُقرأ: Gemini (مفتاح gemini_key.txt، الأدق ويقرأ خط اليد) وإلا قارئ ويندوز
+المدمج بلا إنترنت (المطبوع فقط). القراءة تُفحص بقواعد (تسلسل العدد، بُعد التاريخ، تاريخ الزاوية مقابل التوقيع)
+لأن النموذج لا يؤشّر كل أخطائه، ثم تصير «اقتراحات» بصيغة يفهمها محلّل كل سؤال (suggestions)، فمنطق الحوار لا يتغير.
+تجربة 2026-11-27 على 4 صور: Gemini خط اليد 6/8 (الخطآن يكشفهما validate)، وويندوز 0/8 والمطبوع جيد."""
+import base64, json, re, subprocess, tempfile, threading, urllib.error, urllib.request
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from core.paths import OUTPUT, ROOT, SETTINGS_FILE
+from core.parsers import FAR_YEARS
+
+PHOTOS = OUTPUT / "awliyat"
+KEY_FILE = ROOT / "gemini_key.txt"
+OCR_PS = Path(__file__).with_name("ocr_windows.ps1")
+ID_RE = re.compile(r"^\d{8}_\d{6}_\d{3}$")
+MAX_IMAGES = 6
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
+DEFAULT_MODELS = ["gemini-flash-lite-latest", "gemini-3.8-flash"]   # الأخف أولاً: 4–6 ث (الأقوى كان مزدحماً: 143 ث و503)
+REF_KEYS = ("prev_ref", "letter_ref", "st_ref", "decision_ref")
+NAME_KEYS = ("person", "name", "deputy")
+LABELS = {"letter_number": "العدد", "letter_serial": "العدد", "letter_date": "تاريخ الكتاب", "subject": "الموضوع",
+          "prev_order": "الأمر السابق", "prev_order.date": "تاريخ الأمر السابق", "prev_order.number": "رقم الأمر السابق",
+          "people": "الأسماء", "release.date": "تاريخ الانفكاك", "start.date": "تاريخ المباشرة",
+          "signature_date": "تاريخ التوقيع"}
+_LOCK = threading.Lock()
+
+PROMPT = """الصور التالية لكتاب رسمي عراقي واحد (أمر إداري أو كتاب) — قد تكون صفحاته أو أجزاء منه.
+بعض الأجزاء مطبوعة وبعضها بخط اليد (خصوصاً تسلسل العدد والتاريخ في الزاوية العليا، والهوامش).
+استخرج الحقول التالية واكتب الأرقام بالأرقام الغربية. أرجع JSON فقط:
+{
+ "letter_number": "العدد كاملاً كما في الزاوية مثل 19/1/1286",
+ "letter_serial": "التسلسل المكتوب باليد فقط",
+ "letter_date": "DD/MM/YYYY تاريخ الزاوية العليا",
+ "signature_date": "DD/MM/YYYY التاريخ تحت التوقيع",
+ "subject": "الموضوع بعد م/",
+ "signer_title": "صفة الموقّع",
+ "prev_order": {"number": "", "date": "DD/MM/YYYY", "content": "المضمون بين القوسين"},
+ "people": [{"name": "", "description": ""}],
+ "release": {"date": "DD/MM/YYYY", "from": ""},
+ "start": {"date": "DD/MM/YYYY", "place": ""},
+ "handwritten_notes": "أي نص آخر بخط اليد غير التوقيع",
+ "uncertain": ["الحقول التي لست متأكداً منها"]
+}
+اترك الحقل فارغاً "" إذا لم يوجد. لا تخمّن ما لا تراه."""
+
+
+# ---------------- الإعدادات والتخزين ----------------
+def settings():
+    try:
+        return json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def gemini_key():
+    try:
+        return KEY_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def batch_dir(bid, root=None):
+    if not ID_RE.match(str(bid or "")):
+        raise ValueError("رقم دفعة غير صالح")
+    return (root or PHOTOS) / bid
+
+
+def new_batch(images, source="", root=None):
+    """images: قائمة bytes (JPEG). يرجع رقم الدفعة."""
+    images = [b for b in images if b][:MAX_IMAGES]
+    if not images:
+        raise ValueError("لا توجد صور")
+    with _LOCK:
+        now = datetime.now()
+        bid = f"{now:%Y%m%d_%H%M%S}_{now.microsecond // 1000:03d}"
+        d = batch_dir(bid, root)
+        while d.exists():                                  # دفعتان بنفس الجزء من الثانية
+            now += timedelta(milliseconds=1)
+            bid = f"{now:%Y%m%d_%H%M%S}_{now.microsecond // 1000:03d}"
+            d = batch_dir(bid, root)
+        d.mkdir(parents=True)
+    for i, b in enumerate(images, 1):
+        (d / f"p{i}.jpg").write_bytes(b)
+    _write(d / "meta.json", {"id": bid, "created": f"{now:%Y-%m-%d %H:%M}", "count": len(images),
+                             "source": source, "orders": []})
+    return bid
+
+
+def image_path(bid, n, root=None):
+    p = batch_dir(bid, root) / f"p{int(n)}.jpg"
+    return p if p.is_file() else None
+
+
+def images_of(bid, root=None):
+    d = batch_dir(bid, root)
+    return sorted(d.glob("p*.jpg"), key=lambda p: int(p.stem[1:]))
+
+
+def link_order(bids, order_file, root=None):
+    """يسجّل في كل دفعة اسم الأمر الذي صدر بناءً عليها (أرشيف الأوليات ← الأمر)."""
+    for bid in bids or []:
+        try:
+            m = batch_dir(bid, root) / "meta.json"
+            meta = json.loads(m.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            continue
+        if order_file not in meta.setdefault("orders", []):
+            meta["orders"].append(order_file)
+            _write(m, meta)
+
+
+def _write(path, obj):
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+# ---------------- القراءة ----------------
+def read_batch(bid, root=None, today=None):
+    """يقرأ الدفعة (Gemini ثم ويندوز) ويفحصها، ويحفظ reading.json. يرجع القراءة."""
+    paths = images_of(bid, root)
+    out = {"id": bid, "source": "", "fields": {}, "error": ""}
+    key = gemini_key()
+    if key:
+        try:
+            out["fields"], out["model"] = gemini_read(paths, key)
+            out["source"] = "gemini"
+        except Exception as e:                       # بلا إنترنت، أو مزدحم، أو المفتاح مرفوض
+            out["error"] = f"Gemini: {e}"
+    if not out["source"]:
+        try:
+            out["fields"] = extract_from_text(windows_lines(paths))
+            out["source"] = "windows"
+        except Exception as e:
+            out["error"] = (out["error"] + " | " if out["error"] else "") + f"Windows: {e}"
+    out["fields"] = clean_fields(out["fields"])
+    out["warnings"] = validate(out["fields"], history(exclude=bid, root=root), today or date.today())
+    _write(batch_dir(bid, root) / "reading.json", out)
+    return out
+
+
+def gemini_read(paths, key, models=None, timeout=60):
+    parts = [{"text": PROMPT}]
+    for p in paths:
+        parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(p.read_bytes()).decode()}})
+    body = json.dumps({"contents": [{"parts": parts}],
+                       "generationConfig": {"responseMimeType": "application/json", "temperature": 0}}).encode()
+    last = None
+    for model in models or settings().get("gemini_models") or DEFAULT_MODELS:
+        req = urllib.request.Request(GEMINI_URL.format(model), data=body,
+                                     headers={"x-goog-api-key": key, "Content-Type": "application/json"})
+        try:
+            d = json.load(urllib.request.urlopen(req, timeout=timeout))
+            text = d["candidates"][0]["content"]["parts"][-1]["text"]
+            return json.loads(text), model
+        except urllib.error.HTTPError as e:
+            last = f"{model} HTTP {e.code}"
+        except Exception as e:
+            last = f"{model} {type(e).__name__}"
+    raise RuntimeError(last or "لا نموذج")
+
+
+def windows_lines(paths):
+    """قارئ ويندوز المدمج (بلا إنترنت). يرجع الأسطر بترتيب كلمات صحيح."""
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "ocr.json"
+        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(OCR_PS),
+                            "-Out", str(out), *[str(Path(p).resolve()) for p in paths]],   # WinRT يحتاج مساراً كاملاً
+                           capture_output=True, timeout=120,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if r.returncode != 0 or not out.exists():
+            err = (r.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+            raise RuntimeError(err[0] if err else f"exit {r.returncode}")
+        items = json.loads(out.read_text(encoding="utf-8-sig") or "[]")
+    lines = []
+    for it in items if isinstance(items, list) else [items]:
+        for l in it.get("lines") or []:
+            lines.append(" ".join(reversed(str(l).split())))     # ويندوز يرجع كلمات السطر العربي معكوسة
+    return lines
+
+
+# ---------------- استخراج الحقول من نص ويندوز ----------------
+_D = r"\d{1,4}\s*/\s*\d{1,2}\s*/\s*\d{1,4}"
+_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+
+
+def digits(s):
+    """الأرقام الهندية ← العربية فقط، بلا مسّ الإملاء (norm يحوّل «ة» إلى «ه» فيغيّر الأسماء المعروضة)."""
+    return str(s or "").translate(_DIGITS)
+
+
+def fix_date(s):
+    """«2026/11/12» (ترتيب العرض من اليمين) أو «12/11/2026» ← «12/11/2026». غير الصالح ← ""."""
+    nums = re.findall(r"\d+", digits(s))
+    if len(nums) != 3:
+        return ""
+    if len(nums[0]) == 4:
+        nums.reverse()
+    d, m, y = (int(x) for x in nums)
+    if y < 100:
+        y += 2000
+    try:
+        date(y, m, d)
+    except ValueError:
+        return ""
+    return f"{d}/{m}/{y}"
+
+
+def extract_from_text(lines):
+    text = "\n".join(digits(l) for l in lines)
+    f = {}
+    m = re.search(r"(?:^|\n)\s*م\s*/\s*([^\n]+)", text)
+    if m:
+        f["subject"] = m.group(1).strip(" .:-")
+    m = re.search(r"المرقم\s*\(?\s*([\d/]+)\s*(?:في|فى)\s*(" + _D + ")", text)
+    if m:
+        f["prev_order"] = {"number": m.group(1).strip("/"), "date": fix_date(m.group(2))}
+        c = re.search(r"المتضمن\s*\(([^)]+)\)", text[m.end():])
+        if c:
+            f["prev_order"]["content"] = c.group(1).strip()
+    names = re.findall(r"(?:لل|ال)سيد[ةه]?\s*\(([^()\n]{5,40})\)", text)
+    if names:
+        f["people"] = [{"name": n.strip()} for n in dict.fromkeys(names)]
+    for key, word in (("release", r"انفك"), ("start", r"باشر")):
+        m = re.search(word + r"[^\n]*?(" + _D + ")", text)
+        if m:
+            f[key] = {"date": fix_date(m.group(1))}
+    m = re.search(r"باشر[^\n]*?في\s+((?:مدرس[ةه]|مركز)\s*\([^)]+\))", text)
+    if m:
+        f.setdefault("start", {})["place"] = m.group(1)
+    # ويندوز يعطي التاريخ بترتيب العرض، فاليوم والشهر ينقلبان إذا كلاهما ≤ 12: نختار الأقرب لتاريخ الأمر السابق واليوم
+    # (لا نقارن الانفكاك بالمباشرة: كلاهما قد يكون مقلوباً)
+    anchors = [a for a in (_as_date((f.get("prev_order") or {}).get("date", "")), date.today()) if a]
+    for k in ("release", "start"):
+        v = f.get(k) or {}
+        d = _as_date(v.get("date", ""))
+        if d and d.day <= 12 and d.day != d.month:
+            try:
+                swapped = date(d.year, d.day, d.month)
+            except ValueError:
+                continue
+            if min(abs((swapped - a).days) for a in anchors) < min(abs((d - a).days) for a in anchors):
+                v["date"] = f"{swapped.day}/{swapped.month}/{swapped.year}"
+    for v in f.values():
+        if isinstance(v, dict) and v.get("content"):
+            v["content"] = " ".join(v["content"].split())
+    return f
+
+
+def clean_fields(f):
+    """توحيد قراءة أي مصدر: التواريخ d/m/yyyy، والحقول الناقصة فارغة."""
+    f = dict(f or {})
+    for k in ("letter_date", "signature_date"):
+        f[k] = fix_date(f.get(k, ""))
+    for k in ("prev_order", "release", "start"):
+        v = f.get(k) if isinstance(f.get(k), dict) else {}
+        if v.get("date"):
+            v["date"] = fix_date(v["date"])
+        f[k] = v
+    f["people"] = [p for p in (f.get("people") or []) if isinstance(p, dict) and (p.get("name") or "").strip()]
+    for k in ("letter_number", "letter_serial", "subject", "signer_title", "handwritten_notes"):
+        f[k] = str(f.get(k) or "").strip()
+    if not f["letter_serial"] and f["letter_number"]:
+        f["letter_serial"] = f["letter_number"].rstrip("/").split("/")[-1]
+    f["uncertain"] = [str(u) for u in (f.get("uncertain") or [])]
+    return f
+
+
+# ---------------- الفحص بالقواعد ----------------
+def _as_date(s):
+    try:
+        d, m, y = (int(x) for x in s.split("/"))
+        return date(y, m, d)
+    except (ValueError, AttributeError):
+        return None
+
+
+def prefix_of(number):
+    parts = [p for p in re.split(r"\s*/\s*", digits(number)) if p]
+    return "/".join(parts[:-1])
+
+
+def history(exclude="", root=None, days=120):
+    """[(البادئة, التسلسل, التاريخ)] من قراءات الدفعات السابقة (لفحص تسلسل العدد)."""
+    out, base = [], root or PHOTOS
+    cut = date.today() - timedelta(days=days)
+    for r in sorted(base.glob("*/reading.json")) if base.exists() else []:
+        if r.parent.name == exclude:
+            continue
+        try:
+            f = json.loads(r.read_text(encoding="utf-8")).get("fields") or {}
+        except (ValueError, OSError):
+            continue
+        d = _as_date(f.get("letter_date", ""))
+        s = re.sub(r"\D", "", digits(f.get("letter_serial", "")))
+        if s and (d is None or d >= cut):
+            out.append((prefix_of(f.get("letter_number", "")), int(s), d))
+    return out
+
+
+def validate(f, hist, today):
+    """تحذيرات بالعربي: [{field, text}]. النموذج لم يؤشّر خطأيه في التجربة (2020 بدل 2026، و130 بدل 1300)."""
+    w = []
+    add = lambda field, text: w.append({"field": field, "text": text})
+    d = _as_date(f.get("letter_date", ""))
+    if d:
+        if abs(d.year - today.year) >= FAR_YEARS:
+            add("letter_date", f"تاريخ الكتاب {f['letter_date']} بعيد عن اليوم.")
+        elif d > today + timedelta(days=3):
+            add("letter_date", f"تاريخ الكتاب {f['letter_date']} بعد اليوم.")
+    sd = _as_date(f.get("signature_date", ""))
+    if d and sd and d != sd:
+        add("letter_date", f"تاريخ الزاوية ({f['letter_date']}) يختلف عن تاريخ التوقيع ({f['signature_date']}).")
+    serial = re.sub(r"\D", "", digits(f.get("letter_serial", "")))
+    if serial:
+        pre = prefix_of(f.get("letter_number", ""))
+        same = [s for p, s, _ in hist if p == pre]
+        if same:
+            last = max(same)
+            if int(serial) < last - 300 or int(serial) > last + 1000:
+                add("letter_number", f"العدد {serial} بعيد عن تسلسل الأعداد السابقة (آخرها {last}).")
+    for u in f.get("uncertain") or []:
+        add(u, f"غير متأكد من قراءة: {LABELS.get(u, u)}.")
+    return w
+
+
+# ---------------- الاقتراحات لكل سؤال ----------------
+def ref_text(number, d, own_prefix=None):
+    """«1286 في 12/11/2026» بصيغة يفهمها parse_ref. كتب القسم نفسه (19/1/…) تُذكر بالتسلسل فقط، كما في النماذج."""
+    number = digits(number).strip(" /")
+    if not number:
+        return ""
+    own = own_prefix if own_prefix is not None else settings().get("own_ref_prefix", "19/1")
+    pre = prefix_of(number)
+    if own and pre and re.sub(r"\s", "", pre) == re.sub(r"\s", "", digits(own)):
+        number = number.rstrip("/").split("/")[-1].strip()
+    return f"{number} في {d}" if d else number
+
+
+def place_text(s):
+    """«مدرسة (الرحيق للتعليم المسرع)» ← «الرحيق للتعليم المسرع» (اسم المكان كما يُحفظ). غير المدرسة/المركز ← ""."""
+    s = digits(s)
+    m = re.match(r"^\s*(?:مدرس[ةه]|مركز)\s*\(?([^()]+)\)?\s*$", s)
+    return m.group(1).strip() if m else ""
+
+
+def suggestions(key, reading, own_prefix=None):
+    """[{label, value}] لسؤال الحقل key من قراءة الصورة. value نص يفهمه محلّل السؤال كأنه قيل."""
+    if not reading or not key:
+        return []
+    f = reading.get("fields") or {}
+    warned = {x.get("field") for x in reading.get("warnings") or []}
+    mark = lambda fields: " ⚠" if warned & set(fields) else ""
+    out = []
+    def add(label, value):
+        if value and value not in [o["value"] for o in out]:
+            out.append({"label": "📷 " + label, "value": value})
+    if key in REF_KEYS:
+        own = ref_text(f.get("letter_number") or f.get("letter_serial"), f.get("letter_date"), own_prefix)
+        add(f"الكتاب المصوَّر: {own}" + mark(("letter_number", "letter_serial", "letter_date")), own)
+        po = f.get("prev_order") or {}
+        prev = ref_text(po.get("number"), po.get("date"), own_prefix)
+        add(f"المستند إليه: {prev}" + mark(("prev_order", "prev_order.date", "prev_order.number")), prev)
+    elif key in NAME_KEYS:
+        for p in f.get("people") or []:
+            add(p["name"].strip(), p["name"].strip())
+    elif key == "prev_content":
+        add(f.get("subject", ""), f.get("subject", ""))
+        add((f.get("prev_order") or {}).get("content", ""), (f.get("prev_order") or {}).get("content", ""))
+    elif key == "rel_date":
+        d = (f.get("release") or {}).get("date")
+        add(f"تاريخ الانفكاك: {d}" + mark(("release.date",)), d)
+    elif key == "start_date":
+        d = (f.get("start") or {}).get("date")
+        add(f"تاريخ المباشرة: {d}" + mark(("start.date",)), d)
+    elif key in ("to_place", "work_place"):
+        p = place_text((f.get("start") or {}).get("place"))
+        add(p, p)
+    elif key == "from_place":
+        p = place_text((f.get("release") or {}).get("from"))
+        add(p, p)
+    return out
+
+
+def summary(reading):
+    """أسطر قصيرة لبطاقة الصورة في المحادثة."""
+    f = reading.get("fields") or {}
+    rows = []
+    num = f.get("letter_number") or f.get("letter_serial")
+    if num or f.get("letter_date"):
+        rows.append(("العدد والتاريخ", " في ".join(x for x in (num, f.get("letter_date")) if x)))
+    if f.get("subject"):
+        rows.append(("الموضوع", f["subject"]))
+    po = f.get("prev_order") or {}
+    if po.get("number"):
+        rows.append(("بناءً على", " في ".join(x for x in (po["number"], po.get("date")) if x)
+                     + (f" ({po['content']})" if po.get("content") else "")))
+    if f.get("people"):
+        rows.append(("الأسماء", "، ".join(p["name"] for p in f["people"])))
+    for k, lab in (("release", "الانفكاك"), ("start", "المباشرة")):
+        v = f.get(k) or {}
+        if v.get("date") or v.get("place"):
+            rows.append((lab, " ".join(x for x in (v.get("date"), v.get("place") or v.get("from")) if x)))
+    if f.get("handwritten_notes"):
+        rows.append(("بخط اليد", f["handwritten_notes"]))
+    return [{"label": a, "value": b} for a, b in rows]

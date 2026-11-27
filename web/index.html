@@ -54,6 +54,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M21 20H3"/></svg>
         الإحصائية
       </button>
+      <button class="nav-btn" id="openPhone" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+        ربط الموبايل
+      </button>
     </nav>
 
     <div class="side-block">
@@ -133,6 +137,10 @@
             <rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v4M8 22h8"/>
           </svg>
         </button>
+        <button type="button" class="icon-btn" id="attachBtn" title="إرفاق صور الكتاب (الأوليات) — أو اسحب الصور إلى المحادثة" aria-label="إرفاق صور الكتاب">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5 12.6 20a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg>
+        </button>
+        <input id="attachInput" type="file" accept="image/*" multiple hidden>
         <input id="input" type="text" placeholder="اكتب ردك هنا…" autocomplete="off" autocapitalize="off" spellcheck="false">
         <button type="submit" class="send" id="sendBtn" aria-label="إرسال">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4 9.5 14.5"/><path d="M20 4 14 20l-4.5-5.5L4 10z"/></svg>
@@ -377,6 +385,22 @@
 </div>
 
 <div class="toast" id="toast" role="status"></div>
+<div class="panel phone-panel" id="phonePanel" hidden role="dialog" aria-modal="true" aria-labelledby="phoneTitle">
+  <div class="phone-box">
+    <h2 id="phoneTitle">ربط الموبايل ككاميرا</h2>
+    <div class="phone-qr" id="phoneQr"></div>
+    <ol class="phone-steps">
+      <li>الموبايل والحاسبة على <b>نفس الواي فاي</b>.</li>
+      <li>افتح كاميرا الموبايل ووجّهها على الرمز، ثم افتح الرابط.</li>
+      <li>صوّر الكتاب واضغط «إرسال للقراءة»: تظهر قيمه هنا كأزرار «📷» على السؤال المناسب.</li>
+    </ol>
+    <p class="phone-url" id="phoneUrl" dir="ltr"></p>
+    <p class="phone-err" id="phoneErr" hidden></p>
+    <button class="btn primary" type="button" id="phoneClose">إغلاق</button>
+  </div>
+</div>
+
+<script src="/static/vendor/qrcode.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/manage.js"></script>
 </body>
