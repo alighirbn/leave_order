@@ -17,20 +17,57 @@
     $("#dot").className = "dot " + (cls || "");
   }
 
+  let toastTimer = 0;
+  function toast(text) {
+    const t = $("#toast");
+    t.textContent = text;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("show"), 3200);
+  }
+
+  const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
+
+  // الشاشة تبقى مضاءة ما دامت الصفحة ظاهرة (الموبايل بيدك أثناء الأمر)
+  let wake = null;
+  async function keepAwake() {
+    try { if ("wakeLock" in navigator && !document.hidden) wake = await navigator.wakeLock.request("screen"); } catch {}
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) keepAwake(); });
+  keepAwake();
+
   /* ---------------- السؤال الحالي ---------------- */
+  // الخيارات: قيم «📷» من صورة الكتاب أولاً وبعرض كامل، والمرقّمة بشارة رقمها، وعمودان إذا كانت قصيرة
   function showQuestion(text, options) {
     const q = $("#question");
-    q.textContent = text || "";
+    q.textContent = text || "بانتظار سؤال من الحاسبة…";
     q.classList.toggle("wait", !text);
     const box = $("#opts");
     box.innerHTML = "";
-    (options || []).forEach((o) => {
-      const b = el("button", String(o.label || "").startsWith("📷") ? "photo" : "", o.label || o.value);
+    const list = [...(options || [])].sort((a, b) =>
+      (String(b.label || "").startsWith("📷") ? 1 : 0) - (String(a.label || "").startsWith("📷") ? 1 : 0));
+    const longest = Math.max(0, ...list.map((o) => String(o.label || o.value).length));
+    box.classList.toggle("one", list.length <= 3 || longest > 24);
+    list.forEach((o) => {
+      const label = String(o.label || o.value);
+      const b = el("button", "opt");
       b.type = "button";
-      b.addEventListener("click", () => send(String(o.value)));
+      if (label.startsWith("📷")) b.classList.add("photo", "wide");
+      else if (label.length > 26) b.classList.add("wide");
+      if (/^(إلغاء|الغاء)$/.test(label)) b.classList.add("danger");
+      if (/^\d+$/.test(String(o.value)) && String(o.value) !== label) b.appendChild(el("span", "n", String(o.value)));
+      b.appendChild(el("span", null, label));
+      b.addEventListener("click", () => { buzz(15); send(String(o.value)); });
       box.appendChild(b);
     });
     refresh();
+  }
+
+  function showAnswer(text) {
+    const a = $("#lastAnswer");
+    a.hidden = !text;
+    a.innerHTML = "";
+    if (text) a.append(document.createTextNode("جوابك: "), el("b", null, text));
   }
 
   function setAwaiting(on) {
@@ -59,11 +96,12 @@
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.ok === false) throw new Error(d.error || "تعذر الإرسال");
       $("#input").value = "";
+      $("#input").blur();                  // يسد الكيبورد فيظهر السؤال الجاي
       $("#question").classList.add("wait");
     } catch (e) {
       state.awaiting = true;
       refresh();
-      alert(e.message);
+      toast(e.message);
     }
   }
 
@@ -80,16 +118,23 @@
   window.addEventListener("online", () => { googleDown = false; });
   window.addEventListener("offline", () => { googleDown = true; });
 
+  // سطر الحالة فوق زر المايك: ماذا يحدث الآن، أو سبب عدم سماع الكلام
   function micNote(text) {
-    const n = $("#micNote");
+    const n = $("#micState");
     n.textContent = text || "";
-    n.hidden = !text;
+    n.className = "mic-state" + (text ? " err" : "");
   }
 
   function micUi(on, label) {
     const b = $("#micBtn");
-    b.classList.toggle("rec", on);
-    b.textContent = on ? (label || "🔴 أستمع… اضغط للإيقاف") : "🎤 اضغط وتكلّم";
+    const busy = on && /⏳/.test(label || "");
+    b.classList.toggle("rec", on && !busy);
+    b.classList.toggle("busy", busy);
+    b.textContent = busy ? "⏳" : on ? "■" : "🎤";
+    b.setAttribute("aria-label", on ? "إيقاف الاستماع" : "اضغط وتكلّم");
+    const s = $("#micState");
+    if (on) { s.textContent = (label || "أستمع…").replace(/^[🔴⏳]\s*/u, ""); s.className = "mic-state rec"; buzz(25); }
+    else if (s.classList.contains("rec")) { s.textContent = ""; s.className = "mic-state"; }
     refresh();
   }
 
@@ -131,7 +176,7 @@
     r.continuous = false;
     r.maxAlternatives = 1;
     mic = { stop: () => { try { r.stop(); } catch {} }, abort: () => { done = true; try { r.abort(); } catch {} } };
-    micUi(true, "🔴 أستمع (Google)… اضغط للإيقاف");
+    micUi(true, "أستمع… تكلّم الآن (Google)");
     r.onresult = (e) => {
       if (done || state.qid !== myQ) return;
       let text = "", final = false;
@@ -140,6 +185,7 @@
         if (e.results[i].isFinal) final = true;
       }
       $("#input").value = text.trim();
+      if (text.trim()) $("#micState").textContent = "«" + text.trim() + "»";
       if (final) {
         done = true;
         try { r.stop(); } catch {}
@@ -233,7 +279,7 @@
                  abort: () => { discard = true; try { recorder.stop(); } catch {} } };
     mic = me;
     recorder.start(250);
-    micUi(true, "🔴 أستمع… يتوقف وحده لما تسكت");
+    micUi(true, "أستمع… يتوقف وحده لما تسكت");
   }
 
   /* ---------------- الكاميرا ---------------- */
@@ -261,28 +307,40 @@
   async function addFiles(files) {
     for (const f of files) {
       if (!f.type.startsWith("image/")) continue;
-      if (state.pending.length >= 6) { alert("حتى 6 صور للكتاب الواحد."); break; }
+      if (state.pending.length >= 6) { toast("حتى 6 صور للكتاب الواحد."); break; }
       try {
         state.pending.push(await shrink(f));
       } catch {
-        alert("تعذر فتح الصورة.");
+        toast("تعذر فتح الصورة.");
       }
     }
     drawPending();
+    if (state.pending.length) $("#tray").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
+  // صور الكتاب قبل الإرسال: كل صورة بزر حذف، و«＋ صورة» لصفحة أخرى من نفس الكتاب
   function drawPending() {
     const t = $("#thumbs");
     t.innerHTML = "";
-    state.pending.forEach((u) => { const i = el("img"); i.src = u; i.alt = "صورة"; t.appendChild(i); });
+    state.pending.forEach((u, i) => {
+      const box = el("div", "thumb");
+      const img = el("img");
+      img.src = u;
+      img.alt = `صورة ${i + 1}`;
+      const x = el("button", null, "✕");
+      x.type = "button";
+      x.setAttribute("aria-label", `حذف الصورة ${i + 1}`);
+      x.addEventListener("click", () => { state.pending.splice(i, 1); drawPending(); });
+      box.append(img, x);
+      t.appendChild(box);
+    });
     const n = state.pending.length;
-    $("#uploadBtn").hidden = !n;
-    $("#clearBtn").hidden = !n;
-    $("#uploadBtn").textContent = `إرسال للقراءة (${n} ${n === 1 ? "صورة" : n === 2 ? "صورتان" : "صور"})`;
-    $("#camBtn").textContent = n ? "📷 صورة أخرى لنفس الكتاب" : "📷 صوّر الكتاب";
+    $("#tray").hidden = !n;
+    $("#uploadBtn").textContent = `إرسال للقراءة (${n === 1 ? "صورة" : n === 2 ? "صورتان" : n + " صور"})`;
   }
 
   $("#camBtn").addEventListener("click", () => $("#camInput").click());
+  $("#addPhotoBtn").addEventListener("click", () => $("#camInput").click());
   $("#galleryBtn").addEventListener("click", () => $("#galleryInput").click());
   $("#camInput").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
   $("#galleryInput").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
@@ -298,8 +356,9 @@
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.ok === false) throw new Error(d.error || "تعذر الإرسال");
       state.pending = [];
+      buzz(20);
     } catch (e) {
-      alert(e.message);
+      toast(e.message);
     }
     btn.disabled = false;
     drawPending();
@@ -314,14 +373,14 @@
       $("#readings").prepend(card);
     }
     card.innerHTML = "";
-    const h = el("h3");
+    const h = el("h2");
     if (ev.status === "reading") {
-      h.append(el("span", "spin"), el("span", null, `جارٍ قراءة ${ev.count || ""} ${ev.count > 1 ? "صور" : "صورة"}…`));
+      h.append(el("span", "spin"), el("span", null, `جارٍ قراءة ${ev.count > 1 ? ev.count + " صور" : "الصورة"}…`));
       card.appendChild(h);
       return;
     }
     if (ev.status === "error") {
-      card.append(el("h3", null, "📷 صورة الكتاب"), el("div", "err", ev.error || "تعذرت القراءة"));
+      card.append(el("h2", null, "📷 صورة الكتاب"), el("div", "err", ev.error || "تعذرت القراءة"));
       return;
     }
     h.textContent = "📷 قراءة الكتاب" + (ev.via === "windows" ? " (بلا إنترنت)" : "");
@@ -339,7 +398,11 @@
     switch (ev.type) {
       case "say": micAbort(); showQuestion(ev.text, ev.options); break;
       case "await": setAwaiting(true); break;
-      case "user": state.answered = true; setAwaiting(false); break;
+      case "user":
+        state.answered = true;
+        if (!String(ev.text || "").startsWith("__")) showAnswer(ev.text);
+        setAwaiting(false);
+        break;
       case "preview": showQuestion("المعاينة معروضة على شاشة الحاسبة: " + (ev.title || ""), []); break;
       case "photo": photoCard(ev); break;
       case "ui": applyPcUi(ev); break;
@@ -347,7 +410,8 @@
       case "end": {
         state.ended = true;
         showQuestion("انتهت المحادثة.", []);
-        const b = el("button", "primary end-new", "＋ أمر جديد");
+        showAnswer("");
+        const b = el("button", "end-new", "＋ أمر جديد");
         b.type = "button";
         b.addEventListener("click", newOrder);
         $("#opts").appendChild(b);
@@ -387,7 +451,7 @@
       if (!r.ok || d.ok === false) throw new Error(d.error || "تعذر الإرسال");
       applyPcUi(d);
     } catch (e) {
-      alert(e.message);
+      toast(e.message);
     }
   }
 
@@ -405,7 +469,7 @@
       if (!r.ok || d.ok === false) throw new Error(d.error || "تعذر بدء أمر جديد");
       showQuestion("", []);
     } catch (e) {
-      alert(e.message);
+      toast(e.message);
     }
   }
   $("#newBtn").addEventListener("click", newOrder);
@@ -418,7 +482,7 @@
         const d = await r.json();
         if (state.started !== null && d.started !== state.started) {      // محادثة جديدة على الحاسبة
           state.since = 0; state.ended = false; state.cards = {}; state.answered = false;
-          showQuestion("", []);
+          showQuestion("", []); showAnswer("");
           loadPcUi();                    // المحادثة الجديدة بلا أحداث «ui»: الحالة من الخادم
           $("#readings").innerHTML = "";
           state.started = d.started;
