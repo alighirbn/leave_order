@@ -9,7 +9,7 @@
 say / listen / typed فقط. لذلك كل قواعد الفهم والتحقق وتوليد ملف الوورد
 تبقى كما هي، بلا تكرار.
 """
-import argparse, base64, hmac, io, json, mimetypes, os, queue, re, secrets, socket, sys, threading, time, traceback, webbrowser
+import argparse, base64, csv, hmac, io, json, mimetypes, os, queue, re, secrets, socket, sys, threading, time, traceback, webbrowser
 from datetime import date, datetime
 from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -106,6 +106,39 @@ def lan_ip():
     except OSError:
         pass
     return ""
+
+
+# ---- سجل الإدخال لمقارنة محرّكات التعرف على الصوت (طلب المستخدم 2026-11-27) ----
+# via: typed (كتابة بالحاسبة) | google | local (مايك الحاسبة) | phone (زر/كتابة بالموبايل) | pgoogle | plocal (مايك الموبايل)
+VOICE_LOG = ROOT / "logs" / "voice_inputs.csv"
+VOICE_LOG_LOCK = threading.Lock()
+ENGINE_LABEL = {"typed": "كتابة (الحاسبة)", "google": "Google (الحاسبة)", "local": "whisper (مايك الحاسبة)",
+                "phone": "زر/كتابة (الموبايل)", "pgoogle": "Google (الموبايل)", "plocal": "whisper (مايك الموبايل)"}
+
+
+def log_input(via, field, text, ms=None, path=None):
+    """سطر بنافذة الخادم + سطر CSV (يُفتح بـ Excel): الوقت، المحرك، حقل السؤال، زمن التعرف، النص كما وصل.
+    إشارات الواجهة (__person__) لا تُسجَّل."""
+    if str(text).startswith("__"):
+        return
+    try:
+        ms = max(0, min(int(ms), 600000)) if ms not in (None, "") else ""
+    except (TypeError, ValueError):
+        ms = ""
+    sys.stderr.write(f"[input:{via}] {field or '-'}{f' {ms / 1000:.1f}s' if ms != '' else ''} «{text}»\n")
+    path = path or VOICE_LOG
+    try:
+        with VOICE_LOG_LOCK:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            new = not path.exists()
+            with open(path, "a", encoding="utf-8-sig" if new else "utf-8", newline="") as f:
+                w = csv.writer(f)
+                if new:
+                    w.writerow(["الوقت", "المحرك", "الرمز", "الحقل", "زمن التعرف (ث)", "النص"])
+                w.writerow([f"{datetime.now():%Y-%m-%d %H:%M:%S}", ENGINE_LABEL.get(via, via), via, field or "",
+                            f"{ms / 1000:.1f}" if ms != "" else "", text])
+    except OSError:
+        pass          # السجل للمقارنة فقط: فشله لا يوقف الحوار
 
 
 def start_photos(session, images, source):
@@ -961,8 +994,9 @@ class Handler(BaseHTTPRequestHandler):
             if not text:
                 return self._json({"ok": False, "error": "النص فارغ"}, 400)
             via = str(data.get("via") or "typed")[:10]
-            sys.stderr.write(f"[input:{via}] «{text}»\n")     # النص كما وصل (لتشخيص أخطاء التعرف على الصوت)
-            ok = MANAGER.current().send(text)
+            session = MANAGER.current()
+            log_input(via, session.asking, text, data.get("ms"))   # النص كما وصل، بمحرّكه (لمقارنة التعرف على الصوت)
+            ok = session.send(text)
             return self._json({"ok": ok})
         if path == "/api/archive/delete":            # {name} لكتاب واحد، أو {all: true} لكل الأرشيف ← مجلد احتياطي
             from core import archive

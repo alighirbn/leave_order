@@ -84,7 +84,8 @@
     $("#micBtn").disabled = !on && !mic;
   }
 
-  async function send(text, via = "phone") {
+  // ms: زمن التعرف على الصوت (من ضغط المايك حتى النص)، يُسجَّل بالخادم لمقارنة المحرّكين
+  async function send(text, via = "phone", ms = null) {
     text = String(text || "").trim();
     if (!text || !state.awaiting) return;
     micAbort();
@@ -92,7 +93,7 @@
     refresh();
     try {
       const r = await fetch("/api/input", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, via }) });
+        body: JSON.stringify({ text, via, ms }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.ok === false) throw new Error(d.error || "تعذر الإرسال");
       $("#input").value = "";
@@ -117,6 +118,28 @@
   let lang = "ar-IQ";
   window.addEventListener("online", () => { googleDown = false; });
   window.addEventListener("offline", () => { googleDown = true; });
+
+  // محرك التعرف يختاره المستخدم (طلب 2026-11-27: Google بالموبايل أضعف من الحاسبة لأن أندرويد يستعمل نموذج الجهاز):
+  // google = خدمة أندرويد/Google، pc = تسجيل يحوّله whisper في الحاسبة مع تلميح السؤال الحالي
+  const store = {
+    get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  };
+  let engine = store.get("m.engine", "google") === "pc" ? "pc" : "google";
+
+  function drawEngine() {
+    document.querySelectorAll(".engine [data-engine]").forEach((b) => {
+      b.setAttribute("aria-checked", b.dataset.engine === engine ? "true" : "false");
+    });
+  }
+  document.querySelectorAll(".engine [data-engine]").forEach((b) => b.addEventListener("click", () => {
+    engine = b.dataset.engine;
+    store.set("m.engine", engine);
+    micAbort();
+    drawEngine();
+    toast(engine === "pc" ? "التعرف في الحاسبة (whisper)" : "التعرف بـ Google");
+  }));
+  drawEngine();
 
   // سطر الحالة فوق زر المايك: ماذا يحدث الآن، أو سبب عدم سماع الكلام
   function micNote(text) {
@@ -148,6 +171,7 @@
       return;
     }
     micNote("");
+    if (engine === "pc" && canRecord) return record();
     if (Recognition && navigator.onLine && !googleDown) return google();
     if (canRecord) return record();
     micNote("المتصفح لا يدعم المايك. استعمل كروم.");
@@ -170,6 +194,7 @@
   function google() {
     const r = new Recognition();
     const myQ = state.qid;
+    const t0 = performance.now();
     let done = false, toLocal = false;
     r.lang = lang;
     r.interimResults = true;
@@ -190,7 +215,7 @@
         done = true;
         try { r.stop(); } catch {}
         const v = $("#input").value;
-        if (v && state.awaiting && state.qid === myQ) send(v, "pgoogle");
+        if (v && state.awaiting && state.qid === myQ) send(v, "pgoogle", Math.round(performance.now() - t0));
       }
     };
     r.onerror = (e) => {
@@ -268,7 +293,10 @@
         if (!res.ok || !d.ok) throw new Error(d.error || "تعذر تحويل الصوت لنص.");
         const text = (d.text || "").trim();
         if (!text) micNote("ما فهمت الكلام. أعد أو اكتب الجواب.");
-        else if (state.awaiting && state.qid === myQ) { $("#input").value = text; send(text, "plocal"); }
+        else if (state.awaiting && state.qid === myQ) {
+          $("#input").value = text;
+          send(text, "plocal", Math.round(performance.now() - t0));      // التسجيل + التحويل في الحاسبة
+        }
       } catch (e) {
         micNote(e.message || "انقطع الاتصال بالحاسبة.");
       } finally {
@@ -279,7 +307,7 @@
                  abort: () => { discard = true; try { recorder.stop(); } catch {} } };
     mic = me;
     recorder.start(250);
-    micUi(true, "أستمع… يتوقف وحده لما تسكت");
+    micUi(true, "أستمع (الحاسبة)… يتوقف وحده لما تسكت");
   }
 
   /* ---------------- الكاميرا ---------------- */

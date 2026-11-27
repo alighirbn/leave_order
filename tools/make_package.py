@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "dist" / "LeaveOrder.zip"
-SKIP_DIRS = {".git", "samples", "backups", "orders", "dist", "installer", "__pycache__", "certs"}
+SKIP_DIRS = {".git", "samples", "backups", "orders", "dist", "installer", "__pycache__", "certs", "logs"}
 SKIP_FILES = {"install_log.txt", "CLAUDE.md", ".gitignore", "phone_token.txt", "gemini_key.txt"}
 STORE = {".bin", ".onnx", ".whl", ".exe", ".jpg", ".docx", ".zip"}      # مضغوطة أصلاً: تُخزَّن بلا ضغط (أسرع)
 

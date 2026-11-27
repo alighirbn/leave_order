@@ -267,6 +267,23 @@ h.do_POST()
 W.MANAGER.reset = real_reset
 check("phone similar order refused", sent, [403])
 
+# ---------- سجل الإدخال لمقارنة محرّكات التعرف ----------
+import csv
+vlog = Path(tempfile.mkdtemp()) / "logs" / "voice_inputs.csv"
+real_err = sys.stderr
+sys.stderr = io.StringIO()
+W.log_input("pgoogle", "prev_ref", "1286 في 12/11/2026", 2340, path=vlog)
+W.log_input("plocal", "person", "احمد فؤاد", "bad", path=vlog)
+W.log_input("typed", "", "__person__:احمد", None, path=vlog)
+console = sys.stderr.getvalue()
+sys.stderr = real_err
+rows = list(csv.reader(open(vlog, encoding="utf-8-sig")))
+check("log header", rows[0], ["الوقت", "المحرك", "الرمز", "الحقل", "زمن التعرف (ث)", "النص"])
+check("log google row", rows[1][1:], ["Google (الموبايل)", "pgoogle", "prev_ref", "2.3", "1286 في 12/11/2026"])
+check("log bad ms kept empty", rows[2][1:], ["whisper (مايك الموبايل)", "plocal", "person", "", "احمد فؤاد"])
+check("hidden signal not logged", len(rows), 3)
+check("console line", "[input:pgoogle] prev_ref 2.3s «1286 في 12/11/2026»" in console, True)
+
 if problems:
     print("\n".join(problems))
     print(f"صور الأوليات: {checks} فحصاً، {len(problems)} مشكلة")
