@@ -58,7 +58,12 @@
       (String(b.label || "").startsWith("📷") ? 1 : 0) - (String(a.label || "").startsWith("📷") ? 1 : 0));
     const longest = Math.max(0, ...list.map((o) => String(o.label || o.value).length));
     box.classList.toggle("one", list.length <= 3 || longest > 24);
+    let group = null;
     list.forEach((o) => {
+      if (o.group && o.group !== group) {              // عنوان مجموعة (قائمة أنواع الأوامر)
+        group = o.group;
+        box.appendChild(el("div", "opt-group", group));
+      }
       const label = String(o.label || o.value);
       const b = el("button", "opt");
       b.type = "button";

@@ -257,7 +257,23 @@ OLD_DATE_KEYS = {"first_start", "id_date"}       # تاريخ قديم طبيع�
 STAFF = [("ملاك قسم محو الامية", "literacy"), ("ملاك المديرية العامة (مكلف في القسم أو المدارس أو المراكز)", "general"),
          ("موظف عقد", "contract")]
 STAFF_LABEL = {"literacy": "ملاك قسم محو الامية", "general": "ملاك المديرية العامة", "contract": "عقد"}
-TYPE_MENU = [("leave", "اجازة اعتيادية")] + [(cid, c["title"]) for cid, c in O.SPEC["clauses"].items()]
+def _type_menu():
+    """قائمة الأنواع بمجموعات spec «menu» (الإجازات، التكليف…): [(عنوان المجموعة, [(id, عنوان)…])…].
+    مقطع جديد غير مذكور في «menu» يظهر في مجموعة «أخرى» بالآخر (فإضافة نوع = spec فقط)."""
+    titles = {"leave": "اجازة اعتيادية", **{cid: c["title"] for cid, c in O.SPEC["clauses"].items()}}
+    groups, seen = [], set()
+    for g in O.SPEC.get("menu", []):
+        items = [(i, titles[i]) for i in g["ids"] if i in titles and i not in seen]
+        seen.update(i for i, _ in items)
+        if items: groups.append((g["title"], items))
+    rest = [(i, t) for i, t in titles.items() if i not in seen]
+    if rest: groups.append(("أخرى", rest))
+    return groups
+
+
+TYPE_GROUPS = _type_menu()
+TYPE_MENU = [it for _, items in TYPE_GROUPS for it in items]
+GROUP_MARK = "▪"           # سطر عنوان مجموعة في قائمة الأنواع (الويب يجعله عنواناً فوق أزرارها)
 SIGNERS = {"dept": "مدير القسم", "dg": "المدير العام", "dg_acting": "بالوكالة"}
 
 
@@ -434,7 +450,12 @@ class OrdersMixin:
         while True:
             self._preset = {}
             self.emit_trace("   اكتب رقماً، أو أكثر للدمج مثل 7+6 (الأول هو الأساسي)، أو قل الاسم:")
-            for i, (_, lab) in enumerate(TYPE_MENU, 1): self.emit_trace(f"   {i:>2}) {lab}")
+            i = 0
+            for title, items in TYPE_GROUPS:
+                self.emit_trace(f"   {GROUP_MARK} {title}")
+                for _, lab in items:
+                    i += 1
+                    self.emit_trace(f"   {i:>2}) {lab}")
             r = self.ask(TYPE_Q, self._type_parser, HINT_TYPE)
             if r == CANCEL: return None, None
             if r == BACK: continue

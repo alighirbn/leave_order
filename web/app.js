@@ -135,13 +135,19 @@
       optionBar.hidden = true;
       return;
     }
+    let group = null;
+    optionBar.classList.toggle("grouped", options.some((o) => o.group));
     options.forEach((opt) => {
+      if (opt.group && opt.group !== group) {          // عنوان مجموعة (قائمة أنواع الأوامر)
+        group = opt.group;
+        optionBar.appendChild(el("div", "option-group", group));
+      }
       const btn = el("button", "option");
       btn.type = "button";
       const isNum = /^\d+$/.test(String(opt.value));
       if (isNum) btn.appendChild(el("span", "kbd", String(opt.value)));
       btn.appendChild(el("span", null, opt.label || String(opt.value)));
-      if (/إلغاء|الغاء/.test(opt.label || "")) btn.classList.add("danger");
+      if (/^(إلغاء|الغاء)$/.test(String(opt.label || "").trim())) btn.classList.add("danger");
       if (String(opt.label || "").startsWith("📷")) btn.classList.add("photo");   // قيمة من صورة الكتاب
       btn.disabled = !state.awaiting;
       btn.addEventListener("click", () => send(String(opt.value)));

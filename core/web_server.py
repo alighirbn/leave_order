@@ -18,7 +18,7 @@ from urllib.parse import quote, unquote, urlparse, parse_qs
 
 from core.choices import pick_num
 from core.leave import CATEGORIES, build_body, cat_label, duration_words, signer_for, at_place
-from core.dialog import STAFF_LABEL, preview_pick, read_answers, readback, readback_items
+from core.dialog import GROUP_MARK, STAFF_LABEL, preview_pick, read_answers, readback, readback_items
 from core import people as PEOPLE
 from core.assistant import Assistant, spoken_date
 from core.data import load_data
@@ -482,13 +482,17 @@ class Session:
     def take_trace(self):
         with self.cond:
             lines, self.trace_lines = self.trace_lines, []
-        options, details, seen = [], [], set()
+        options, details, seen, group = [], [], set(), None
         for line in lines:
+            if line.strip().startswith(GROUP_MARK):      # عنوان مجموعة (قائمة الأنواع): يُلصق بالأزرار بعده
+                group = line.strip()[len(GROUP_MARK):].strip()
+                continue
             found = parse_options(line)
             if found:
                 for o in found:
                     if o["value"] not in seen:
                         seen.add(o["value"])
+                        if group: o["group"] = group
                         options.append(o)
             elif line.strip():
                 details.append(line.strip())

@@ -566,6 +566,17 @@ html[data-theme="light"] .icon-moon { display: none; }
   scrollbar-color: var(--scroll) transparent;
 }
 .option-bar[hidden] { display: none; }
+.option-bar.grouped { max-height: 300px; }
+.option-group {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-top: 4px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--line);
+}
+.option-group:first-child { margin-top: 0; }
 
 .option {
   display: inline-flex;
