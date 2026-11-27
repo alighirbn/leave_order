@@ -36,6 +36,16 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden) keepAwake(); });
   keepAwake();
 
+  // الشريط السفلي ثابت وارتفاعه يتغير (سطر حالة المايك، الكيبورد، حجم الخط): مسافة أسفل الصفحة بقدره
+  // حتى لا يغطي آخر الأزرار (كان «بيانات الموظف» يظهر نصفه بمسافة ثابتة 185px)
+  function fitDock() {
+    const d = document.querySelector(".dock");
+    if (d) document.body.style.paddingBottom = (d.getBoundingClientRect().height + 16) + "px";
+  }
+  if (window.ResizeObserver) new ResizeObserver(fitDock).observe(document.querySelector(".dock"));
+  window.addEventListener("resize", fitDock);
+  fitDock();
+
   /* ---------------- السؤال الحالي ---------------- */
   // الخيارات: قيم «📷» من صورة الكتاب أولاً وبعرض كامل، والمرقّمة بشارة رقمها، وعمودان إذا كانت قصيرة
   function showQuestion(text, options) {
