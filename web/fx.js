@@ -6,7 +6,9 @@
    ===================================================================== */
 (() => {
   "use strict";
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // لا نتبع «تقليل الحركة» من النظام: ويندوز هنا «تأثيرات الحركة» فيه مطفأة فكانت الخلفية ثابتة،
+  // والمستخدم طلب الحركة صراحة (2026-11-27). للإطفاء: localStorage fx.off = 1
+  const reduce = (() => { try { return localStorage.getItem("fx.off") === "1"; } catch { return false; } })();
   const coarse = matchMedia("(pointer: coarse)").matches;
 
   const cv = document.createElement("canvas");

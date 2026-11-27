@@ -9,6 +9,18 @@
 </head>
 <body>
 <div class="app" id="app">
+<script>
+  // الحالة المحفوظة قبل أول رسم (كانت القائمة الجانبية تظهر ثم تنطوي بعد تحميل السكربتات)
+  (function () {
+    var a = document.getElementById("app"), h = document.documentElement, g = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+    h.classList.add("preload");
+    var t = g("ui.theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    h.setAttribute("data-theme", t);
+    if (g("ui.sidebar") === "0") a.classList.add("sidebar-collapsed");
+    if (g("ui.doc") === "0") a.classList.add("doc-hidden");
+    addEventListener("load", function () { requestAnimationFrame(function () { h.classList.remove("preload"); }); });
+  })();
+</script>
 
   <aside class="sidebar" id="sidebar">
     <div class="brand">

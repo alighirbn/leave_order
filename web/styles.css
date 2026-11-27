@@ -894,13 +894,6 @@ html[data-theme="light"] .icon-moon { display: none; }
   .option-bar { max-height: 120px; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: .001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .001ms !important;
-  }
-}
 
 /* =====================================================================
    مساحة العمل: المحادثة بنصف الشاشة، والكتاب الحي بالنصف الآخر
@@ -1236,7 +1229,6 @@ html[data-theme="dark"] .paper { background: #f6f2ea; }
 
 .chat { scroll-behavior: smooth; }
 
-@media (prefers-reduced-motion: reduce) {
-  .new-chat::after { display: none; }
-  .chat { scroll-behavior: auto; }
-}
+
+/* أثناء التحميل: بلا انتقالات (حتى لا تنزلق القائمة الجانبية أو الكتاب عند استرجاع حالتهما) */
+html.preload *, html.preload *::before, html.preload *::after { transition: none !important; }

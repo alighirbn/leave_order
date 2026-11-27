@@ -1169,7 +1169,7 @@
   // تبديل المظهر بدائرة تتسع من الزر (View Transitions)، وبدونها تبديل عادي
   themeBtn.addEventListener("click", () => {
     const next = state.theme === "dark" ? "light" : "dark";
-    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const calm = false;
     if (!document.startViewTransition || calm) return applyTheme(next);
     const r = themeBtn.getBoundingClientRect();
     const x = r.left + r.width / 2, y = r.top + r.height / 2;

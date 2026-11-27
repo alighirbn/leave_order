@@ -171,9 +171,6 @@
   @keyframes ripple { from { transform: scale(1); opacity: .7; } to { transform: scale(2); opacity: 0; } }
   .row input { transition: border-color .2s, box-shadow .25s; }
   .row input:focus { outline: 0; border-color: var(--brand); box-shadow: 0 0 0 4px var(--soft); }
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
-  }
 </style>
 </head>
 <body>
