@@ -55,6 +55,10 @@
   .spin { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--brand); border-radius: 50%;
     animation: s 1s linear infinite; display: inline-block; }
   @keyframes s { to { transform: rotate(360deg); } }
+  .mic { width: 100%; margin-top: 12px; padding: 18px; font-size: 19px; font-weight: 600;
+    background: var(--soft); border-color: var(--brand); }
+  .mic.rec { background: #c0392b; border-color: #c0392b; color: #fff; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .75; } }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -68,6 +72,8 @@
 <section class="card" aria-live="polite">
   <div class="q wait" id="question">بانتظار سؤال من الحاسبة…</div>
   <div class="opts" id="opts"></div>
+  <button class="mic" id="micBtn" type="button" disabled>🎤 اضغط وتكلّم</button>
+  <p class="muted" id="micNote" hidden></p>
   <form class="row" id="form" autocomplete="off">
     <input id="input" type="text" placeholder="اكتب الجواب…" enterkeyhint="send">
     <button class="primary" id="sendBtn" type="submit">إرسال</button>

@@ -201,6 +201,43 @@ check("remote token: archive delete blocked", guard("192.168.100.30", "/api/arch
 check("remote token: phone QR info blocked", guard("192.168.100.30", "/api/phone", cookie=f"lo_k={tok}"), (False, [403]))
 check("remote token: main page blocked", guard("192.168.100.30", "/", cookie=f"lo_k={tok}"), (False, [403]))
 
+# ---------- https لمايك الموبايل: الشهادة والخادم ----------
+import socket, ssl, urllib.request
+from datetime import datetime, timedelta, timezone
+from core import tls
+
+check("cryptography installed", tls.available(), True)
+cdir = Path(tempfile.mkdtemp())
+check("needs cert at first", tls.needs_new(["192.168.100.20"], cdir), True)
+tls.make_cert(["192.168.100.20"], cdir)
+check("cert kept for same ip", tls.needs_new(["192.168.100.20"], cdir), False)
+check("new cert when ip changes", tls.needs_new(["192.168.1.7"], cdir), True)
+check("renew near expiry", tls.needs_new(["192.168.100.20"], cdir, now=datetime.now(timezone.utc) + timedelta(days=800)), True)
+from cryptography import x509
+cert = x509.load_pem_x509_certificate((cdir / "cert.pem").read_bytes())
+ips = [str(i) for i in cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.IPAddress)]
+check("SAN has lan ip + localhost", sorted(ips), ["127.0.0.1", "192.168.100.20"])
+ctx = tls.context(["192.168.100.20"], cdir)
+W.Handler.log_message = lambda self, *a: None      # سطر [web] لا يغطي نتيجة الاختبار
+srv = W.TLSServer(("127.0.0.1", 0), W.Handler, ctx)
+port = srv.server_address[1]
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+bad = socket.create_connection(("127.0.0.1", port))          # اتصال http عادي على منفذ https: لا يعطّل الخادم
+bad.sendall(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+unverified = ssl.create_default_context()
+unverified.check_hostname = False
+unverified.verify_mode = ssl.CERT_NONE
+try:
+    r = urllib.request.urlopen(f"https://127.0.0.1:{port}/static/m.js", context=unverified, timeout=10)
+    check("https serves phone page script", (r.status, b"micStart" in r.read()), (200, True))
+except Exception as e:
+    problems.append(f"https request failed: {e}")
+bad.close()
+srv.shutdown()
+srv.server_close()
+for path in ("/api/voice", "/static/m.js"):
+    check(f"phone may GET {path}", guard("192.168.100.30", path, cookie=f"lo_k={tok}")[0], True)
+
 if problems:
     print("\n".join(problems))
     print(f"صور الأوليات: {checks} فحصاً، {len(problems)} مشكلة")

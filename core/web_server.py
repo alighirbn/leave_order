@@ -50,7 +50,7 @@ _NAME_RE = re.compile(r"^(\d{8})_(\d{6})_(.+)$")
 # فلا يصل أحد على الواي فاي لصفحة الموظفين أو حذف الأرشيف.
 PHONE_TOKEN_FILE = ROOT / "phone_token.txt"
 LOCAL_IPS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
-PHONE_GET = {"/m", "/api/events", "/static/m.js", "/static/eagle.jpg"}
+PHONE_GET = {"/m", "/api/events", "/api/voice", "/static/m.js", "/static/eagle.jpg"}
 PHONE_GET_PREFIX = ("/api/photo/",)
 PHONE_POST = {"/api/input", "/api/photos", "/api/transcribe"}
 MAX_PHOTO_BYTES = 8 * 1024 * 1024
@@ -777,8 +777,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/phone":                    # بيانات رمز QR لربط الموبايل (من الحاسبة فقط)
             ip = lan_ip()
             on_lan = SERVER["host"] in ("0.0.0.0", "")
-            url = f"http://{ip}:{SERVER['port']}/m?k={phone_token()}" if ip and on_lan else ""
-            return self._json({"ok": bool(url), "url": url, "ip": ip, "on_lan": on_lan,
+            hp = SERVER.get("https_port")         # https: الكاميرا والمايك؛ بدونه http: الكاميرا فقط
+            base = f"https://{ip}:{hp}" if hp else f"http://{ip}:{SERVER['port']}"
+            url = f"{base}/m?k={phone_token()}" if ip and on_lan else ""
+            return self._json({"ok": bool(url), "url": url, "ip": ip, "on_lan": on_lan, "https": bool(hp),
                                "error": "" if url else ("الخادم لا يستمع على الشبكة (شغّله بلا --host 127.0.0.1)."
                                                          if not on_lan else "الحاسبة غير متصلة بشبكة واي فاي.")})
         if path.startswith("/api/photo/"):          # /api/photo/<الدفعة>/<n>.jpg
@@ -1006,11 +1008,56 @@ class ExclusiveServer(ThreadingHTTPServer):
         super().server_bind()
 
 
+class TLSServer(ExclusiveServer):
+    """نسخة https لصفحة الموبايل (مايك المتصفح يعمل على https فقط). التشفير في خيط الطلب لا في خيط القبول،
+    فموبايل بطيء أو اتصال خاطئ لا يعطّل غيره."""
+
+    def __init__(self, addr, handler, ctx):
+        self.ctx = ctx
+        super().__init__(addr, handler)
+
+    def finish_request(self, request, client_address):
+        request.settimeout(15)
+        try:
+            tls = self.ctx.wrap_socket(request, server_side=True)
+        except (OSError, ValueError):       # الموبايل رفض الشهادة قبل «متابعة»، أو اتصال http على منفذ https
+            return
+        try:
+            tls.settimeout(60)
+            super().finish_request(tls, client_address)
+        finally:
+            try:
+                tls.close()
+            except OSError:
+                pass
+
+
+def start_https(host, port):
+    """يشغّل نسخة https بالخلفية. يرجع المنفذ أو None (بلا مكتبة cryptography، أو المنفذ مشغول)."""
+    from core import tls
+    try:
+        ctx = tls.context([lan_ip()])
+    except Exception as e:
+        print(f"  HTTPS disabled: {e}", flush=True)
+        return None
+    if ctx is None:
+        print("  HTTPS disabled: install 'cryptography' for the phone microphone", flush=True)
+        return None
+    try:
+        srv = TLSServer((host, port), Handler, ctx)
+    except OSError:
+        print(f"  HTTPS disabled: port {port} is busy", flush=True)
+        return None
+    threading.Thread(target=srv.serve_forever, name="https", daemon=True).start()
+    return port
+
+
 def main():
     ap = argparse.ArgumentParser(description="واجهة ويب محلية لنظام الأوامر والإجازات")
     ap.add_argument("--host", default=None,
                     help="الافتراضي 0.0.0.0 (لربط الموبايل) إلا إذا phone_link=false في settings.json؛ 127.0.0.1 = هذه الحاسبة فقط")
     ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--https-port", type=int, default=8443, help="منفذ https لصفحة الموبايل (المايك)؛ 0 = بلا https")
     ap.add_argument("--no-browser", action="store_true", help="لا تفتح المتصفح تلقائياً")
     ap.add_argument("--model", default=str(WHISPER_DEFAULT), help="مسار موديل faster-whisper للتعرف على الصوت")
     ap.add_argument("--no-whisper", action="store_true", help="بدون تعرف محلي (يستعمل تعرف المتصفح)")
@@ -1046,7 +1093,10 @@ def main():
     print("  Leave / Orders Web UI")
     print("  " + url)
     if a.host in ("0.0.0.0", ""):
-        print("  Phone: press 'Link phone' in the page and scan the QR code")
+        if a.https_port:
+            SERVER["https_port"] = start_https(a.host, a.https_port)
+        print("  Phone: press 'Link phone' in the page and scan the QR code"
+              + (f" (https on port {SERVER['https_port']})" if SERVER.get("https_port") else ""))
     print("  Ctrl+C to stop")
     print("=" * 58, flush=True)
     if not a.no_browser:

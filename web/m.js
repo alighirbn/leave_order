@@ -9,7 +9,7 @@
     if (text != null) e.textContent = text;
     return e;
   };
-  const state = { since: 0, started: null, awaiting: false, ended: false, pending: [], cards: {} };
+  const state = { since: 0, started: null, awaiting: false, ended: false, pending: [], cards: {}, qid: 0 };
   const MAX_SIDE = 2000;           // يكفي للقراءة، وأصغر بكثير من صورة الكاميرا (4–8 MB)
 
   function setStatus(text, cls) {
@@ -33,20 +33,29 @@
     refresh();
   }
 
+  function setAwaiting(on) {
+    if (on && !state.awaiting) state.qid++;          // سؤال جديد: تسجيل لسؤال سابق يُهمل
+    if (!on) micAbort();
+    state.awaiting = on;
+    refresh();
+  }
+
   function refresh() {
     const on = state.awaiting && !state.ended;
     $("#sendBtn").disabled = !on;
     document.querySelectorAll("#opts button").forEach((b) => { b.disabled = !on; });
+    $("#micBtn").disabled = !on && !mic;
   }
 
-  async function send(text) {
+  async function send(text, via = "phone") {
     text = String(text || "").trim();
     if (!text || !state.awaiting) return;
+    micAbort();
     state.awaiting = false;
     refresh();
     try {
       const r = await fetch("/api/input", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, via: "phone" }) });
+        body: JSON.stringify({ text, via }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.ok === false) throw new Error(d.error || "تعذر الإرسال");
       $("#input").value = "";
@@ -59,6 +68,173 @@
   }
 
   $("#form").addEventListener("submit", (e) => { e.preventDefault(); send($("#input").value); });
+
+  /* ---------------- المايك (يحتاج https) ----------------
+     مثل الحاسبة: بوجود الإنترنت تعرّف Google عبر كروم (ar-IQ)، وبدونه أو عند فشله تسجيل يُرسل لـ whisper
+     في الحاسبة (/api/transcribe). يتوقف وحده لما تسكت، والضغط أثناء الاستماع يوقفه ويرسل ما قيل. */
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  let mic = null;                  // {stop, abort}
+  let googleDown = !navigator.onLine;
+  let lang = "ar-IQ";
+  window.addEventListener("online", () => { googleDown = false; });
+  window.addEventListener("offline", () => { googleDown = true; });
+
+  function micNote(text) {
+    const n = $("#micNote");
+    n.textContent = text || "";
+    n.hidden = !text;
+  }
+
+  function micUi(on, label) {
+    const b = $("#micBtn");
+    b.classList.toggle("rec", on);
+    b.textContent = on ? (label || "🔴 أستمع… اضغط للإيقاف") : "🎤 اضغط وتكلّم";
+    refresh();
+  }
+
+  function micAbort() {
+    if (mic) { const m = mic; mic = null; m.abort(); micUi(false); }
+  }
+
+  function micStart() {
+    if (!window.isSecureContext) {
+      micNote("المايك يحتاج الرابط الآمن (https). امسح رمز QR من الحاسبة من جديد.");
+      return;
+    }
+    micNote("");
+    if (Recognition && navigator.onLine && !googleDown) return google();
+    if (canRecord) return record();
+    micNote("المتصفح لا يدعم المايك. استعمل كروم.");
+  }
+
+  $("#micBtn").addEventListener("click", () => {
+    if (mic) { mic.stop(); return; }
+    if (state.awaiting) micStart();
+  });
+
+  function micErrorText(e) {
+    const n = (e && (e.name || e.error)) || "";
+    if (/NotAllowed|SecurityError|not-allowed|service-not-allowed/.test(n))
+      return "المايك ممنوع. اسمح له من أيقونة القفل بجانب العنوان (الأذونات ← الميكروفون).";
+    if (/NotFound|audio-capture/.test(n)) return "ما لگيت مايك يشتغل.";
+    if (/NotReadable/.test(n)) return "المايك مستخدم من تطبيق ثاني. سدّه وجرّب.";
+    return "تعذر تشغيل المايك: " + ((e && e.message) || n);
+  }
+
+  function google() {
+    const r = new Recognition();
+    const myQ = state.qid;
+    let done = false, toLocal = false;
+    r.lang = lang;
+    r.interimResults = true;
+    r.continuous = false;
+    r.maxAlternatives = 1;
+    mic = { stop: () => { try { r.stop(); } catch {} }, abort: () => { done = true; try { r.abort(); } catch {} } };
+    micUi(true, "🔴 أستمع (Google)… اضغط للإيقاف");
+    r.onresult = (e) => {
+      if (done || state.qid !== myQ) return;
+      let text = "", final = false;
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        text += e.results[i][0].transcript;
+        if (e.results[i].isFinal) final = true;
+      }
+      $("#input").value = text.trim();
+      if (final) {
+        done = true;
+        try { r.stop(); } catch {}
+        const v = $("#input").value;
+        if (v && state.awaiting && state.qid === myQ) send(v, "pgoogle");
+      }
+    };
+    r.onerror = (e) => {
+      if (e.error === "language-not-supported" && lang !== "ar-SA") { lang = "ar-SA"; toLocal = "retry"; return; }
+      if (e.error === "network") { googleDown = true; toLocal = true; return; }
+      if (e.error === "no-speech") micNote("لم أسمع صوتاً، جرّب مرة أخرى.");
+      else if (e.error !== "aborted") micNote(micErrorText(e));
+    };
+    r.onend = () => {
+      mic = null;
+      micUi(false);
+      if (toLocal === "retry" && state.awaiting && state.qid === myQ) return google();
+      if (toLocal && state.awaiting && state.qid === myQ && canRecord) {
+        micNote("ما وصلت لـ Google: أكمل بالتعرف في الحاسبة. تكلم مرة ثانية.");
+        record();
+      }
+    };
+    try { r.start(); } catch (e) { mic = null; micUi(false); micNote(micErrorText(e)); }
+  }
+
+  async function record() {
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch (e) { micNote(micErrorText(e)); return; }
+    const recorder = new MediaRecorder(stream);
+    const chunks = [];
+    const myQ = state.qid;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = AC ? new AC() : null;
+    let analyser = null;
+    if (ctx) {
+      if (ctx.state === "suspended") { try { await ctx.resume(); } catch {} }
+      if (ctx.state === "running") {
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 1024;
+        ctx.createMediaStreamSource(stream).connect(analyser);
+      }
+    }
+    const buf = new Float32Array(1024);
+    const t0 = performance.now();
+    let heard = false, lastLoud = t0, noise = 0, nNoise = 0, discard = false;
+    // يتوقف وحده: 1.2 ث سكوت بعد الكلام، أو 8 ث بلا كلام، أو 20 ث كحد أقصى (نفس الحاسبة)
+    const timer = setInterval(() => {
+      const now = performance.now();
+      if (analyser) {
+        analyser.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+        const rms = Math.sqrt(sum / buf.length);
+        if (now - t0 < 300) { noise += rms; nNoise++; }
+        const thr = Math.max(0.012, (nNoise ? noise / nNoise : 0) * 3);
+        if (now - t0 >= 300 && rms > thr) { heard = true; lastLoud = now; }
+      } else if (!heard) { heard = true; lastLoud = t0 + 4800; }
+      if ((heard && now - lastLoud > 1200) || (!heard && now - t0 > 8000) || now - t0 > 20000) {
+        try { recorder.stop(); } catch {}
+      }
+    }, 50);
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    recorder.onstop = async () => {
+      clearInterval(timer);
+      stream.getTracks().forEach((t) => t.stop());
+      if (ctx) ctx.close().catch(() => {});
+      if (mic === me) mic = null;
+      micUi(false);
+      if (discard || state.qid !== myQ) return;
+      if (!heard) { micNote("لم أسمع كلاماً، جرّب مرة أخرى."); return; }
+      micUi(true, "⏳ أحوّل الصوت لنص…");
+      try {
+        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        const res = await fetch("/api/transcribe", { method: "POST", headers: { "Content-Type": blob.type }, body: blob });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d.ok) throw new Error(d.error || "تعذر تحويل الصوت لنص.");
+        const text = (d.text || "").trim();
+        if (!text) micNote("ما فهمت الكلام. أعد أو اكتب الجواب.");
+        else if (state.awaiting && state.qid === myQ) { $("#input").value = text; send(text, "plocal"); }
+      } catch (e) {
+        micNote(e.message || "انقطع الاتصال بالحاسبة.");
+      } finally {
+        micUi(false);
+      }
+    };
+    const me = { stop: () => { try { recorder.stop(); } catch {} },
+                 abort: () => { discard = true; try { recorder.stop(); } catch {} } };
+    mic = me;
+    recorder.start(250);
+    micUi(true, "🔴 أستمع… يتوقف وحده لما تسكت");
+  }
 
   /* ---------------- الكاميرا ---------------- */
   async function shrink(file) {
@@ -161,9 +337,9 @@
   /* ---------------- الأحداث ---------------- */
   function handle(ev) {
     switch (ev.type) {
-      case "say": showQuestion(ev.text, ev.options); break;
-      case "await": state.awaiting = true; refresh(); break;
-      case "user": state.awaiting = false; refresh(); break;
+      case "say": micAbort(); showQuestion(ev.text, ev.options); break;
+      case "await": setAwaiting(true); break;
+      case "user": setAwaiting(false); break;
       case "preview": showQuestion("المعاينة معروضة على شاشة الحاسبة: " + (ev.title || ""), []); break;
       case "photo": photoCard(ev); break;
       case "file": showQuestion("✓ تم حفظ الكتاب: " + (ev.person || ev.name || ""), []); break;
@@ -187,9 +363,8 @@
         state.started = d.started;
         (d.events || []).forEach(handle);
         state.since = d.next;
-        state.awaiting = !!d.awaiting && !d.closed;
         state.ended = !!d.closed;
-        refresh();
+        setAwaiting(!!d.awaiting && !d.closed);
         setStatus("متصل بالحاسبة", "on");
       } catch {
         setStatus("انقطع الاتصال… إعادة المحاولة", "off");

@@ -28,3 +28,4 @@ dist/
 
 gemini_key.txt
 phone_token.txt
+certs/

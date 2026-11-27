@@ -1290,6 +1290,7 @@
       qr.make();
       $("#phoneQr").innerHTML = qr.createImgTag(6, 0);
       $("#phoneUrl").textContent = data.url.replace(/\?k=.*/, "");
+      $("#phoneHttpsStep").hidden = !data.https;
     } catch (err) {
       $("#phoneQr").hidden = true;
       $("#phoneErr").textContent = err.message;

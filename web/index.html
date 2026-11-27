@@ -387,12 +387,13 @@
 <div class="toast" id="toast" role="status"></div>
 <div class="panel phone-panel" id="phonePanel" hidden role="dialog" aria-modal="true" aria-labelledby="phoneTitle">
   <div class="phone-box">
-    <h2 id="phoneTitle">ربط الموبايل ككاميرا</h2>
+    <h2 id="phoneTitle">ربط الموبايل: كاميرا ومايك</h2>
     <div class="phone-qr" id="phoneQr"></div>
     <ol class="phone-steps">
       <li>الموبايل والحاسبة على <b>نفس الواي فاي</b>.</li>
       <li>افتح كاميرا الموبايل ووجّهها على الرمز، ثم افتح الرابط.</li>
-      <li>صوّر الكتاب واضغط «إرسال للقراءة»: تظهر قيمه هنا كأزرار «📷» على السؤال المناسب.</li>
+      <li id="phoneHttpsStep" hidden>أول مرة فقط يظهر «الاتصال غير خاص»: اضغط <b>متقدم</b> ← <b>متابعة</b>، واسمح للمايك عند السؤال.</li>
+      <li>صوّر الكتاب واضغط «إرسال للقراءة»، أو اضغط «🎤» وأجب بالصوت: تظهر القيم هنا على السؤال المناسب.</li>
     </ol>
     <p class="phone-url" id="phoneUrl" dir="ltr"></p>
     <p class="phone-err" id="phoneErr" hidden></p>
