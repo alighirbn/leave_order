@@ -7,7 +7,7 @@ from datetime import date, timedelta
 import calendar
 from rapidfuzz import fuzz
 
-from core.leave import CATEGORIES, day_name, fmt_date
+from core.leave import CATEGORIES, DAYS, day_name, fmt_date
 
 _DIG = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
@@ -308,11 +308,68 @@ REL_DAYS = {
 }
 
 
+# أيام الأسبوع (بعد norm وبلا «ء»): رقمها في date.weekday() (الاثنين = 0). بـ«ال» أو بعد «يوم» فقط:
+# «اثنين» وحدها تبقى العدد 2 («اثنين الشهر»)
+WEEKDAYS = {"الاحد": 6, "الاثنين": 0, "الاتنين": 0, "الثنين": 0, "الثلاثا": 1, "الثلثا": 1, "الاربعا": 2,
+            "الخميس": 3, "الجمعه": 4, "السبت": 5}
+_WD_BARE = {k[2:]: v for k, v in WEEKDAYS.items()}            # بعد «يوم»: «يوم احد»
+WEEK_NEXT = {"القادم", "القادمه", "الجاي", "الجايه", "الياي", "اليايه", "المقبل", "المقبله", "التالي", "الجاييه"}
+WEEK_PAST = {"الماضي", "الماضيه", "الفايت", "الفات", "الفاتت", "السابق", "السابقه", "المنصرم", "الفايته"}
+_WD_FILLER = {"يوم", "في", "هذا", "هذه", "هاذ", "هاي", "اللي", "الي", "ال", "اسبوع", "الاسبوع", "من"}
+
+
+def parse_weekday(n, today):
+    """«الأحد القادم/الجاي»، «الاثنين الماضي/الفايت»، «الأحد» وحدها (الأقرب: اليوم نفسه، أو خلال 3 أيام قادمة، وإلا الماضي).
+    «الأسبوع الجاي/الماضي» يدفع أسبوعاً كاملاً عن الأقرب في الاتجاه. يرجع date أو None (ليس يوماً من الأسبوع)."""
+    toks = n.replace("ء", "").split()
+    wd, rest, after_yom = None, [], False
+    for t in toks:
+        if wd is None and (t in WEEKDAYS or (after_yom and t in _WD_BARE)):
+            wd = WEEKDAYS.get(t, _WD_BARE.get(t))
+        else:
+            rest.append(t)
+        after_yom = t == "يوم"
+    if wd is None:
+        return None
+    joined = " ".join(rest)
+    week = "اسبوع" in joined
+    direction = None
+    if any(t in WEEK_NEXT or t in ("جاي", "ياي") for t in rest):
+        direction = "next"
+    elif any(t in WEEK_PAST or t == "فات" for t in rest):
+        direction = "past"
+    if any(t not in _WD_FILLER | WEEK_NEXT | WEEK_PAST | {"جاي", "ياي", "فات"} for t in rest):
+        return None                                      # كلام آخر مع اليوم (تاريخ بالأرقام…): لا نخمّن
+    fwd = (wd - today.weekday()) % 7                     # كم يوماً للقادم (0 = اليوم نفسه)
+    if week and direction:                               # «الأحد الأسبوع الجاي»: الأسبوع يبدأ السبت (كالعراق)
+        start = today - timedelta(days=(today.weekday() - 5) % 7) + timedelta(days=7 if direction == "next" else -7)
+        return start + timedelta(days=(wd - 5) % 7)
+    if direction == "next":
+        delta = fwd or 7
+    elif direction == "past":
+        delta = -((today.weekday() - wd) % 7 or 7)
+    else:
+        delta = fwd if fwd <= 3 else fwd - 7
+    return today + timedelta(days=delta)
+
+
 def parse_date(text, today):
     n = norm(text)
     if not n: return retry("ما سمعت التاريخ.")
     rel = REL_DAYS.get(re.sub(r"^(يوم|في) ", "", n))          # «يوم امس»، «في البارحه»
     d = today + timedelta(days=rel) if rel is not None else None
+    said_wd = None
+    if d is None and not re.search(r"\d", n):
+        d = parse_weekday(n, today)                           # «الاحد الجاي»، «الاثنين الماضي»، «الخميس»
+    if d is None:
+        # تاريخ مع اسم يومه («الاثنين 23/11/2026» كما يعرضه النظام): يُشال الاسم ويُقارن بيوم التاريخ بعد قراءته
+        toks = n.split()
+        for i, t in enumerate(toks):
+            if t.replace("ء", "") in WEEKDAYS:
+                said_wd = WEEKDAYS[t.replace("ء", "")]
+                n = " ".join(toks[:i] + toks[i + 1:])
+                n = re.sub(r"^يوم\s+", "", n.strip())
+                break
     if d is None:
         # أي خليط من الفواصل: «18/10 2016»، «18 10/2026»، «18-10-2026» (التعرف على الصوت يخلطها)
         m = re.fullmatch(r"(\d{1,2})\s*[/ .\-]\s*(\d{1,2})(?:\s*[/ .\-]\s*(\d{2,4}))?", n)
@@ -342,7 +399,7 @@ def parse_date(text, today):
                 day = words_to_int(" ".join(toks)) if toks else None
             last = toks == ["اخر"]
         if day is None or mon is None or not 1 <= day <= 31 or not 1 <= mon <= 12:
-            return retry("ما فهمت التاريخ. قل مثلاً: اليوم، أمس، قبل البارحة، ثلاثة وعشرين أيلول، أو أول الشهر.")
+            return retry("ما فهمت التاريخ. قل مثلاً: اليوم، أمس، الأحد القادم، الاثنين الماضي، ثلاثة وعشرين أيلول، أو أول الشهر.")
         if year is None:
             # السنة تُختار أولاً (الأقرب ±6 أشهر) ثم يُتحقق من اليوم، حتى يُقبل 29 شباط للسنة الكبيسة القادمة
             year = today.year
@@ -356,6 +413,9 @@ def parse_date(text, today):
         except ValueError:
             return retry("هذا التاريخ غير صحيح (اليوم غير موجود في الشهر). أعد التاريخ.")
     shown = f"{day_name(d)} {fmt_date(d)}"
+    if said_wd is not None and d.weekday() != said_wd:      # قال «الأحد 23/11» و23/11 يوم الاثنين: أحدهما خطأ
+        wrong = DAYS[said_wd]
+        return Parsed("confirm", d, shown, f"{fmt_date(d)} يوم {day_name(d)} وليس {wrong}. هل التاريخ صحيح؟")
     if abs(d.year - today.year) >= FAR_YEARS:       # سنة خطأ من التعرف على الصوت غالباً (قال 2026 فكُتبت 2016)
         return Parsed("confirm", d, shown, f"التاريخ {fmt_date(d)} بعيد عن اليوم. هل هو صحيح؟")
     return Parsed("ok", d, shown)
