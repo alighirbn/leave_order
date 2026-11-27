@@ -10,14 +10,14 @@
   /* نفس ألوان صفحة الحاسبة (web/styles.css): الداكن والفاتح، والأخضر الفيروزي للتمييز */
   :root {
     --bg: #eef3fb; --card: #ffffff; --ink: #0d1b34; --muted: #5b6f8f; --line: #dbe3ef; --line2: #c5d1e3;
-    --brand: #0e9f7a; --brand-ink: #ffffff; --soft: rgba(14, 159, 122, .10); --warn: #b45309; --warn-bg: #fef3c7;
+    --brand: #0e9f7a; --accent-2: #0d8fd0; --brand-ink: #ffffff; --soft: rgba(14, 159, 122, .10); --warn: #b45309; --warn-bg: #fef3c7;
     --err: #e11d48; --err-bg: rgba(225, 29, 72, .09); --rec: #e11d48; --shadow: 0 12px 30px -20px rgba(22, 50, 92, .45);
     --dock: rgba(255, 255, 255, .94);
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #070d18; --card: #101b2e; --ink: #eaf1ff; --muted: #93a4c1; --line: #1c2a42; --line2: #2a3b58;
-      --brand: #2dd4a7; --brand-ink: #04241c; --soft: rgba(45, 212, 167, .13); --warn: #fbbf24; --warn-bg: rgba(251, 191, 36, .12);
+      --brand: #2dd4a7; --accent-2: #38bdf8; --brand-ink: #04241c; --soft: rgba(45, 212, 167, .13); --warn: #fbbf24; --warn-bg: rgba(251, 191, 36, .12);
       --err: #fb7185; --err-bg: rgba(251, 113, 133, .13); --rec: #fb7185; --shadow: 0 14px 34px -24px rgba(0, 0, 0, .8);
       --dock: rgba(11, 20, 36, .96);
     }
@@ -144,6 +144,36 @@
   #opts .opt-group { grid-column: 1 / -1; font-size: .85rem; font-weight: 700; color: var(--muted); margin-top: 6px; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
   #opts .opt-group:first-child { margin-top: 0; }
   #opts .person-btn { grid-column: 1 / -1; border-color: var(--brand); color: var(--brand); font-weight: 600; }
+
+  /* ---------- طبقة الحركة (fx.js) ---------- */
+  .fx-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; pointer-events: none; }
+  .fx-sparks { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 2147483000; pointer-events: none; }
+  main, .wrap { position: relative; z-index: 1; }
+  header { background: color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  .card { background: color-mix(in srgb, var(--card) 86%, transparent); animation: rise .5s cubic-bezier(.16, 1, .3, 1) both; }
+  button { transition: transform .25s cubic-bezier(.34, 1.56, .64, 1), background-color .2s, border-color .2s, color .2s, box-shadow .25s; }
+  button:active:not(:disabled) { transform: scale(.95); transition-duration: .08s; }
+  .opt { animation: rise .45s cubic-bezier(.16, 1, .3, 1) both; position: relative; overflow: hidden; }
+  .opt:hover, .chip:hover { background-image: radial-gradient(110px circle at var(--mx, 50%) var(--my, 50%), var(--soft), transparent 70%); }
+  .q.swap { animation: qIn .5s cubic-bezier(.16, 1, .3, 1) both; }
+  @keyframes qIn { from { opacity: 0; transform: translateY(10px); filter: blur(5px); } to { opacity: 1; transform: none; filter: none; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px) scale(.985); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+  /* المايك جاهز: يتنفس بهدوء؛ يسمع: موجات تتسع */
+  .mic:not(:disabled):not(.rec):not(.busy) { animation: micBreathe 2.8s ease-in-out infinite; }
+  @keyframes micBreathe {
+    0%, 100% { box-shadow: 0 8px 20px -8px var(--brand), 0 0 0 0 color-mix(in srgb, var(--brand) 35%, transparent); }
+    50% { box-shadow: 0 8px 26px -6px var(--brand), 0 0 0 10px color-mix(in srgb, var(--brand) 0%, transparent); }
+  }
+  .mic { position: relative; }
+  .mic.rec::before, .mic.rec::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--rec);
+    animation: ripple 1.6s cubic-bezier(.2, .8, .2, 1) infinite; pointer-events: none; }
+  .mic.rec::after { animation-delay: .8s; }
+  @keyframes ripple { from { transform: scale(1); opacity: .7; } to { transform: scale(2); opacity: 0; } }
+  .row input { transition: border-color .2s, box-shadow .25s; }
+  .row input:focus { outline: 0; border-color: var(--brand); box-shadow: 0 0 0 4px var(--soft); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+  }
 </style>
 </head>
 <body>
@@ -240,6 +270,7 @@
 <div class="toast" id="toast" role="status"></div>
 <input id="camInput" type="file" accept="image/*" capture="environment" hidden>
 <input id="galleryInput" type="file" accept="image/*" multiple hidden>
+<script src="/static/fx.js"></script>
 <script src="/static/m.js"></script>
 </body>
 </html>

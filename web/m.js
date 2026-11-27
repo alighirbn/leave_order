@@ -50,6 +50,9 @@
   // الخيارات: قيم «📷» من صورة الكتاب أولاً وبعرض كامل، والمرقّمة بشارة رقمها، وعمودان إذا كانت قصيرة
   function showQuestion(text, options) {
     const q = $("#question");
+    if (q.textContent !== (text || "بانتظار سؤال من الحاسبة…")) {   // سؤال جديد: يدخل بحركة ناعمة
+      q.classList.remove("swap"); void q.offsetWidth; q.classList.add("swap");
+    }
     q.textContent = text || "بانتظار سؤال من الحاسبة…";
     q.classList.toggle("wait", !text);
     const box = $("#opts");
@@ -67,6 +70,7 @@
       const label = String(o.label || o.value);
       const b = el("button", "opt");
       b.type = "button";
+      b.style.animationDelay = `${Math.min(box.querySelectorAll(".opt").length, 12) * 20}ms`;   // موجة متتابعة
       if (label.startsWith("📷")) b.classList.add("photo", "wide");
       else if (label.length > 26) b.classList.add("wide");
       if (/^(إلغاء|الغاء)$/.test(label)) b.classList.add("danger");
@@ -96,6 +100,7 @@
     if (fresh) { state.qid++; autoTries = 0; }      // سؤال جديد: تسجيل لسؤال سابق يُهمل
     if (!on) micAbort();
     state.awaiting = on;
+    window.FX && FX.busy(!on);
     refresh();
     if (fresh) autoListen();
   }
@@ -567,7 +572,8 @@
       case "preview": state.inPreview = true; showQuestion("المعاينة معروضة على شاشة الحاسبة: " + (ev.title || ""), []); break;
       case "photo": photoCard(ev); break;
       case "ui": applyPcUi(ev); break;
-      case "file": state.inPreview = false; showQuestion("✓ تم حفظ الكتاب: " + (ev.person || ev.name || ""), []); break;
+      case "file": state.inPreview = false; showQuestion("✓ تم حفظ الكتاب: " + (ev.person || ev.name || ""), []);
+        window.FX && FX.celebrate($("#question")); break;
       case "end": {
         state.ended = true;
         showQuestion("انتهت المحادثة.", []);

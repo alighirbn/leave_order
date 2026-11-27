@@ -137,13 +137,14 @@
     }
     let group = null;
     optionBar.classList.toggle("grouped", options.some((o) => o.group));
-    options.forEach((opt) => {
+    options.forEach((opt, i) => {
       if (opt.group && opt.group !== group) {          // عنوان مجموعة (قائمة أنواع الأوامر)
         group = opt.group;
         optionBar.appendChild(el("div", "option-group", group));
       }
       const btn = el("button", "option");
       btn.type = "button";
+      btn.style.animationDelay = `${Math.min(i, 24) * 18}ms`;     // تظهر الأزرار متتابعة كموجة
       const isNum = /^\d+$/.test(String(opt.value));
       if (isNum) btn.appendChild(el("span", "kbd", String(opt.value)));
       btn.appendChild(el("span", null, opt.label || String(opt.value)));
@@ -167,6 +168,7 @@
   function setAwaiting(on, hint = "") {
     const was = state.awaiting;
     state.awaiting = on;
+    window.FX && FX.busy(!on && !state.ended);      // المساعد يفكر: الجزيئات تسرع قليلاً
     if (on && !was) state.qid = (state.qid || 0) + 1;   // رقم السؤال الحالي: نتيجة مايك لسؤال سابق تُهمل
     if (!on) cancelAutoMic();
     if (on && !was) scheduleAutoMic();   // سؤال جديد: شغّل المايك تلقائياً
@@ -462,6 +464,7 @@
         hideTyping();
         addFile(ev);
         markSaved(ev.name);
+        window.FX && FX.celebrate(chat.lastElementChild);
         loadHistory();
         break;
       }
@@ -1163,8 +1166,18 @@
     store.set("ui.theme", theme);
   }
 
+  // تبديل المظهر بدائرة تتسع من الزر (View Transitions)، وبدونها تبديل عادي
   themeBtn.addEventListener("click", () => {
-    applyTheme(state.theme === "dark" ? "light" : "dark");
+    const next = state.theme === "dark" ? "light" : "dark";
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!document.startViewTransition || calm) return applyTheme(next);
+    const r = themeBtn.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    const t = document.startViewTransition(() => applyTheme(next));
+    t.ready.then(() => document.documentElement.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
+      { duration: 650, easing: "cubic-bezier(.2, .8, .2, 1)", pseudoElement: "::view-transition-new(root)" })).catch(() => {});
   });
 
   /* ----------------------------- الشريط الجانبي ----------------------------- */
