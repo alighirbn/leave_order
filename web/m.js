@@ -71,10 +71,12 @@
   }
 
   function setAwaiting(on) {
-    if (on && !state.awaiting) state.qid++;          // سؤال جديد: تسجيل لسؤال سابق يُهمل
+    const fresh = on && !state.awaiting;
+    if (fresh) { state.qid++; autoTries = 0; }      // سؤال جديد: تسجيل لسؤال سابق يُهمل
     if (!on) micAbort();
     state.awaiting = on;
     refresh();
+    if (fresh) autoListen();
   }
 
   function refresh() {
@@ -182,6 +184,50 @@
     if (state.awaiting) micStart();
   });
 
+  /* المايك التلقائي بالموبايل: يفتح وحده مع كل سؤال جديد (مثل زر الحاسبة)، ويعيد المحاولة مرتين
+     إذا لم يسمع كلاماً. الكتابة في الخانة تسد المايك. يُطفئ تلقائي الحاسبة حتى لا يسمع المايكان معاً. */
+  let auto = store.get("m.auto", "0") === "1";
+  let autoTries = 0;
+  const AUTO_RETRIES = 2;
+
+  function drawAuto() { $("#autoBtn").setAttribute("aria-pressed", auto ? "true" : "false"); }
+
+  function autoListen(delay = 500) {
+    if (!auto) return;
+    const q = state.qid;
+    setTimeout(() => {
+      if (auto && state.awaiting && !state.ended && !mic && state.qid === q && !document.hidden
+          && document.activeElement !== $("#input")) micStart();
+    }, delay);
+  }
+
+  // لم يُسمع كلام لنفس السؤال: يعيد الاستماع بحد AUTO_RETRIES ثم ينتظر ضغط الزر
+  function autoRetry(q) {
+    if (!auto || state.qid !== q || !state.awaiting) return;
+    if (autoTries >= AUTO_RETRIES) { micNote("لم أسمع جواباً. اضغط 🎤 وتكلّم."); return; }
+    autoTries++;
+    autoListen(300);
+  }
+
+  function setAuto(on, quiet) {
+    auto = on;
+    store.set("m.auto", on ? "1" : "0");
+    drawAuto();
+    if (!on) { micAbort(); if (!quiet) toast("المايك التلقائي متوقف"); return; }
+    autoTries = 0;
+    if (pcUi.automic) togglePc("automic");          // مايكان معاً يسمعان نفس الكلام
+    toast(pcUi.tts ? "المايك التلقائي يعمل. قراءة النصوص بالحاسبة شغّالة: قد يسمعها مايك الموبايل."
+                   : "المايك التلقائي يعمل: تكلّم بعد كل سؤال");
+    if (state.awaiting && !mic && !state.ended) micStart();     // ضغطة المستخدم: يبدأ فوراً
+  }
+
+  $("#autoBtn").addEventListener("click", () => { buzz(15); setAuto(!auto); });
+  $("#input").addEventListener("focus", () => { if (mic) micAbort(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) micAbort(); else autoListen(300);
+  });
+  drawAuto();
+
   function micErrorText(e) {
     const n = (e && (e.name || e.error)) || "";
     if (/NotAllowed|SecurityError|not-allowed|service-not-allowed/.test(n))
@@ -195,7 +241,7 @@
     const r = new Recognition();
     const myQ = state.qid;
     const t0 = performance.now();
-    let done = false, toLocal = false;
+    let done = false, toLocal = false, silent = false;
     r.lang = lang;
     r.interimResults = true;
     r.continuous = false;
@@ -221,7 +267,7 @@
     r.onerror = (e) => {
       if (e.error === "language-not-supported" && lang !== "ar-SA") { lang = "ar-SA"; toLocal = "retry"; return; }
       if (e.error === "network") { googleDown = true; toLocal = true; return; }
-      if (e.error === "no-speech") micNote("لم أسمع صوتاً، جرّب مرة أخرى.");
+      if (e.error === "no-speech") { silent = true; micNote("لم أسمع صوتاً، جرّب مرة أخرى."); }
       else if (e.error !== "aborted") micNote(micErrorText(e));
     };
     r.onend = () => {
@@ -230,8 +276,9 @@
       if (toLocal === "retry" && state.awaiting && state.qid === myQ) return google();
       if (toLocal && state.awaiting && state.qid === myQ && canRecord) {
         micNote("ما وصلت لـ Google: أكمل بالتعرف في الحاسبة. تكلم مرة ثانية.");
-        record();
+        return record();
       }
+      if (silent || (!done && !$("#input").value.trim())) autoRetry(myQ);
     };
     try { r.start(); } catch (e) { mic = null; micUi(false); micNote(micErrorText(e)); }
   }
@@ -284,7 +331,7 @@
       if (mic === me) mic = null;
       micUi(false);
       if (discard || state.qid !== myQ) return;
-      if (!heard) { micNote("لم أسمع كلاماً، جرّب مرة أخرى."); return; }
+      if (!heard) { micNote("لم أسمع كلاماً، جرّب مرة أخرى."); autoRetry(myQ); return; }
       micUi(true, "⏳ أحوّل الصوت لنص…");
       try {
         const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
@@ -483,7 +530,10 @@
     }
   }
 
-  $("#pcMic").addEventListener("click", () => togglePc("automic"));
+  $("#pcMic").addEventListener("click", () => {
+    if (!pcUi.automic && auto) setAuto(false, true);     // مايك واحد يسمع: الحاسبة بدل الموبايل
+    togglePc("automic");
+  });
   $("#pcTts").addEventListener("click", () => togglePc("tts"));
   loadPcUi();
 

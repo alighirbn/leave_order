@@ -97,6 +97,8 @@
     padding: 8px 0 calc(10px + env(safe-area-inset-bottom)); }
   .engine { display: flex; justify-content: center; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
   .engine button { min-height: 30px; padding: 3px 12px; font-size: 13px; border-radius: 999px; }
+  .engine .auto { margin-inline-start: 6px; }
+  .engine .auto[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); font-weight: 700; }
   .engine button[aria-checked="true"] { background: var(--soft); border-color: var(--brand); color: var(--brand); font-weight: 700; }
   .mic-state { text-align: center; font-size: 13.5px; color: var(--muted); min-height: 20px; margin-bottom: 6px; padding: 0 16px; }
   .mic-state.rec { color: var(--rec); font-weight: 600; }
@@ -172,6 +174,7 @@
       <span>التعرف:</span>
       <button type="button" role="radio" data-engine="google" aria-checked="true">Google</button>
       <button type="button" role="radio" data-engine="pc" aria-checked="false">الحاسبة (whisper)</button>
+      <button type="button" id="autoBtn" class="auto" aria-pressed="false" title="يفتح المايك وحده مع كل سؤال">⟳ تلقائي</button>
     </div>
     <div class="mic-state" id="micState" aria-live="polite"></div>
     <div class="tools">
