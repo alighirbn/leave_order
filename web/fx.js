@@ -20,7 +20,7 @@
     { id: "stars", label: "نجوم", icon: "✧" },
     { id: "bubbles", label: "فقاعات", icon: "◯" },
     { id: "waves", label: "موجات", icon: "〰" },
-    { id: "physics", label: "فيزياء حقيقية", icon: "⚽" },
+    { id: "physics", label: "حروف (فيزياء حقيقية)", icon: "ح" },
     { id: "off", label: "بلا حركة", icon: "⦸" },
   ];
   let style = new URLSearchParams(location.search).get("fx")          // ?fx=stars للتجربة (لا يُحفظ)
@@ -298,136 +298,137 @@
       },
     },
 
-    /* فيزياء حقيقية: كرات بكتلة (∝ r²) وجاذبية وارتداد واحتكاك وتدحرج، تتصادم فيما بينها بدفع حقيقي
-       وتستقر فوق عناصر الصفحة (صندوق الكتابة، الرسائل، الأزرار، الكتاب). الماوس يدفعها، والضغط عليها
-       يمسكها وإفلاتها يرميها بسرعة اليد. بالموبايل الجاذبية تتبع ميلان الجهاز، والهزّ يبعثرها.
-       المايك يسمع ← بئر جاذبية حوله، والمساعد يفكر ← جاذبية القمر. */
+    /* فيزياء حقيقية بحروف عربية: كل حرف جسم صلب مأخوذ من شكل رسمه الحقيقي (مجموعة دوائر ملتصقة، والنقاط جزء منه)،
+       بكتلة وعزم قصور ودوران؛ تصادم بدفع واحتكاك عند نقطة التلامس، فالحرف يتدحرج ويتقلب ويتكدس كقطعة حقيقية.
+       تستقر فوق عناصر الصفحة. الماوس يدفعها، والضغط على حرف يمسكه من تلك النقطة فيتدلى منها، والإفلات يرميه.
+       بالموبايل الجاذبية تتبع ميلان الجهاز والهزّ يبعثرها. المايك بئر جاذبية، والمساعد يفكر = جاذبية القمر. */
     physics: {
-      count: () => Math.max(8, Math.round((coarse ? 16 : 26) * Math.min(1.3, Math.max(0.6, (W * H) / (1400 * 900))) * quality)),
+      count: () => Math.max(7, Math.round((coarse ? 11 : 18) * Math.min(1.3, Math.max(0.6, (W * H) / (1400 * 900))) * quality)),
       make: () => {
-        const r = (coarse ? 9 : 11) + Math.pow(R(), 1.5) * (coarse ? 20 : 26);
-        return { x: r + R() * Math.max(1, W - 2 * r), y: R() * H * 0.55 - H * 0.35, vx: (R() - 0.5) * 3, vy: R() * 2,
-                 r, im: 1 / (r * r), a: R() * TAU, w: 0, c: R() < 0.55 ? 0 : 1 };
+        const ch = LETTERS[Math.floor(R() * LETTERS.length)];
+        const S = Math.round((coarse ? 38 : 50) + R() * (coarse ? 34 : 50));
+        const shape = glyphShape(ch, S);
+        const b = { ch, S, c: R() < 0.55 ? 0 : 1, shape, x: 0, y: 0, vx: (R() - 0.5) * 3, vy: R() * 2, a: (R() - 0.5) * 1.2, w: (R() - 0.5) * 0.04,
+                    im: 1 / shape.mass, iI: 1 / shape.I, br: shape.br };
+        b.x = b.br + R() * Math.max(1, W - 2 * b.br);
+        b.y = R() * H * 0.55 - H * 0.35;
+        return b;
       },
       frame(dt, k) {
         refreshSolids();
-        const mc = micCenter(), S = 3, h = k / S, E = 0.72;          // خطوات فرعية لثبات التصادم
+        // الخطوات الفرعية تزيد مع السرعة: لا يتحرك جزء أكثر من ربع قطره بخطوة (حرف سريع كان يعبر حرفاً آخر)
+        let vmax = 0;
+        for (const b of pts) vmax = Math.max(vmax, Math.hypot(b.vx, b.vy) + Math.abs(b.w) * b.br);
+        const mc = micCenter(), S = Math.min(10, Math.max(3, Math.ceil((vmax * k) / 3))), h = k / S, E = 0.45, MU = 0.45;
         const G = busy ? 0.08 : 0.42;
         const gx = tilt ? tilt.x * G : 0, gy = tilt ? tilt.y * G : G;
-        // سرعة الماوس (أول حركة بعد دخوله لا تُحسب قفزة من خارج الشاشة)
-        const seen = mouse.on && phys.mOn;
+        const seen = mouse.on && phys.mOn;            // سرعة الماوس (أول حركة بعد دخوله لا تُحسب قفزة)
         const mvx = seen ? Math.max(-30, Math.min(30, (mouse.x - phys.mx) / Math.max(k, 0.5))) : 0;
         const mvy = seen ? Math.max(-30, Math.min(30, (mouse.y - phys.my) / Math.max(k, 0.5))) : 0;
         phys.mx = mouse.x; phys.my = mouse.y; phys.mOn = mouse.on;
-        const held = phys.drag && phys.drag.ball;
+        const drag = phys.drag;
+        const mouseBody = { kin: true, x: mouse.x, y: mouse.y, vx: mvx, vy: mvy, w: 0 };
         for (let s = 0; s < S; s++) {
-          for (const p of pts) {
-            if (p === held) {                                         // الممسوكة تتبع اليد كنابض
-              const d = phys.drag;
-              p.vx = (d.x - p.x) * 0.3 / h; p.vy = (d.y - p.y) * 0.3 / h;
-              p.vx = Math.max(-40, Math.min(40, p.vx)); p.vy = Math.max(-40, Math.min(40, p.vy));
-            } else {
-              p.vx += gx * h; p.vy += gy * h;
-              if (mc) {                                               // بئر جاذبية المايك (∝ 1/d²، محدود)
-                const dx = mc.x - p.x, dy = mc.y - p.y, d2 = dx * dx + dy * dy + 900, d = Math.sqrt(d2);
-                const f = Math.min(0.9, 2600 / d2) * h;
-                p.vx += (dx / d) * f; p.vy += (dy / d) * f;
-              }
-              p.vx *= 1 - 0.0015 * h; p.vy *= 1 - 0.0015 * h;     // مقاومة الهواء
+          for (const b of pts) {
+            b.vx += gx * h; b.vy += gy * h;
+            if (mc) {                                   // بئر جاذبية المايك (∝ 1/d²، محدود)
+              const dx = mc.x - b.x, dy = mc.y - b.y, d2 = dx * dx + dy * dy + 900, d = Math.sqrt(d2), f = Math.min(0.9, 2600 / d2) * h;
+              b.vx += (dx / d) * f; b.vy += (dy / d) * f;
             }
-            p.x += p.vx * h; p.y += p.vy * h; p.a += p.w * h;
-            edges(p);
+            if (drag && drag.body === b) holdAt(b, drag, h);
+            b.vx *= 1 - 0.0015 * h; b.vy *= 1 - 0.0015 * h; b.w *= 1 - 0.004 * h;
+            const sp = Math.hypot(b.vx, b.vy);                // سرعة قصوى (مقاومة الهواء الحقيقية تحدّها)
+            if (sp > 24) { b.vx *= 24 / sp; b.vy *= 24 / sp; }
+            b.x += b.vx * h; b.y += b.vy * h; b.a += b.w * h;
           }
-          // تصادم الكرات: عدة تمريرات (حتى تثبت الأكوام)، ثم الحواف من جديد
           for (let it = 0; it < 3; it++) {
-            for (let i = 0; i < pts.length; i++) {
-              const a = pts[i], ia = a === held ? 0 : a.im;
-              for (let j = i + 1; j < pts.length; j++) {
-                const b = pts[j], dx = b.x - a.x, dy = b.y - a.y, rr = a.r + b.r;
-                if (Math.abs(dx) > rr || Math.abs(dy) > rr) continue;
-                const d2 = dx * dx + dy * dy;
-                if (d2 >= rr * rr || d2 < 1e-6) continue;
-                const ib = b === held ? 0 : b.im, sum = ia + ib;
-                if (!sum) continue;
-                const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, pen = (rr - d) * 0.8;
-                a.x -= nx * pen * (ia / sum); a.y -= ny * pen * (ia / sum);
-                b.x += nx * pen * (ib / sum); b.y += ny * pen * (ib / sum);
-                const vrel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-                if (vrel < 0) {
-                  const e = -vrel < 0.8 ? 0 : E * 0.9;                 // تلامس هادئ = بلا ارتداد (استقرار)
-                  const J = -(1 + e) * vrel / sum;
-                  a.vx -= J * ia * nx; a.vy -= J * ia * ny;
-                  b.vx += J * ib * nx; b.vy += J * ib * ny;
-                  // احتكاك التلامس: يبطئ الانزلاق بين الكرتين ويدوّرهما
-                  const tx = -ny, ty = nx, vt = (b.vx - a.vx) * tx + (b.vy - a.vy) * ty, Jt = vt * 0.15 / sum;
-                  a.vx += Jt * ia * tx; a.vy += Jt * ia * ty;
-                  b.vx -= Jt * ib * tx; b.vy -= Jt * ib * ty;
-                  a.w += vt * 0.2 / a.r; b.w -= vt * 0.2 / b.r;
+            for (const b of pts) {
+              const cs = Math.cos(b.a), sn = Math.sin(b.a);
+              for (const c of b.shape.circles) {
+                const px = b.x + cs * c.x - sn * c.y, py = b.y + sn * c.x + cs * c.y, r = c.r;
+                // الجدران والأرض (n من الحرف نحو الجدار)
+                if (px < r) contact(b, null, px - r, py, -1, 0, r - px, E, MU);
+                else if (px > W - r) contact(b, null, px + r, py, 1, 0, px + r - W, E, MU);
+                if (py > H - r) contact(b, null, px, py + r, 0, 1, py + r - H, E, MU);
+                else if (py < -H) contact(b, null, px, py - r, 0, -1, -H - py, E, MU);
+                if (tilt && py < r) contact(b, null, px, py - r, 0, -1, r - py, E, MU);   // سقف حقيقي مع الميلان
+                for (const sb of phys.solids) boxContact(b, px, py, r, sb, E, MU);
+                if (mouse.on && !coarse && !(drag && drag.body === b)) {   // الماوس جسم متحرك بكتلة لا نهائية
+                  const dx = mouse.x - px, dy = mouse.y - py, rr = r + 14, d2 = dx * dx + dy * dy;
+                  if (d2 < rr * rr && d2 > 0.01) { const d = Math.sqrt(d2); contact(b, mouseBody, px + dx / d * r, py + dy / d * r, dx / d, dy / d, rr - d, E, MU); }
                 }
               }
             }
-            for (const p of pts) edges(p);
-          }
-          for (const p of pts) {                                       // مقاومة التدحرج: السرعة الضئيلة تخمد
-            if (p !== held && p.vx * p.vx + p.vy * p.vy < 0.02) { p.vx *= 0.8; p.vy *= 0.8; p.w *= 0.9; }
-          }
-        }
-        function edges(p) {
-          // الحواف: جدران وأرض وسقف بعيد (الكرات تولد فوق الشاشة وتسقط)
-          if (p.x < p.r) { p.x = p.r; if (p.vx < 0) p.vx = -p.vx * E; }
-          else if (p.x > W - p.r) { p.x = W - p.r; if (p.vx > 0) p.vx = -p.vx * E; }
-          if (p.y > H - p.r) { p.y = H - p.r; if (p.vy > 0) p.vy = p.vy < 1 ? 0 : -p.vy * E; ground(p, 0, -1, h); }
-          else if (p.y < -H) { p.y = -H; if (p.vy < 0) p.vy = -p.vy * E; }
-          if (tilt && p.y < p.r) { p.y = p.r; if (p.vy < 0) p.vy = -p.vy * E; ground(p, 0, 1, h); }   // سقف حقيقي مع الميلان
-          for (const b of phys.solids) collideBox(p, b, E, h);
-          if (mouse.on && !coarse && p !== held) {                    // الماوس جسم متحرك بكتلة لا نهائية
-            const dx = p.x - mouse.x, dy = p.y - mouse.y, rr = p.r + 16, d2 = dx * dx + dy * dy;
-            if (d2 < rr * rr && d2 > 0.01) {
-              const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
-              p.x += nx * (rr - d); p.y += ny * (rr - d);
-              const vn = (p.vx - mvx) * nx + (p.vy - mvy) * ny;
-              if (vn < 0) { p.vx -= (1 + E) * vn * nx; p.vy -= (1 + E) * vn * ny; }
+            // الحروف فيما بينها: فحص سريع بنصف القطر المحيط ثم دائرة بدائرة (أعمق تلامس)
+            for (let i = 0; i < pts.length; i++) {
+              const A = pts[i];
+              for (let j = i + 1; j < pts.length; j++) {
+                const B = pts[j], dx = B.x - A.x, dy = B.y - A.y, rr = A.br + B.br;
+                if (dx * dx + dy * dy > rr * rr) continue;
+                const ca = Math.cos(A.a), sa = Math.sin(A.a), cb = Math.cos(B.a), sb = Math.sin(B.a);
+                const hits = [];
+                for (const u of A.shape.circles) {
+                  const ax = A.x + ca * u.x - sa * u.y, ay = A.y + sa * u.x + ca * u.y;
+                  for (const v of B.shape.circles) {
+                    const bx = B.x + cb * v.x - sb * v.y, by = B.y + sb * v.x + cb * v.y;
+                    const ex = bx - ax, ey = by - ay, R2 = u.r + v.r, e2 = ex * ex + ey * ey;
+                    if (e2 >= R2 * R2 || e2 < 1e-6) continue;
+                    const d = Math.sqrt(e2);
+                    hits.push({ nx: ex / d, ny: ey / d, pen: R2 - d, px: ax + ex / d * u.r, py: ay + ey / d * u.r, r: u.r });
+                  }
+                }
+                // حتى 3 نقاط تلامس متباعدة (حرفان متشابكان يتلامسان بأكثر من مكان)، الأعمق أولاً
+                hits.sort((p, q) => q.pen - p.pen);
+                const used = [];
+                for (const c of hits) {
+                  if (used.length === 3) break;
+                  if (used.some((u) => (u.px - c.px) ** 2 + (u.py - c.py) ** 2 < (c.r * 1.5) ** 2)) continue;
+                  used.push(c);
+                  contact(A, B, c.px, c.py, c.nx, c.ny, c.pen, E, MU);
+                }
+              }
             }
           }
+          for (const b of pts) {                          // مقاومة التدحرج: الحركة الضئيلة تخمد
+            if (!(drag && drag.body === b) && b.vx * b.vx + b.vy * b.vy < 0.02 && Math.abs(b.w) < 0.002) { b.vx *= 0.8; b.vy *= 0.8; b.w *= 0.8; }
+          }
         }
-        // الرسم: كرة زجاجية بتدرّج وظل، وخط «درزة» يدور مع التدحرج، ولمعة ثابتة من الأعلى
+        // الرسم: صورة الحرف مدوّرة حول مركز كتلته
         ctx.clearRect(0, 0, W, H);
-        for (const p of pts) {
-          if (p.y < -p.r) continue;
-          const col = colors[p.c];
-          const g = ctx.createRadialGradient(p.x - p.r * 0.35, p.y - p.r * 0.4, p.r * 0.15, p.x, p.y, p.r);
-          g.addColorStop(0, rgba(col, light ? 0.55 : 0.6));
-          g.addColorStop(1, rgba(col, light ? 0.2 : 0.18));
-          ctx.fillStyle = g;
-          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill();
-          ctx.strokeStyle = rgba(col, light ? 0.7 : 0.75); ctx.lineWidth = p === held ? 2.5 : 1.2;
-          ctx.stroke();
+        for (const b of pts) {
+          if (b.y < -b.br) continue;
+          const sp = sprite(b);
           ctx.save();
-          ctx.beginPath(); ctx.arc(p.x, p.y, p.r - 1, 0, TAU); ctx.clip();
-          ctx.strokeStyle = rgba(light ? "#ffffff" : ink, light ? 0.55 : 0.32); ctx.lineWidth = Math.max(1, p.r * 0.12);
-          ctx.beginPath();
-          ctx.ellipse(p.x, p.y, p.r * 0.95, p.r * 0.35, p.a, 0, TAU);
-          ctx.stroke();
+          ctx.translate(b.x, b.y); ctx.rotate(b.a);
+          ctx.drawImage(sp.img, -sp.ox, -sp.oy, sp.w, sp.h);
           ctx.restore();
-          ctx.fillStyle = rgba("#ffffff", light ? 0.75 : 0.5);
-          ctx.beginPath(); ctx.arc(p.x - p.r * 0.4, p.y - p.r * 0.45, Math.max(1, p.r * 0.16), 0, TAU); ctx.fill();
+        }
+        if (drag && drag.body) {                         // خيط من اليد لنقطة الإمساك
+          const b = drag.body, cs = Math.cos(b.a), sn = Math.sin(b.a);
+          const px = b.x + cs * drag.lx - sn * drag.ly, py = b.y + sn * drag.lx + cs * drag.ly;
+          ctx.strokeStyle = rgba(colors[0], 0.6); ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(drag.x, drag.y); ctx.stroke();
+          ctx.fillStyle = rgba(colors[0], 0.9);
+          ctx.beginPath(); ctx.arc(px, py, 3, 0, TAU); ctx.fill();
         }
       },
-      // الضغط على كرة يمسكها (true = لا شرارة ولا تحديد نص)
+      // الضغط على حرف يمسكه من نقطة الضغط (إحداثيات محلية في الحرف)
       grab(e) {
-        let best = null, bd = 1e9;
-        for (const p of pts) {
-          const d = Math.hypot(p.x - e.clientX, p.y - e.clientY);
-          if (d < p.r + (coarse ? 14 : 6) && d < bd) { best = p; bd = d; }
+        for (let i = pts.length - 1; i >= 0; i--) {
+          const b = pts[i], dx = e.clientX - b.x, dy = e.clientY - b.y;
+          if (dx * dx + dy * dy > (b.br + 10) * (b.br + 10)) continue;
+          const cs = Math.cos(-b.a), sn = Math.sin(-b.a), lx = cs * dx - sn * dy, ly = sn * dx + cs * dy;
+          if (b.shape.circles.some((c) => (c.x - lx) ** 2 + (c.y - ly) ** 2 < (c.r + (coarse ? 12 : 5)) ** 2)) {
+            phys.drag = { id: e.pointerId, body: b, lx, ly, x: e.clientX, y: e.clientY };
+            return true;
+          }
         }
-        if (!best) return false;
-        phys.drag = { id: e.pointerId, ball: best, x: e.clientX, y: e.clientY };
-        return true;
+        return false;
       },
-      blast(x, y) {                                       // الحفظ: انفجار يدفع الكرات بحسب البعد والكتلة
-        for (const p of pts) {
-          const dx = p.x - x, dy = p.y - y, d = Math.hypot(dx, dy) || 1, f = Math.min(14, 9000 / (d + 60)) * Math.sqrt(p.im) * 18;
-          p.vx += (dx / d) * f; p.vy += (dy / d) * f - 3;
+      blast(x, y) {                                       // الحفظ: انفجار يدفع الحروف ويدوّرها بحسب البعد والكتلة
+        for (const b of pts) {
+          const dx = b.x - x, dy = b.y - y, d = Math.hypot(dx, dy) || 1, f = Math.min(14, 9000 / (d + 60)) * Math.sqrt(b.im) * 18;
+          b.vx += (dx / d) * f; b.vy += (dy / d) * f - 3; b.w += (R() - 0.5) * 0.25;
         }
       },
     },
@@ -480,35 +481,146 @@
     for (const s of out) s.rad = Math.min(14, (s.r - s.l) / 2, (s.b - s.t) / 2);
     phys.solids = out;
   }
-  function ground(p, nx, ny, h) {
-    // تلامس مع سطح: احتكاك يبطئ الانزلاق، والدوران يساوي سرعة التدحرج (v = ωr)
-    const tx = -ny, ty = nx, vt = p.vx * tx + p.vy * ty;
-    p.vx -= tx * vt * 0.012 * h; p.vy -= ty * vt * 0.012 * h;
-    p.w = vt / p.r;
+  /* ---------- الجسم الصلب: تلامس بدفع ودوران واحتكاك ---------- */
+  // n من A نحو B (أو نحو الجسم الثابت)، والنقطة (px,py) موضع التلامس، وpen عمق التداخل
+  function contact(A, B, px, py, nx, ny, pen, e, mu) {
+    const dyn = B && !B.kin;
+    const imA = A.im, iIA = A.iI, imB = dyn ? B.im : 0, iIB = dyn ? B.iI : 0, sum = imA + imB;
+    if (!sum) return;
+    // تصحيح الموضع بنسبة الكتلة، بسماحية صغيرة وبحد أعلى لكل خطوة (قفزة كبيرة كانت تضخ طاقة فيرتجف الكوم)
+    const corr = Math.min(4, Math.max(0, pen - 0.3) * 0.8) / sum;
+    A.x -= nx * corr * imA; A.y -= ny * corr * imA;
+    if (dyn) { B.x += nx * corr * imB; B.y += ny * corr * imB; }
+    const rax = px - A.x, ray = py - A.y;
+    const rbx = B ? px - B.x : 0, rby = B ? py - B.y : 0;
+    const vbx = B ? B.vx - (B.w || 0) * rby : 0, vby = B ? B.vy + (B.w || 0) * rbx : 0;
+    let rvx = vbx - (A.vx - A.w * ray), rvy = vby - (A.vy + A.w * rax);
+    const vn = rvx * nx + rvy * ny;
+    if (vn >= 0) return;
+    const rnA = rax * ny - ray * nx, rnB = rbx * ny - rby * nx;
+    const kn = imA + imB + rnA * rnA * iIA + rnB * rnB * iIB;
+    const J = -(1 + (-vn < 0.9 ? 0 : e)) * vn / kn;          // تلامس هادئ = بلا ارتداد (استقرار الأكوام)
+    apply(A, B, dyn, px, py, -nx * J, -ny * J);
+    // الاحتكاك (كولوم): يوقف الانزلاق بحدود μJ، وهو الذي يجعل الحرف يتدحرج ويتقلب بدل أن ينزلق
+    rvx = (B ? B.vx - (B.w || 0) * rby : 0) - (A.vx - A.w * ray);
+    rvy = (B ? B.vy + (B.w || 0) * rbx : 0) - (A.vy + A.w * rax);
+    const tx = -ny, ty = nx, vt = rvx * tx + rvy * ty;
+    const rtA = rax * ty - ray * tx, rtB = rbx * ty - rby * tx;
+    const kt = imA + imB + rtA * rtA * iIA + rtB * rtB * iIB;
+    const Jt = Math.max(-mu * J, Math.min(mu * J, vt / kt));
+    apply(A, B, dyn, px, py, tx * Jt, ty * Jt);
   }
-  function collideBox(p, b, E, h) {
-    if (p.x + p.r < b.l || p.x - p.r > b.r || p.y + p.r < b.t || p.y - p.r > b.b) return;
-    // أقرب نقطة على المستطيل (بزوايا مدوّرة)
-    const cx = Math.max(b.l + b.rad, Math.min(p.x, b.r - b.rad)), cy = Math.max(b.t + b.rad, Math.min(p.y, b.b - b.rad));
-    let dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy);
-    const lim = p.r + b.rad;
+  // دفع (jx,jy) على A عند النقطة، وعكسه على B
+  function apply(A, B, dyn, px, py, jx, jy) {
+    A.vx += jx * A.im; A.vy += jy * A.im; A.w += ((px - A.x) * jy - (py - A.y) * jx) * A.iI;
+    if (dyn) { B.vx -= jx * B.im; B.vy -= jy * B.im; B.w -= ((px - B.x) * jy - (py - B.y) * jx) * B.iI; }
+  }
+  // دائرة من حرف مقابل جسم ثابت من الصفحة (مستطيل بزوايا مدوّرة)
+  function boxContact(b, px, py, r, s, E, MU) {
+    if (px + r < s.l || px - r > s.r || py + r < s.t || py - r > s.b) return;
+    const cx = Math.max(s.l + s.rad, Math.min(px, s.r - s.rad)), cy = Math.max(s.t + s.rad, Math.min(py, s.b - s.rad));
+    const dx = cx - px, dy = cy - py, d = Math.hypot(dx, dy), lim = r + s.rad;
     if (d >= lim) return;
-    let nx, ny;
-    if (d < 1e-6 || (p.x > b.l && p.x < b.r && p.y > b.t && p.y < b.b && d < b.rad)) {
-      // المركز داخل الجسم (وُلدت فيه أو دفعها جسم مجاور): تخرج من فوقه دائماً
-      // (الإخراج من أقرب ضلع كان يرميها في الجسر تحته فيعيدها، فتعلق داخله)
-      nx = 0; ny = -1;
-      p.y = b.t - p.r;
+    if (d < 1e-6 || (px > s.l && px < s.r && py > s.t && py < s.b && d < s.rad)) {
+      // المركز داخل الجسم: كل الحرف يخرج من الجهة الأقرب لمركز كتلته (كان «ا» العمودي ينغرز في زر:
+      // دوائره العليا تخرج فوق والسفلى تحت فيعلق)، ومن ضلع لا يقود لجسم مجاور (الجسر تحته)، وإلا من فوق
+      const sides = [[b.x - s.l, 1, 0, s.l - r, py], [s.r - b.x, -1, 0, s.r + r, py], [b.y - s.t, 0, 1, px, s.t - r], [s.b - b.y, 0, -1, px, s.b + r]]
+        .sort((u, v) => u[0] - v[0]);
+      const free = sides.find(([, , , qx, qy]) => qx > 0 && qx < W && qy < H &&           // لا مخرج خارج الشاشة
+        !phys.solids.some((o) => o !== s && qx > o.l && qx < o.r && qy > o.t && qy < o.b)) || [0, 0, 1];
+      const [, nx, ny] = free;
+      const depth = nx ? (nx > 0 ? px - s.l : s.r - px) : (ny > 0 ? py - s.t : s.b - py);   // عمق هذه الدائرة نحو ذلك الضلع
+      contact(b, null, px - nx * r, py - ny * r, nx, ny, Math.max(0, depth) + r, E, MU);
     } else {
-      nx = dx / d; ny = dy / d;
-      p.x += nx * (lim - d); p.y += ny * (lim - d);
+      contact(b, null, px + dx / d * r, py + dy / d * r, dx / d, dy / d, lim - d, E, MU);
     }
-    const vn = p.vx * nx + p.vy * ny;
-    if (vn < 0) {
-      const e = Math.abs(vn) < 1 ? 0 : E;
-      p.vx -= (1 + e) * vn * nx; p.vy -= (1 + e) * vn * ny;
+  }
+  // الإمساك: قيد نابضي عند نقطة الإمساك (الحرف يتدلى منها ويدور حولها كجسم حقيقي)
+  function holdAt(b, d, h) {
+    const cs = Math.cos(b.a), sn = Math.sin(b.a);
+    const rx = cs * d.lx - sn * d.ly, ry = sn * d.lx + cs * d.ly;
+    const px = b.x + rx, py = b.y + ry;
+    for (const [nx, ny] of [[1, 0], [0, 1]]) {
+      const v = (b.vx - b.w * ry) * nx + (b.vy + b.w * rx) * ny;
+      const want = Math.max(-40, Math.min(40, ((d.x - px) * nx + (d.y - py) * ny) * 0.25 / h));
+      const rn = rx * ny - ry * nx, meff = 1 / (b.im + rn * rn * b.iI);
+      const J = (want - v) * meff * 0.6;
+      b.vx += nx * J * b.im; b.vy += ny * J * b.im; b.w += rn * J * b.iI;
     }
-    ground(p, nx, ny, h);
+    b.w *= 0.985;                                              // تخميد التأرجح
+  }
+
+  /* ---------- الحروف: شكل كل حرف من رسمه الحقيقي (دوائر)، وصورته مخزّنة ---------- */
+  const LETTERS = "ابتثجحخدذرزسشصضطظعغفقكلمنهوي".split("");
+  const FONT = (S) => `900 ${S}px "Segoe UI", "Dubai", Tahoma, "Noto Naskh Arabic", sans-serif`;
+  const shapeCache = new Map(), spriteCache = new Map();
+  function glyphCanvas(ch, S) {
+    const c = document.createElement("canvas"), pad = Math.ceil(S * 0.35);
+    const g = c.getContext("2d");
+    g.font = FONT(S);
+    const m = g.measureText(ch);
+    const w = Math.ceil((m.width || S * 0.6) + pad * 2), hgt = Math.ceil(S * 1.6 + pad);
+    c.width = w; c.height = hgt;
+    g.font = FONT(S); g.textAlign = "center"; g.textBaseline = "middle"; g.direction = "rtl";
+    return { c, g, w, h: hgt, cx: w / 2, cy: hgt / 2 };
+  }
+  function glyphShape(ch, S) {
+    const key = ch + "|" + S;
+    if (shapeCache.has(key)) return shapeCache.get(key);
+    const gc = glyphCanvas(ch, S);
+    gc.g.fillStyle = "#000"; gc.g.fillText(ch, gc.cx, gc.cy);
+    let data = null;
+    try { data = gc.g.getImageData(0, 0, gc.w, gc.h).data; } catch {}
+    const filled = (x, y) => {
+      x = Math.round(x); y = Math.round(y);
+      return !!data && x >= 0 && y >= 0 && x < gc.w && y < gc.h && data[(y * gc.w + x) * 4 + 3] > 110;
+    };
+    let circles = [];
+    for (let g = Math.max(5, S * 0.12); g < S; g *= 1.18) {   // شبكة أخشن حتى لا تزيد الدوائر عن 14
+      circles = [];
+      for (let y = g / 2; y < gc.h; y += g) {
+        for (let x = g / 2; x < gc.w; x += g) {
+          let hit = 0;
+          for (const oy of [-0.33, 0, 0.33]) for (const ox of [-0.33, 0, 0.33]) if (filled(x + ox * g, y + oy * g)) hit++;
+          if (hit >= 3) circles.push({ x, y, r: g * 0.62 });
+        }
+      }
+      if (circles.length <= 14) break;
+    }
+    if (!circles.length) circles = [{ x: gc.cx, y: gc.cy, r: S * 0.25 }];
+    // مركز الكتلة وعزم القصور (كل دائرة كتلتها ∝ r²)
+    let mass = 0, mx = 0, my = 0;
+    for (const c of circles) { const m = c.r * c.r; mass += m; mx += c.x * m; my += c.y * m; }
+    mx /= mass; my /= mass;
+    let I = 0, br = 0;
+    for (const c of circles) {
+      c.x -= mx; c.y -= my;
+      const m = c.r * c.r;
+      I += m * (c.x * c.x + c.y * c.y + 0.5 * c.r * c.r);
+      br = Math.max(br, Math.hypot(c.x, c.y) + c.r);
+    }
+    const shape = { circles, mass, I, br, ox: mx, oy: my, w: gc.w, h: gc.h };
+    shapeCache.set(key, shape);
+    return shape;
+  }
+  // صورة الحرف بألوان المظهر الحالي (تدرّج + حافة رفيعة)، تُعاد مع تغيّر المظهر
+  function sprite(b) {
+    const key = b.ch + "|" + b.S + "|" + b.c + "|" + colors.join() + "|" + light;
+    let sp = spriteCache.get(key);
+    if (sp) return sp;
+    const gc = glyphCanvas(b.ch, b.S), g = gc.g, col = colors[b.c], col2 = colors[1 - b.c];
+    const grad = g.createLinearGradient(0, gc.cy - b.S * 0.6, 0, gc.cy + b.S * 0.6);
+    grad.addColorStop(0, rgba(col, light ? 0.95 : 0.9));
+    grad.addColorStop(1, rgba(col2, light ? 0.75 : 0.65));
+    g.lineJoin = "round";
+    g.lineWidth = Math.max(2, b.S * 0.05);
+    g.strokeStyle = rgba(light ? "#0d1b34" : "#ffffff", light ? 0.18 : 0.22);
+    g.strokeText(b.ch, gc.cx, gc.cy);
+    g.fillStyle = grad;
+    g.fillText(b.ch, gc.cx, gc.cy);
+    sp = { img: gc.c, ox: b.shape.ox, oy: b.shape.oy, w: gc.w, h: gc.h };
+    spriteCache.set(key, sp);
+    return sp;
   }
 
   // الميلان (الموبايل): accelerationIncludingGravity ← اتجاه الجاذبية على الشاشة
