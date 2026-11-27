@@ -6,8 +6,9 @@
 
 - الفهم كله **قواعد وقوائم مغلقة** (لا LLM). التعرف على الكلام: faster-whisper محلياً (أو Google عبر كروم بالويب).
 - كل النصوص والرسائل بالعربية. الأسماء/المدارس تُطابق مع `data.json`.
-- المجلد مستودع **git محلي** (بدون remote). `.gitignore` يستثني: `data.json` و`*.xlsx` (بيانات الموظفين؛ نسخها في `backups/`)،
-  `orders/`، `backups/`، `samples/`، `models/`، `__pycache__/`، وملفات Word المؤقتة. اعمل commit بعد كل تعديل ناجح الاختبارات.
+- المجلد مستودع git مربوط بـ `origin` = `https://github.com/alighirbn/leave_order.git` (فرع `master`). `.gitignore` يستثني: `data.json` و`*.xlsx` (بيانات الموظفين؛ نسخها في `backups/`)،
+  `orders/`، `backups/`، `samples/`، `models/`، `__pycache__/`، ملفات Word المؤقتة، والأسرار: `gemini_key.txt` و`phone_token.txt` و`certs/`.
+  اعمل commit بعد كل تعديل ناجح الاختبارات؛ **الرفع (`git push`) فقط بطلب المستخدم**، وافحص قبله أن الملفات الخارجة بلا بيانات موظفين ولا أسرار.
 
 ---
 
