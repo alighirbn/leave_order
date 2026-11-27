@@ -43,7 +43,7 @@
   function refresh() {
     const on = state.awaiting && !state.ended;
     $("#sendBtn").disabled = !on;
-    document.querySelectorAll("#opts button").forEach((b) => { b.disabled = !on; });
+    document.querySelectorAll("#opts button:not(.end-new)").forEach((b) => { b.disabled = !on; });
     $("#micBtn").disabled = !on && !mic;
   }
 
@@ -339,14 +339,37 @@
     switch (ev.type) {
       case "say": micAbort(); showQuestion(ev.text, ev.options); break;
       case "await": setAwaiting(true); break;
-      case "user": setAwaiting(false); break;
+      case "user": state.answered = true; setAwaiting(false); break;
       case "preview": showQuestion("المعاينة معروضة على شاشة الحاسبة: " + (ev.title || ""), []); break;
       case "photo": photoCard(ev); break;
       case "file": showQuestion("✓ تم حفظ الكتاب: " + (ev.person || ev.name || ""), []); break;
-      case "end": state.ended = true; showQuestion("انتهت المحادثة. ابدأ أمراً جديداً من الحاسبة.", []); break;
+      case "end": {
+        state.ended = true;
+        showQuestion("انتهت المحادثة.", []);
+        const b = el("button", "primary end-new", "＋ أمر جديد");
+        b.type = "button";
+        b.addEventListener("click", newOrder);
+        $("#opts").appendChild(b);
+        break;
+      }
       default: break;
     }
   }
+
+  /* «أمر جديد» من الموبايل: نفس زر الحاسبة (محادثة جديدة لكل الشاشات). يسأل فقط إذا الأمر الحالي بدأ ولم ينتهِ */
+  async function newOrder() {
+    if (state.answered && !state.ended && !confirm("بدء أمر جديد؟ الأمر الحالي غير المحفوظ يضيع.")) return;
+    micAbort();
+    try {
+      const r = await fetch("/api/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.ok === false) throw new Error(d.error || "تعذر بدء أمر جديد");
+      showQuestion("", []);
+    } catch (e) {
+      alert(e.message);
+    }
+  }
+  $("#newBtn").addEventListener("click", newOrder);
 
   async function poll() {
     for (;;) {
@@ -355,7 +378,8 @@
         if (r.status === 403) { setStatus("غير مربوط: امسح رمز QR من الحاسبة", "off"); return; }
         const d = await r.json();
         if (state.started !== null && d.started !== state.started) {      // محادثة جديدة على الحاسبة
-          state.since = 0; state.ended = false; state.cards = {};
+          state.since = 0; state.ended = false; state.cards = {}; state.answered = false;
+          showQuestion("", []);
           $("#readings").innerHTML = "";
           state.started = d.started;
           continue;

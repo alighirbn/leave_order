@@ -52,7 +52,7 @@ PHONE_TOKEN_FILE = ROOT / "phone_token.txt"
 LOCAL_IPS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
 PHONE_GET = {"/m", "/api/events", "/api/voice", "/static/m.js", "/static/eagle.jpg"}
 PHONE_GET_PREFIX = ("/api/photo/",)
-PHONE_POST = {"/api/input", "/api/photos", "/api/transcribe"}
+PHONE_POST = {"/api/input", "/api/photos", "/api/transcribe", "/api/session"}   # session: «أمر جديد» فقط (بلا أمر مشابه)
 MAX_PHOTO_BYTES = 8 * 1024 * 1024
 PHOTO_NO_SUGGEST = ("وجدت أكثر من اسم",)     # أسئلة فرعية لا تُفهم فيها قيمة الصورة
 SERVER = {"host": "127.0.0.1", "port": 8000}
@@ -888,6 +888,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/session":
             similar = None
             name = str(data.get("similar") or "")
+            if name and self._remote():               # الموبايل يبدأ أمراً جديداً فقط؛ «أمر مشابه» يقرأ الأرشيف فيبقى للحاسبة
+                return self._json({"ok": False, "error": "«أمر مشابه» من الحاسبة فقط."}, 403)
             if name:
                 similar = read_answers(ORDERS).get(name)
                 if similar is None:

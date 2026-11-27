@@ -237,6 +237,23 @@ srv.shutdown()
 srv.server_close()
 for path in ("/api/voice", "/static/m.js"):
     check(f"phone may GET {path}", guard("192.168.100.30", path, cookie=f"lo_k={tok}")[0], True)
+check("phone may start a new order", guard("192.168.100.30", "/api/session", post=True, cookie=f"lo_k={tok}")[0], True)
+
+# «أمر مشابه» من الموبايل مرفوض قبل أي تغيير للجلسة (لا يصل لـ MANAGER.reset)
+import io
+body = json.dumps({"similar": "x.docx"}).encode()
+h = W.Handler.__new__(W.Handler)
+h.client_address = ("192.168.100.30", 5555)
+h.path = "/api/session"
+h.headers = FakeHeaders({"Cookie": f"lo_k={tok}", "Content-Length": str(len(body))})
+h.rfile = io.BytesIO(body)
+sent = []
+h._send = lambda code, *a, **k: sent.append(code)
+real_reset = W.MANAGER.reset
+W.MANAGER.reset = lambda *a, **k: problems.append("phone similar reached MANAGER.reset")
+h.do_POST()
+W.MANAGER.reset = real_reset
+check("phone similar order refused", sent, [403])
 
 if problems:
     print("\n".join(problems))

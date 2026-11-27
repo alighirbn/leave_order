@@ -28,6 +28,10 @@
   .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); display: inline-block; }
   .dot.on { background: #2e9e5b; } .dot.off { background: #c0392b; }
   #status { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  header { flex-wrap: wrap; }
+  #status { flex-basis: 100%; order: 3; }
+  button.new { padding: 8px 12px; font-size: 15px; font-weight: 600; border-color: var(--brand); color: var(--brand); }
+  .end-new { width: 100%; margin-top: 12px; padding: 16px; font-size: 18px; font-weight: 600; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
   .q { font-size: 18px; line-height: 1.7; white-space: pre-wrap; }
   .q.wait { color: var(--muted); }
@@ -66,6 +70,7 @@
 <header>
   <img src="/static/eagle.jpg" alt="">
   <h1>كاميرا الأوامر</h1>
+  <button class="new" id="newBtn" type="button">＋ أمر جديد</button>
   <span id="status"><span class="dot" id="dot"></span><span id="statusText">جارٍ الاتصال…</span></span>
 </header>
 
