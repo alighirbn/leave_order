@@ -124,6 +124,23 @@
     font-size: 15px; text-align: center; box-shadow: var(--shadow); opacity: 0; transform: translateY(8px);
     transition: opacity .2s, transform .2s; pointer-events: none; }
   .toast.show { opacity: 1; transform: none; }
+  /* ---------- بيانات الموظف (من المعاينة) ---------- */
+  .sheet { position: fixed; inset: 0; z-index: 20; background: var(--bg); overflow-y: auto;
+    padding: calc(12px + env(safe-area-inset-top)) 0 calc(90px + env(safe-area-inset-bottom)); }
+  .sheet h2 { font-size: 18px; margin: 4px 0 2px; }
+  .sheet .muted { margin: 0 0 10px; }
+  .pf { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pf label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); min-width: 0; }
+  .pf label.full { grid-column: 1 / -1; }
+  .pf input, .pf select, .pf textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--card);
+    border: 1px solid var(--line2); border-radius: 12px; padding: 9px 10px; min-height: 44px; width: 100%; }
+  .pf textarea { min-height: 84px; resize: vertical; line-height: 1.6; }
+  .sheet-bar { position: fixed; inset: auto 0 0 0; z-index: 21; background: var(--dock); border-top: 1px solid var(--line);
+    padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); }
+  .sheet-bar .wrap { display: flex; gap: 10px; }
+  .sheet-bar button { flex: 1; font-weight: 600; }
+  .sheet-bar .primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+  #opts .person-btn { grid-column: 1 / -1; border-color: var(--brand); color: var(--brand); font-weight: 600; }
 </style>
 </head>
 <body>
@@ -188,6 +205,34 @@
     </form>
   </div>
 </nav>
+
+<section class="sheet" id="personSheet" hidden aria-labelledby="pfTitle">
+  <div class="wrap">
+    <h2 id="pfTitle">بيانات الموظف</h2>
+    <p class="muted">تُحفظ في قاعدة الموظفين ويتحدث الأمر فوراً على الحاسبة، ثم اعتمده.</p>
+    <form class="pf" id="personForm" autocomplete="off">
+      <label class="full">الاسم<input name="name" required></label>
+      <label>الجنس<select name="gender"><option value="">—</option><option value="m">ذكر</option><option value="f">أنثى</option></select></label>
+      <label>المنصب<select name="position"><option value="">—</option><option>مدير</option><option>معاون</option></select></label>
+      <label class="full">جهة الملاك<select name="staff"><option value="">—</option><option value="literacy">ملاك محو الامية</option><option value="general">ملاك المديرية العامة</option><option value="contract">عقد</option></select></label>
+      <label class="full">الوصف الوظيفي<textarea name="job_desc"></textarea></label>
+      <label>مكان الدوام<input name="place_name" list="mPlaces"></label>
+      <label>نوعه<select name="place_kind"><option>مدرسة</option><option>مركز</option><option>قسم</option><option>ديوان</option><option>جهة</option></select></label>
+      <label>الاختصاص<input name="specialty"></label>
+      <label>المدرسة الأصلية<input name="home_school" list="mHomes"></label>
+      <label class="full">العنوان الوظيفي<input name="job_title"></label>
+      <label>الدرجة<input name="grade"></label>
+      <label>المرحلة<input name="stage"></label>
+      <label class="full">المباشرة لأول مرة<input name="first_start" type="date"></label>
+    </form>
+    <datalist id="mPlaces"></datalist>
+    <datalist id="mHomes"></datalist>
+  </div>
+  <div class="sheet-bar"><div class="wrap">
+    <button type="button" id="pfCancel">إلغاء</button>
+    <button type="submit" form="personForm" class="primary" id="pfSave">حفظ</button>
+  </div></div>
+</section>
 
 <div class="toast" id="toast" role="status"></div>
 <input id="camInput" type="file" accept="image/*" capture="environment" hidden>

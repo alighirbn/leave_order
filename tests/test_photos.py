@@ -267,6 +267,47 @@ h.do_POST()
 W.MANAGER.reset = real_reset
 check("phone similar order refused", sent, [403])
 
+# ---------- «بيانات الموظف» من الموبايل: الموظف المعروض في المعاينة فقط ----------
+check("phone may read preview person", guard("192.168.100.30", "/api/m/person", cookie=f"lo_k={tok}")[0], True)
+check("phone may save preview person", guard("192.168.100.30", "/api/m/person", post=True, cookie=f"lo_k={tok}")[0], True)
+check("phone people save still blocked", guard("192.168.100.30", "/api/people/save", post=True, cookie=f"lo_k={tok}"), (False, [403]))
+pdata = Path(tempfile.mkdtemp()) / "data.json"
+pdata.write_text(json.dumps({"people": [
+    {"name": "زينب علي حسين", "gender": "f", "staff": "general", "job_desc": "[معلم/معلمة] في مدرسة (النور)"},
+    {"name": "احمد كريم جواد", "gender": "m", "staff": "literacy"}]}, ensure_ascii=False), encoding="utf-8")
+
+
+class PrevSession:
+    def __init__(self, card):
+        self.card, self.awaiting, self.sent = card, True, []
+
+    def send(self, text):
+        self.sent.append(text); return True
+
+
+ps = PrevSession(None)
+check("no preview: refused", W.phone_save_person(ps, {"name": "احمد كريم جواد"}, path=pdata)[1], 409)
+card = {"name": "زينب علي حسين", "indb": True}
+ps = PrevSession(card)
+form = {"name": "زينب علي حسين", "gender": "f", "staff": "literacy", "job_desc": "[معلم/معلمة] في مركز (الامل)",
+        "place": {"name": "الامل", "kind": "مركز"}, "specialty": "", "position": "", "job_title": "معلم"}
+res, code = W.phone_save_person(ps, form, path=pdata)
+saved = next(p for p in json.loads(pdata.read_text(encoding="utf-8"))["people"] if p["name"] == "زينب علي حسين")
+check("phone save ok", (code, res["ok"]), (200, True))
+check("phone save wrote fields", (saved["staff"], saved["place"]["name"], saved.get("job_title")), ("literacy", "الامل", "معلم"))
+check("phone save marks manual", "staff" in saved.get("manual", []), True)
+check("dialog told to reload", ps.sent, ["__person__:زينب علي حسين"])
+# الموبايل يعدّل الموظف المعروض فقط: لا يصل لموظف آخر حتى لو كتب اسمه
+ps = PrevSession(card)
+res, code = W.phone_save_person(ps, dict(form, name="احمد كريم جواد"), path=pdata)
+check("cannot overwrite another person", (code, ps.sent), (400, []))
+ps = PrevSession(card); ps.awaiting = False
+check("preview answered: refused", W.phone_save_person(ps, form, path=pdata)[1], 409)
+ps = PrevSession({"name": "سجاد حيدر عباس", "indb": False})
+res, code = W.phone_save_person(ps, {"name": "سجاد حيدر عباس", "gender": "m", "staff": "contract"}, path=pdata)
+names = [p["name"] for p in json.loads(pdata.read_text(encoding="utf-8"))["people"]]
+check("new person from order added", (code, "سجاد حيدر عباس" in names, len(names)), (200, True, 3))
+
 # ---------- صفحة الأوليات ----------
 aw = Path(tempfile.mkdtemp())
 a1 = P.new_batch([JPG], source="phone", root=aw)

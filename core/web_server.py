@@ -50,15 +50,32 @@ _NAME_RE = re.compile(r"^(\d{8})_(\d{6})_(.+)$")
 # فلا يصل أحد على الواي فاي لصفحة الموظفين أو حذف الأرشيف.
 PHONE_TOKEN_FILE = ROOT / "phone_token.txt"
 LOCAL_IPS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
-PHONE_GET = {"/m", "/api/events", "/api/voice", "/api/ui", "/static/m.js", "/static/eagle.jpg"}
+PHONE_GET = {"/m", "/api/events", "/api/voice", "/api/ui", "/static/m.js", "/static/eagle.jpg", "/api/m/person"}
 PHONE_GET_PREFIX = ("/api/photo/",)
 PHONE_POST = {"/api/input", "/api/photos", "/api/transcribe", "/api/session",   # session: «أمر جديد» فقط (بلا أمر مشابه)
-              "/api/ui"}
+              "/api/ui", "/api/m/person"}      # m/person: الموظف المعروض في المعاينة الحالية فقط
 
 # زرّا الحاسبة «المايك التلقائي» و«قراءة النصوص» (طلب المستخدم 2026-11-27: يُتحكم بهما من الموبايل). الحالة في متصفح
 # الحاسبة (localStorage)؛ الخادم يحفظ آخر حالة يعرفها، وكل تغيير (من الحاسبة أو الموبايل) يصير حدث «ui» تطبّقه الحاسبة.
 PC_UI = {"tts": None, "automic": None}          # None = لم تبلّغ الحاسبة بعد (صفحتها غير مفتوحة)
 PC_UI_LOCK = threading.Lock()
+
+
+def phone_save_person(session, person, path=None):
+    """«بيانات الموظف» من الموبايل: يُحفظ فقط الموظف المعروض في المعاينة المفتوحة الآن (لا صفحة الموظفين كاملة)،
+    ثم يُبلَّغ الحوار (__person__) فيعيد تحميله ويعرض المعاينة محدَّثة. يرجع (json, status)."""
+    card = session.card
+    if not (card and session.awaiting):
+        return {"ok": False, "error": "انتهت المعاينة. افتح بيانات الموظف من المعاينة الحالية."}, 409
+    if not isinstance(person, dict):
+        return {"ok": False, "error": "بيانات غير صالحة"}, 400
+    original = card["name"] if card.get("indb") else ""
+    ok, msg, saved = PEOPLE.save_person(original, person, path=path)
+    if not ok:
+        return {"ok": False, "error": msg}, 400
+    if session.card is not card or not session.send("__person__:" + saved["name"]):
+        return {"ok": True, "message": "حُفظ بالقاعدة، لكن المعاينة تغيّرت: افتحها من جديد.", "person": saved}, 200
+    return {"ok": True, "message": msg, "person": saved}, 200
 
 
 def set_pc_ui(changes, source, session=None, announce=True):
@@ -391,6 +408,7 @@ class Session:
         self.asking = ""                    # حقل السؤال الحالي (لاقتراحات صورة الكتاب)
         self.photo = None                   # آخر قراءة صورة كتاب في هذه المحادثة
         self.photo_ids = []                 # دفعات الصور في هذه المحادثة (تُربط بالأمر عند الحفظ)
+        self.card = None                    # بيانات الموظف في المعاينة المعروضة الآن (يعدّلها الموبايل فقط ما دامت مفتوحة)
         self.started = time.time()
         self.thread = threading.Thread(target=self._run, name="assistant", daemon=True)
         self.thread.start()
@@ -569,6 +587,7 @@ class WebAssistant(Assistant):
             else:
                 t = self.session.ask(q, "اعتماد، رجوع، تعديل حقل، أو إلغاء", options=opts)
             read = False
+            self.session.card = None                        # أُجيب سؤال المعاينة: الموبايل لا يعدّل بعده
             if (t or "").startswith("__person__:"):         # نافذة «بيانات الموظف» حفظت التعديل: الحوار يعيد تحميله
                 return ("person", t.split(":", 1)[1].strip())
             r = preview_pick(t)
@@ -594,8 +613,9 @@ class WebAssistant(Assistant):
                  f"تبدأ: {spoken_date(kw['start'])}", f"التوقيع: {signer_for(kw['days'], date.today())[1]}"]
         if "deputy_name" in kw:
             meta.append(f"المعاون: {kw['deputy_name']}")
+        card = self.session.card = self.person_card(A, "name")
         self.session.push("preview", title="معاينة أمر الإجازة الاعتيادية", body=body,
-                          meta=meta, kind="leave", person=self.person_card(A, "name"))
+                          meta=meta, kind="leave", person=card)
         return self._preview_choice(A)
 
     def preview_o(self, ids, A):
@@ -611,8 +631,9 @@ class WebAssistant(Assistant):
         meta = [f"النوع: {ctx['subject']}", f"المعني: {ans['person']['name']}", f"التوقيع: {signer}"]
         if ans.get("staff") in STAFF_LABEL:              # يُعتمد المحفوظ بلا سؤال، فيظهر هنا للمراجعة
             meta.insert(2, f"الملاك: {STAFF_LABEL[ans['staff']]}")
+        card = self.session.card = self.person_card(A)
         self.session.push("preview", title="معاينة الأمر", body=body, meta=meta,
-                          kind="orders", signer=signer, person=self.person_card(A))
+                          kind="orders", signer=signer, person=card)
         return self._preview_choice(A)
 
     # ---- الحفظ ----
@@ -875,6 +896,12 @@ class Handler(BaseHTTPRequestHandler):
             from core.stats import FILTER_KEYS
             flt = {k: arg(k) for k in FILTER_KEYS if arg(k)}
             return self._json(PEOPLE.search(arg("q"), limit=int(arg("limit") or (1000 if flt else 100)), filters=flt))
+        if path == "/api/m/person":                   # الموبايل: بيانات الموظف في المعاينة الحالية + الأماكن للاقتراح
+            session = MANAGER.current()
+            if not (session.card and session.awaiting):
+                return self._json({"ok": False, "error": "لا توجد معاينة أمر مفتوحة الآن."}, 409)
+            return self._json({"ok": True, "person": session.card, "places": PEOPLE.places(),
+                               "home_schools": PEOPLE.home_schools()})
         if path == "/api/places":
             return self._json({"items": PEOPLE.places(), "home_schools": PEOPLE.home_schools()})
         if path == "/api/parties":                    # صفحة الجهات (التأييد)
@@ -1034,6 +1061,8 @@ class Handler(BaseHTTPRequestHandler):
             from core import refs
             ok, msg = refs.save_section(str(data.get("key") or ""), data.get("items") or [])
             return self._json({"ok": ok, "message" if ok else "error": msg}, 200 if ok else 400)
+        if path == "/api/m/person":
+            return self._json(*phone_save_person(MANAGER.current(), data.get("person") or {}))
         if path == "/api/input":
             text = str(data.get("text") or "").strip()
             if not text:

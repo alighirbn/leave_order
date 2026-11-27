@@ -60,6 +60,12 @@
       b.addEventListener("click", () => { buzz(15); send(String(o.value)); });
       box.appendChild(b);
     });
+    if (state.inPreview) {               // معاينة الأمر: تعديل بيانات الموظف قبل الاعتماد
+      const b = el("button", "opt person-btn", "✎ بيانات الموظف");
+      b.type = "button";
+      b.addEventListener("click", () => { buzz(15); openPerson(); });
+      box.appendChild(b);
+    }
     refresh();
   }
 
@@ -468,6 +474,69 @@
     card.appendChild(el("p", "muted", "القيم تظهر كأزرار «📷» عند السؤال المناسب."));
   }
 
+  /* ---------------- بيانات الموظف (من المعاينة) ----------------
+     نفس نموذج صفحة الموظفين بالحاسبة، لكن الخادم يقبل فقط الموظف المعروض في المعاينة المفتوحة (/api/m/person).
+     بعد الحفظ يعيد الحوار تحميله ويعرض المعاينة محدَّثة على الحاسبة والموبايل. */
+  const pf = $("#personForm");
+  const PF_FIELDS = ["name", "gender", "staff", "position", "job_desc", "specialty", "home_school", "job_title", "grade", "stage", "first_start"];
+  let pfKinds = {};
+
+  function fillList(id, items) {
+    const dl = $(id);
+    dl.innerHTML = "";
+    items.forEach((v) => { const o = document.createElement("option"); o.value = v; dl.appendChild(o); });
+  }
+
+  function closePerson() { $("#personSheet").hidden = true; }
+
+  async function openPerson() {
+    if (!state.awaiting) { toast("انتظر رد المساعد…"); return; }
+    micAbort();
+    let d;
+    try {
+      const r = await fetch("/api/m/person", { cache: "no-store" });
+      d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || "تعذر جلب بيانات الموظف");
+    } catch (e) { toast(e.message); return; }
+    const p = d.person || {};
+    PF_FIELDS.forEach((f) => { pf[f].value = p[f] || ""; });
+    pf.place_name.value = (p.place && p.place.name) || "";
+    pf.place_kind.value = (p.place && p.place.kind) || "مدرسة";
+    pfKinds = {};
+    (d.places || []).forEach((x) => { pfKinds[x.name] = x.kind; });
+    fillList("#mPlaces", (d.places || []).map((x) => x.name));
+    fillList("#mHomes", d.home_schools || []);
+    $("#pfTitle").textContent = p.indb ? "بيانات الموظف: " + (p.name || "") : "موظف جديد: " + (p.name || "");
+    $("#personSheet").hidden = false;
+    $("#personSheet").scrollTop = 0;
+  }
+
+  pf.place_name.addEventListener("change", () => {     // اختيار مكان موجود يضبط نوعه
+    const k = pfKinds[pf.place_name.value];
+    if (k) pf.place_kind.value = k;
+  });
+  $("#pfCancel").addEventListener("click", closePerson);
+
+  pf.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const person = { place: { name: pf.place_name.value, kind: pf.place_kind.value } };
+    PF_FIELDS.forEach((f) => { person[f] = pf[f].value; });
+    $("#pfSave").disabled = true;
+    try {
+      const r = await fetch("/api/m/person", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ person }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || "تعذر الحفظ");
+      closePerson();
+      buzz(30);
+      toast(d.message || "تم الحفظ");
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      $("#pfSave").disabled = false;
+    }
+  });
+
   /* ---------------- الأحداث ---------------- */
   function handle(ev) {
     switch (ev.type) {
@@ -475,13 +544,15 @@
       case "await": setAwaiting(true); break;
       case "user":
         state.answered = true;
+        state.inPreview = false;
+        if (!String(ev.text || "").startsWith("__")) closePerson();
         if (!String(ev.text || "").startsWith("__")) showAnswer(ev.text);
         setAwaiting(false);
         break;
-      case "preview": showQuestion("المعاينة معروضة على شاشة الحاسبة: " + (ev.title || ""), []); break;
+      case "preview": state.inPreview = true; showQuestion("المعاينة معروضة على شاشة الحاسبة: " + (ev.title || ""), []); break;
       case "photo": photoCard(ev); break;
       case "ui": applyPcUi(ev); break;
-      case "file": showQuestion("✓ تم حفظ الكتاب: " + (ev.person || ev.name || ""), []); break;
+      case "file": state.inPreview = false; showQuestion("✓ تم حفظ الكتاب: " + (ev.person || ev.name || ""), []); break;
       case "end": {
         state.ended = true;
         showQuestion("انتهت المحادثة.", []);
@@ -559,7 +630,8 @@
         if (r.status === 403) { setStatus("غير مربوط: امسح رمز QR من الحاسبة", "off"); return; }
         const d = await r.json();
         if (state.started !== null && d.started !== state.started) {      // محادثة جديدة على الحاسبة
-          state.since = 0; state.ended = false; state.cards = {}; state.answered = false;
+          state.since = 0; state.ended = false; state.cards = {}; state.answered = false; state.inPreview = false;
+          closePerson();
           showQuestion("", []); showAnswer("");
           loadPcUi();                    // المحادثة الجديدة بلا أحداث «ui»: الحالة من الخادم
           $("#readings").innerHTML = "";
