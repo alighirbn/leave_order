@@ -3,27 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#0f5132" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#121614" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef3fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#070d18" media="(prefers-color-scheme: dark)">
 <title>مساعد الأوامر</title>
 <style>
+  /* نفس ألوان صفحة الحاسبة (web/styles.css): الداكن والفاتح، والأخضر الفيروزي للتمييز */
   :root {
-    --bg: #f2f4f1; --card: #ffffff; --ink: #18201c; --muted: #66706a; --line: #dde2dc; --line2: #c9d1ca;
-    --brand: #0f6b42; --brand-ink: #ffffff; --soft: #e5f1ea; --warn: #8a5a00; --warn-bg: #fff3d1;
-    --err: #9b1c1c; --err-bg: #fde8e8; --rec: #d63031; --shadow: 0 6px 24px -12px rgba(0, 0, 0, .25);
+    --bg: #eef3fb; --card: #ffffff; --ink: #0d1b34; --muted: #5b6f8f; --line: #dbe3ef; --line2: #c5d1e3;
+    --brand: #0e9f7a; --brand-ink: #ffffff; --soft: rgba(14, 159, 122, .10); --warn: #b45309; --warn-bg: #fef3c7;
+    --err: #e11d48; --err-bg: rgba(225, 29, 72, .09); --rec: #e11d48; --shadow: 0 12px 30px -20px rgba(22, 50, 92, .45);
     --dock: rgba(255, 255, 255, .94);
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #101412; --card: #1a1f1c; --ink: #e9eeea; --muted: #9aa49e; --line: #2a312d; --line2: #36403a;
-      --brand: #3fb27a; --brand-ink: #08140e; --soft: #1b3026; --warn: #f2c26b; --warn-bg: #372d16;
-      --err: #f19999; --err-bg: #3b1c1c; --rec: #ff6b6b; --shadow: 0 6px 24px -12px rgba(0, 0, 0, .8);
-      --dock: rgba(26, 31, 28, .96);
+      --bg: #070d18; --card: #101b2e; --ink: #eaf1ff; --muted: #93a4c1; --line: #1c2a42; --line2: #2a3b58;
+      --brand: #2dd4a7; --brand-ink: #04241c; --soft: rgba(45, 212, 167, .13); --warn: #fbbf24; --warn-bg: rgba(251, 191, 36, .12);
+      --err: #fb7185; --err-bg: rgba(251, 113, 133, .13); --rec: #fb7185; --shadow: 0 14px 34px -24px rgba(0, 0, 0, .8);
+      --dock: rgba(11, 20, 36, .96);
     }
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; background: var(--bg); color: var(--ink); overflow-x: hidden;
-    font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", "Noto Sans Arabic", system-ui, sans-serif; font-size: 17px; }
+    font-family: "Segoe UI", "Dubai", Tahoma, "Noto Naskh Arabic", "Noto Sans Arabic", system-ui, -apple-system, sans-serif; font-size: 17px; }
   body { min-height: 100dvh; padding-bottom: calc(185px + env(safe-area-inset-bottom)); }
   button { font: inherit; color: inherit; cursor: pointer; border-radius: 14px; border: 1px solid var(--line2);
     background: var(--card); padding: 10px 14px; min-height: 44px; }
@@ -41,7 +42,7 @@
   .titles h1 { font-size: 17px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .status { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
-  .dot.on { background: #2e9e5b; } .dot.off { background: #c0392b; }
+  .dot.on { background: var(--brand); } .dot.off { background: var(--err); }
   .new { flex: none; border-color: var(--brand); color: var(--brand); font-weight: 600; font-size: 15px; padding: 8px 12px; }
 
   /* ---------- زرّا الحاسبة ---------- */
@@ -112,7 +113,7 @@
     background: var(--brand); color: var(--brand-ink); box-shadow: 0 8px 20px -8px var(--brand); display: grid; place-items: center; }
   .mic.rec { background: var(--rec); box-shadow: 0 0 0 0 var(--rec); animation: ring 1.3s ease-out infinite; }
   .mic.busy { background: var(--muted); }
-  @keyframes ring { 0% { box-shadow: 0 0 0 0 rgba(214, 48, 49, .55); } 100% { box-shadow: 0 0 0 18px rgba(214, 48, 49, 0); } }
+  @keyframes ring { 0% { box-shadow: 0 0 0 0 rgba(251, 113, 133, .55); } 100% { box-shadow: 0 0 0 18px rgba(251, 113, 133, 0); } }
   .row { display: flex; gap: 8px; margin-top: 10px; }
   .row input { flex: 1; min-width: 0; font: inherit; padding: 10px 14px; border-radius: 999px; min-height: 44px;
     border: 1px solid var(--line2); background: var(--bg); color: var(--ink); }
@@ -140,7 +141,7 @@
   .sheet-bar .wrap { display: flex; gap: 10px; }
   .sheet-bar button { flex: 1; font-weight: 600; }
   .sheet-bar .primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
-  #opts .opt-group { grid-column: 1 / -1; font-size: .85rem; font-weight: 700; opacity: .7; margin-top: 6px; border-bottom: 1px solid rgba(127,127,127,.3); padding-bottom: 2px; }
+  #opts .opt-group { grid-column: 1 / -1; font-size: .85rem; font-weight: 700; color: var(--muted); margin-top: 6px; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
   #opts .opt-group:first-child { margin-top: 0; }
   #opts .person-btn { grid-column: 1 / -1; border-color: var(--brand); color: var(--brand); font-weight: 600; }
 </style>
