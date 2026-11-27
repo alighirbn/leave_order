@@ -342,6 +342,7 @@
       case "user": state.answered = true; setAwaiting(false); break;
       case "preview": showQuestion("المعاينة معروضة على شاشة الحاسبة: " + (ev.title || ""), []); break;
       case "photo": photoCard(ev); break;
+      case "ui": applyPcUi(ev); break;
       case "file": showQuestion("✓ تم حفظ الكتاب: " + (ev.person || ev.name || ""), []); break;
       case "end": {
         state.ended = true;
@@ -355,6 +356,44 @@
       default: break;
     }
   }
+
+  /* زرّا الحاسبة: المايك التلقائي وقراءة النصوص. الأمر يُرسل للخادم فيصير حدث «ui» تطبّقه صفحة الحاسبة،
+     والحالة تُعرض من آخر ما بلّغته الحاسبة (null = صفحتها غير مفتوحة بعد) */
+  const pcUi = { tts: null, automic: null };
+
+  function drawPcUi() {
+    [["#pcMic", pcUi.automic], ["#pcTts", pcUi.tts]].forEach(([sel, v]) => {
+      $(sel).setAttribute("aria-pressed", v ? "true" : "false");
+    });
+    $("#pcNote").hidden = !(pcUi.tts === null && pcUi.automic === null);
+  }
+
+  function applyPcUi(d) {
+    if (typeof d.tts === "boolean") pcUi.tts = d.tts;
+    if (typeof d.automic === "boolean") pcUi.automic = d.automic;
+    drawPcUi();
+  }
+
+  async function loadPcUi() {
+    try { applyPcUi(await (await fetch("/api/ui", { cache: "no-store" })).json()); } catch {}
+  }
+
+  async function togglePc(key) {
+    const want = !pcUi[key];
+    try {
+      const r = await fetch("/api/ui", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ [key]: want }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.ok === false) throw new Error(d.error || "تعذر الإرسال");
+      applyPcUi(d);
+    } catch (e) {
+      alert(e.message);
+    }
+  }
+
+  $("#pcMic").addEventListener("click", () => togglePc("automic"));
+  $("#pcTts").addEventListener("click", () => togglePc("tts"));
+  loadPcUi();
 
   /* «أمر جديد» من الموبايل: نفس زر الحاسبة (محادثة جديدة لكل الشاشات). يسأل فقط إذا الأمر الحالي بدأ ولم ينتهِ */
   async function newOrder() {
@@ -380,6 +419,7 @@
         if (state.started !== null && d.started !== state.started) {      // محادثة جديدة على الحاسبة
           state.since = 0; state.ended = false; state.cards = {}; state.answered = false;
           showQuestion("", []);
+          loadPcUi();                    // المحادثة الجديدة بلا أحداث «ui»: الحالة من الخادم
           $("#readings").innerHTML = "";
           state.started = d.started;
           continue;

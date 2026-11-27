@@ -239,6 +239,18 @@ for path in ("/api/voice", "/static/m.js"):
     check(f"phone may GET {path}", guard("192.168.100.30", path, cookie=f"lo_k={tok}")[0], True)
 check("phone may start a new order", guard("192.168.100.30", "/api/session", post=True, cookie=f"lo_k={tok}")[0], True)
 
+# زرّا الحاسبة من الموبايل: الحالة + حدث «ui»
+check("phone may read PC buttons", guard("192.168.100.30", "/api/ui", cookie=f"lo_k={tok}")[0], True)
+check("phone may set PC buttons", guard("192.168.100.30", "/api/ui", post=True, cookie=f"lo_k={tok}")[0], True)
+W.PC_UI.update(tts=None, automic=None)
+s2 = FakeSession()
+snap = W.set_pc_ui({"automic": True, "evil": 1, "tts": "yes"}, "phone", s2)
+check("only known bool keys", snap, {"tts": None, "automic": True})
+check("ui event to PC", s2.events, [{"type": "ui", "source": "phone", "tts": None, "automic": True}])
+W.set_pc_ui({"tts": False, "automic": False}, "pc", s2, announce=False)
+check("PC report: no event", (len(s2.events), dict(W.PC_UI)), (1, {"tts": False, "automic": False}))
+W.PC_UI.update(tts=None, automic=None)
+
 # «أمر مشابه» من الموبايل مرفوض قبل أي تغيير للجلسة (لا يصل لـ MANAGER.reset)
 import io
 body = json.dumps({"similar": "x.docx"}).encode()

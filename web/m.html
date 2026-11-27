@@ -63,6 +63,12 @@
     background: var(--soft); border-color: var(--brand); }
   .mic.rec { background: #c0392b; border-color: #c0392b; color: #fff; animation: pulse 1.2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .75; } }
+  .pc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; }
+  .pc-label { font-size: 15px; color: var(--muted); }
+  .tog { flex: 1 1 40%; font-size: 15px; padding: 9px 10px; }
+  .tog[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+  .tog[aria-pressed="true"]::after { content: " ✓"; }
+  .pc .muted { flex-basis: 100%; margin: 0; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -73,6 +79,13 @@
   <button class="new" id="newBtn" type="button">＋ أمر جديد</button>
   <span id="status"><span class="dot" id="dot"></span><span id="statusText">جارٍ الاتصال…</span></span>
 </header>
+
+<section class="card pc">
+  <span class="pc-label">🖥 الحاسبة:</span>
+  <button class="tog" id="pcMic" type="button" aria-pressed="false">🎤 المايك التلقائي</button>
+  <button class="tog" id="pcTts" type="button" aria-pressed="false">🔊 قراءة النصوص</button>
+  <p class="muted" id="pcNote" hidden>صفحة النظام غير مفتوحة على الحاسبة.</p>
+</section>
 
 <section class="card" aria-live="polite">
   <div class="q wait" id="question">بانتظار سؤال من الحاسبة…</div>

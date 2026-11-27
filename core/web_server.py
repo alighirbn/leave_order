@@ -50,9 +50,27 @@ _NAME_RE = re.compile(r"^(\d{8})_(\d{6})_(.+)$")
 # فلا يصل أحد على الواي فاي لصفحة الموظفين أو حذف الأرشيف.
 PHONE_TOKEN_FILE = ROOT / "phone_token.txt"
 LOCAL_IPS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
-PHONE_GET = {"/m", "/api/events", "/api/voice", "/static/m.js", "/static/eagle.jpg"}
+PHONE_GET = {"/m", "/api/events", "/api/voice", "/api/ui", "/static/m.js", "/static/eagle.jpg"}
 PHONE_GET_PREFIX = ("/api/photo/",)
-PHONE_POST = {"/api/input", "/api/photos", "/api/transcribe", "/api/session"}   # session: «أمر جديد» فقط (بلا أمر مشابه)
+PHONE_POST = {"/api/input", "/api/photos", "/api/transcribe", "/api/session",   # session: «أمر جديد» فقط (بلا أمر مشابه)
+              "/api/ui"}
+
+# زرّا الحاسبة «المايك التلقائي» و«قراءة النصوص» (طلب المستخدم 2026-11-27: يُتحكم بهما من الموبايل). الحالة في متصفح
+# الحاسبة (localStorage)؛ الخادم يحفظ آخر حالة يعرفها، وكل تغيير (من الحاسبة أو الموبايل) يصير حدث «ui» تطبّقه الحاسبة.
+PC_UI = {"tts": None, "automic": None}          # None = لم تبلّغ الحاسبة بعد (صفحتها غير مفتوحة)
+PC_UI_LOCK = threading.Lock()
+
+
+def set_pc_ui(changes, source, session=None, announce=True):
+    """يحدّث الحالة بالمفاتيح المعروفة فقط. announce: حدث «ui» للحاسبة والموبايل (التبليغ عند فتح الصفحة بلا حدث)."""
+    with PC_UI_LOCK:
+        for k in PC_UI:
+            if k in changes and isinstance(changes[k], bool):
+                PC_UI[k] = changes[k]
+        snap = dict(PC_UI)
+    if announce and session is not None:
+        session.push("ui", source=source, **snap)
+    return snap
 MAX_PHOTO_BYTES = 8 * 1024 * 1024
 PHOTO_NO_SUGGEST = ("وجدت أكثر من اسم",)     # أسئلة فرعية لا تُفهم فيها قيمة الصورة
 SERVER = {"host": "127.0.0.1", "port": 8000}
@@ -774,6 +792,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._static("index.html")
         if path == "/m":
             return self._phone_page(u)
+        if path == "/api/ui":                       # حالة زرّي الحاسبة (المايك التلقائي، القراءة) لصفحة الموبايل
+            with PC_UI_LOCK:
+                return self._json(dict(PC_UI))
         if path == "/api/phone":                    # بيانات رمز QR لربط الموبايل (من الحاسبة فقط)
             ip = lan_ip()
             on_lan = SERVER["host"] in ("0.0.0.0", "")
@@ -851,6 +872,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/transcribe":                # جسم الطلب ملف صوت (ليس JSON)
             return self._transcribe()
         data = self._body()
+        if path == "/api/ui":                        # {tts?, automic?, report?}: الموبايل يأمر، والحاسبة تبلّغ حالتها
+            source = "phone" if self._remote() else "pc"
+            snap = set_pc_ui(data, source, MANAGER.current(), announce=not (data.get("report") and source == "pc"))
+            return self._json({"ok": True, **snap})
         if path == "/api/photos":                    # {images: [JPEG base64 أو data URL], source: phone|pc}
             images = []
             for s in (data.get("images") or [])[:PH.MAX_IMAGES]:

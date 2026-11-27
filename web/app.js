@@ -442,6 +442,10 @@
         photoCard(ev);
         break;
       }
+      case "ui": {
+        applyUi(ev);
+        break;
+      }
       case "user": {
         // الجواب الذي أرسلته هذه الصفحة معروض أصلاً؛ غيره (بعد تحديث الصفحة) يُعرض من السجل
         if (state.echo > 0) state.echo--;
@@ -822,29 +826,46 @@
     loadVoices();
   }
 
+  // الزرّان يُشغَّلان من هنا أو من الموبايل (حدث «ui» من الخادم). from: "phone" يضيف «من الموبايل» للتنبيه
+  function setTts(on, from = "") {
+    state.tts = !!on;
+    store.set("ui.tts", state.tts ? "1" : "0");
+    updateTtsBtn();
+    if (!state.tts) stopSpeaking();
+    toast((state.tts ? "سيُقرأ نص المساعد صوتياً" : "تم إيقاف القراءة الصوتية") + (from === "phone" ? " (من الموبايل)" : ""));
+  }
+
+  function setAutoMic(on, from = "") {
+    state.autoMic = !!on;
+    store.set("ui.automic", state.autoMic ? "1" : "0");
+    updateAutoMicBtn();
+    toast((state.autoMic ? "سيتم تشغيل المايك تلقائياً بعد كل سؤال" : "إيقاف تشغيل المايك تلقائياً") + (from === "phone" ? " (من الموبايل)" : ""));
+    if (state.autoMic) {
+      if (!canListen()) toast("المتصفح لا يدعم الإدخال الصوتي.");
+      else if (state.awaiting && !listening) scheduleAutoMic();
+    } else {
+      cancelAutoMic();
+      if (listening) stopListening();
+    }
+  }
+
+  // تبليغ الخادم بحالة الزرّين (يعرضها الموبايل). report: عند فتح الصفحة، بلا حدث
+  function postUi(extra = {}) {
+    fetch("/api/ui", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tts: state.tts, automic: state.autoMic, ...extra }) }).catch(() => {});
+  }
+
+  // حدث «ui»: نطبّق فقط ما يختلف (الأحداث القديمة تُعاد بعد تحديث الصفحة، وآخرها هو الحالة الحالية)
+  function applyUi(ev) {
+    if (typeof ev.tts === "boolean" && ev.tts !== state.tts) setTts(ev.tts, ev.source);
+    if (typeof ev.automic === "boolean" && ev.automic !== state.autoMic) setAutoMic(ev.automic, ev.source);
+  }
+
   if (ttsBtn) {
-    ttsBtn.addEventListener("click", () => {
-      state.tts = !state.tts;
-      store.set("ui.tts", state.tts ? "1" : "0");
-      updateTtsBtn();
-      if (!state.tts) stopSpeaking();
-      toast(state.tts ? "سيُقرأ نص المساعد صوتياً" : "تم إيقاف القراءة الصوتية");
-    });
+    ttsBtn.addEventListener("click", () => { setTts(!state.tts); postUi(); });
   }
   if (autoMicBtn) {
-    autoMicBtn.addEventListener("click", () => {
-      state.autoMic = !state.autoMic;
-      store.set("ui.automic", state.autoMic ? "1" : "0");
-      updateAutoMicBtn();
-      toast(state.autoMic ? "سيتم تشغيل المايك تلقائياً بعد كل سؤال" : "إيقاف تشغيل المايك تلقائياً");
-      if (state.autoMic) {
-        if (!canListen()) toast("المتصفح لا يدعم الإدخال الصوتي.");
-        else if (state.awaiting && !listening) scheduleAutoMic();
-      } else {
-        cancelAutoMic();
-        if (listening) stopListening();
-      }
-    });
+    autoMicBtn.addEventListener("click", () => { setAutoMic(!state.autoMic); postUi(); });
     updateAutoMicBtn();
   }
 
@@ -1338,4 +1359,5 @@
   loadHistory();
   checkLocalVoice();
   poll();
+  setTimeout(() => postUi({ report: true }), 1500);    // بعد إعادة أحداث «ui» القديمة: الحالة الفعلية للموبايل
 })();
