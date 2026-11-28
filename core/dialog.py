@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """حوار الأوامر الجديدة (تكليف، نقل، نصاب، انفكاك…). يعتمد على say/listen/ask/confirm الموجودة في Assistant،
 فيعمل بالصوت وبالكتابة بنفس الكود."""
-import csv, json, re
+import csv, json, re, sys
 from datetime import date, datetime
 from pathlib import Path
 
 from core.parsers import Parsed, NameIndex, parse_command, parse_date, parse_ref, is_skip, parse_days, parse_gender, norm, retry, loose_command, _DIG, parse_year, parse_national_id
 import core.admin_orders as O
+from core import balance as BAL
 from core.router import route
 from core.choices import nums, pick_num, menu_parser
 from core.spelling import fix_taa, build_vocab
@@ -687,6 +688,16 @@ class OrdersMixin:
 
     # ---------- خطوة واحدة ----------
     def step_o(self, key, optional, A):
+        if key in ("leave_days", "from_date") and "sick_leave" in (getattr(self, "_ids", None) or []) and not getattr(self, "_in_sick", False):
+            self._in_sick = True                  # الإجازة المرضية: رصيدها قبل المدة، وتقييمها بعد التاريخ (core.balance)
+            try:
+                if key == "leave_days":
+                    s = self.sick_status(A)
+                    if s: self.emit_trace("📊 " + BAL.sick_line(s))
+                r = self.step_o(key, optional, A)
+                return self.check_sick(A, r) if key == "from_date" else r
+            finally:
+                self._in_sick = False
         vr = O.variant(O.SPEC["clauses"][self._ids[0]], {k: r.value for k, r in A.items() if isinstance(r, Parsed)})
         if key in TYPED_Q:
             return self.ask_ref(vr.get("questions", {}).get(key) or TYPED_Q[key])
@@ -1054,6 +1065,40 @@ class OrdersMixin:
         sg = A["signer"].value if "signer" in A else None
         return ans, sg
 
+    def sick_status(self, A, start=None, days=0):
+        """رصيد/تقييم الإجازة المرضية لصاحب الأمر (core.balance.sick_assess)، أو None."""
+        if not isinstance(A.get("person"), Parsed):
+            return None
+        row = A["person"].value
+        try:
+            return BAL.sick_assess(row["name"], row.get("first_start"), start, days, path=OUTPUT / ANSWERS_LOG)
+        except Exception as e:                    # معلومة مساعدة: لا توقف الأمر
+            sys.stderr.write(f"[sick balance] {type(e).__name__}: {e}\n")
+            return None
+
+    def sick_note(self, A):
+        """للمعاينة: «الإجازة المرضية: كلها براتب تام (آخر 5 سنوات بعدها 25 من 180)»."""
+        d, st = (A[k].value if isinstance(A.get(k), Parsed) else None for k in ("leave_days", "from_date"))
+        s = self.sick_status(A, st, d) if d and st else None
+        if not s:
+            return None
+        return f"الإجازة المرضية: {BAL.sick_pay(s)} (آخر 5 سنوات بعدها {s['prior5'] + d} من {s['five_full']} براتب تام)"
+
+    def check_sick(self, A, r):
+        """بعد تاريخ البداية: إذا تجاوزت المدة سقوف الراتب التام ← «هل تستمر؟» (لا ← تُمسح المدة وتُسأل)."""
+        if not isinstance(r, Parsed) or r.status != "ok" or not isinstance(A.get("leave_days"), Parsed):
+            return r
+        d = A["leave_days"].value
+        s = self.sick_status(A, r.value, d)
+        if not s or (not s["half"] and not s["unpaid"]):
+            return r
+        c = self.confirm(f"بهذه الإجازة ({d} يوماً): {BAL.sick_pay(s)}، بسبب {' و'.join(s['reasons'])}. هل تستمر؟")
+        if c in (BACK, CANCEL): return c
+        if c != "yes":
+            A.pop("leave_days", None)
+            return BACK
+        return r
+
     def preview_o(self, ids, A):
         ans, sg = self.build_ans(A)
         try:
@@ -1069,7 +1114,9 @@ class OrdersMixin:
         n = len(O.others_of(ans)) if O.group_ok(O._clauses(ids), ans) else 0
         whom = (f"لـ{n + 1} موظفين: {who} و{'آخر' if n == 1 else 'آخرين'}" if n
                 else f"{'للمعنية' if ans['person'].get('gender') == 'f' else 'للمعني'} {who}")
-        return self.preview_menu(f"المعاينة: {ctx['subject']}، {whom}، والتوقيع {ctx['signer_title']}.", A)
+        note = self.sick_note(A) if "sick_leave" in ids else None
+        if note: self.emit_trace("📊 " + note)
+        return self.preview_menu(f"المعاينة: {ctx['subject']}، {whom}، والتوقيع {ctx['signer_title']}." + (f" {note}." if note else ""), A)
 
     def preview_menu(self, intro, A=None):
         """قائمة المعاينة (الطرفية والصوت): يرجع approve | BACK | CANCEL | EDIT.

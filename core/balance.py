@@ -117,3 +117,136 @@ def fmt_iso(s):
     """«2027-07-30» ← «30/7/2027»."""
     d = date.fromisoformat(s)
     return f"{d.day}/{d.month}/{d.year}"
+
+
+# ================= الإجازة المرضية (منفصلة عن الاعتيادية) =================
+# قانون الخدمة المدنية 24/1960 المعدل كما أرسله المستخدم 2026-11-28 (للكادر التعليمي والإداريين سواء):
+# - الاستحقاق: 30 يوماً براتب تام عن كل سنة خدمة كاملة (من first_start).
+# - المرة الواحدة (إجازات متصلة): حتى 120 يوماً براتب تام، ثم 90 بنصف راتب.
+# - الخمس سنوات السابقة لانتهاء الإجازة: حتى 180 براتب تام و180 بنصف راتب.
+# - تحت التجربة (أقل من سنة خدمة): 30 براتب تام و45 بنصف راتب.
+# المستعمل من orders/archive.jsonl (أوامر sick_leave). لا يُعرف ما قبل النظام، ولا الأمراض الخاصة (تعليمات العجز الصحي).
+SICK = {"year_full": 30, "once_full": 120, "once_half": 90, "five_full": 180, "five_half": 180,
+        "prob_full": 30, "prob_half": 45}
+ANSWERS = OUTPUT / "archive.jsonl"
+
+
+def sick_rules():
+    return {**SICK, **(_settings().get("sick_leave_rules") or {})}
+
+
+def sick_leaves_of(name, path=None):
+    """[(البداية، الأيام، الملف)] لأوامر الإجازة المرضية المحفوظة للموظف، بالأقدم أولاً."""
+    import json
+    path = path or ANSWERS
+    out, k = [], _key(name)
+    if not k or not path.exists():
+        return out
+    for ln in path.read_text(encoding="utf-8").splitlines():
+        try:
+            rec = json.loads(ln)
+            if "sick_leave" not in (rec.get("ids") or []):
+                continue
+            a = rec.get("answers") or {}
+            if _key(((a.get("person") or {}).get("v") or {}).get("name")) != k:
+                continue
+            st = (a.get("from_date") or {}).get("v") or {}
+            out.append((date.fromisoformat(st["__date"]), int(a["leave_days"]["v"]), rec.get("file", "")))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return sorted(out)
+
+
+def _end(start, days):
+    from datetime import timedelta
+    return start + timedelta(days=days - 1)
+
+
+def _years_back(d, n):
+    try:
+        return d.replace(year=d.year - n)
+    except ValueError:                       # 29 شباط
+        return d.replace(year=d.year - n, day=28)
+
+
+def service_years(first_start, on):
+    """سنوات الخدمة الكاملة من first_start (ISO أو date)، أو None إن لم يُعرف."""
+    if not first_start:
+        return None
+    try:
+        fs = first_start if isinstance(first_start, date) else date.fromisoformat(str(first_start)[:10])
+    except ValueError:
+        return None
+    y = on.year - fs.year - ((on.month, on.day) < (fs.month, fs.day))
+    return max(y, 0)
+
+
+def sick_assess(name, first_start=None, start=None, days=0, path=None, exclude=None):
+    """تقييم إجازة مرضية جديدة (start، days) على المحفوظ: كم براتب تام، وكم بنصف راتب، وكم تتجاوز، ولماذا.
+    بلا days: الوضع الحالي فقط (للعرض)."""
+    from datetime import timedelta
+    R = sick_rules()
+    start = start or date.today()
+    items = [(d, n, f) for d, n, f in sick_leaves_of(name, path) if f != exclude]
+    end = _end(start, days) if days else start
+    w0 = _years_back(end, 5) + timedelta(days=1)
+    prior5 = sum(n for d, n, _ in items if w0 <= d <= end and d < start)
+    years = service_years(first_start, start)
+    probation = years == 0
+    # المرة الواحدة: الإجازات المتصلة قبلها (تنتهي في اليوم السابق أو تتداخل)
+    chain, cur = 0, start
+    for d, n, _ in sorted(items, reverse=True):
+        if d < cur and _end(d, n) >= cur - timedelta(days=1):
+            chain += n; cur = d
+    total = sum(n for d, n, _ in items if d < start)
+    out = {"prior5": prior5, "five_full": R["five_full"], "five_half": R["five_half"], "chain": chain,
+           "years": years, "probation": probation, "total": total, "items": items,
+           "entitled": None if years is None else R["year_full"] * years}
+    if not days:
+        return out
+    full_caps = {"five": R["five_full"] - prior5, "once": R["once_full"] - chain}
+    half_caps = {"five": R["five_half"] - max(prior5 - R["five_full"], 0),
+                 "once": R["once_half"] - max(chain - R["once_full"], 0)}
+    if probation:
+        full_caps["prob"] = R["prob_full"] - total
+        half_caps["prob"] = R["prob_half"] - max(total - R["prob_full"], 0)
+    elif years is not None:
+        full_caps["year"] = R["year_full"] * years - total
+    full = max(0, min(days, *full_caps.values()))
+    half = max(0, min(days - full, *half_caps.values()))
+    why = {"five": f"سقف الخمس سنوات ({R['five_full']} يوماً براتب تام)",
+           "once": f"سقف المرة الواحدة ({R['once_full']} يوماً براتب تام)",
+           "prob": f"سقف الموظف تحت التجربة ({R['prob_full']} براتب تام و{R['prob_half']} بنصف راتب)",
+           "year": f"استحقاق سنوات الخدمة ({R['year_full']} × {years} = {out['entitled']} يوماً)"}
+    out.update(full=full, half=half, unpaid=days - full - half,
+               reasons=[why[k] for k, v in full_caps.items() if v < days] if full < days else [])
+    return out
+
+
+def years_word(n):
+    """1 سنة، سنتان، 3–10 سنوات، 11+ سنة."""
+    return "سنة واحدة" if n == 1 else "سنتان" if n == 2 else f"{n} سنوات" if 3 <= n <= 10 else f"{n} سنة"
+
+
+def sick_line(s):
+    """قبل سؤال المدة: «الإجازات المرضية (آخر 5 سنوات): استُعمل 20 من 180 يوماً براتب تام.»"""
+    t = f"الإجازات المرضية (آخر 5 سنوات): استُعمل {s['prior5']} من {s['five_full']} يوماً براتب تام"
+    if s["prior5"] > s["five_full"]:
+        t += f"، و{s['prior5'] - s['five_full']} من {s['five_half']} بنصف راتب"
+    if s["probation"]:
+        t += f"، وهو تحت التجربة (أقل من سنة خدمة)"
+    elif s["years"] is not None and s["years"] < 6:
+        t += f"، وخدمته {years_word(s['years'])} (الاستحقاق {s['entitled']} يوماً)"
+    if s["chain"]:
+        t += f"، وقبلها مباشرة إجازة متصلة {s['chain']} يوماً"
+    return t + "."
+
+
+def sick_pay(s):
+    """«كلها براتب تام» أو «10 براتب تام و5 بنصف راتب و2 تتجاوز السقوف»."""
+    if not s["half"] and not s["unpaid"]:
+        return "كلها براتب تام"
+    parts = [f"{s['full']} براتب تام"] if s["full"] else []
+    if s["half"]: parts.append(f"{s['half']} بنصف راتب")
+    if s["unpaid"]: parts.append(f"{s['unpaid']} تتجاوز سقوف الإجازة المرضية")
+    return " و".join(parts)

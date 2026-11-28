@@ -207,7 +207,7 @@
       box.innerHTML = "";
       const head = document.createElement("div");
       head.className = "leave-head";
-      head.innerHTML = `<b>رصيد الإجازات</b><span>${s.kind_label} — ${s.period}</span>`;
+      head.innerHTML = `<b>الإجازات الاعتيادية</b><span>${s.kind_label} — ${s.period}</span>`;
       const bar = document.createElement("div");
       bar.className = "leave-bar" + (over ? " over" : "");
       bar.innerHTML = `<i style="width:${pct}%"></i>`;
@@ -231,6 +231,36 @@
           list.appendChild(b);
         });
         box.appendChild(list);
+      }
+      if (s.sick) {                                     // الإجازة المرضية: رصيد منفصل (آخر 5 سنوات، 180 براتب تام)
+        const sk = s.sick;
+        const h2 = document.createElement("div");
+        h2.className = "leave-head sick";
+        const yrs = sk.years == null ? "مدة الخدمة غير معروفة" : `الخدمة ${sk.years === 1 ? "سنة واحدة" : sk.years === 2 ? "سنتان" : sk.years >= 3 && sk.years <= 10 ? sk.years + " سنوات" : sk.years + " سنة"} — الاستحقاق ${sk.entitled} يوماً`;
+        h2.innerHTML = `<b>الإجازات المرضية</b><span>${yrs}</span>`;
+        const bar2 = document.createElement("div");
+        bar2.className = "leave-bar sick" + (sk.prior5 > sk.five_full ? " over" : "");
+        bar2.innerHTML = `<i style="width:${Math.min(100, Math.round(sk.prior5 / Math.max(1, sk.five_full) * 100))}%"></i>`;
+        const n2 = document.createElement("div");
+        n2.className = "leave-nums";
+        n2.textContent = `آخر 5 سنوات: ${sk.prior5} من ${sk.five_full} براتب تام`;
+        box.append(h2, bar2, n2);
+        if (sk.all && sk.all.length) {
+          const list = document.createElement("div");
+          list.className = "leave-list";
+          sk.all.slice().reverse().forEach((it) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "leave-item";
+            const [y, m, d] = it.start.split("-");
+            b.textContent = `${+d}/${+m}/${y} — ${it.days} يوم`;
+            b.title = "فتح الأمر في Word";
+            b.addEventListener("click", () => fetch("/api/open", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                                     body: JSON.stringify({ name: it.file }) }));
+            list.appendChild(b);
+          });
+          box.appendChild(list);
+        }
       }
       box.hidden = false;
     } catch (e) { /* معلومة مساعدة: لا تمنع التعديل */ }

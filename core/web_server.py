@@ -664,6 +664,9 @@ class WebAssistant(Assistant):
         meta = [f"النوع: {ctx['subject']}", f"{'المعنيون' if grp else 'المعني'}: {who}", f"التوقيع: {signer}"]
         if ans.get("staff") in STAFF_LABEL:              # يُعتمد المحفوظ بلا سؤال، فيظهر هنا للمراجعة
             meta.insert(2, f"الملاك: {STAFF_LABEL[ans['staff']]}")
+        note = self.sick_note(A) if "sick_leave" in ids else None
+        if note:
+            meta.append(note.replace("الإجازة المرضية: ", "الراتب: ", 1))
         card = self.session.card = self.person_card(A)
         self.session.push("preview", title="معاينة الأمر", body=body, meta=meta,
                           kind="orders", signer=signer, person=card)
@@ -935,6 +938,10 @@ class Handler(BaseHTTPRequestHandler):
                 s = BAL.summary(name, row, on=date.fromisoformat(s["to"]).replace(month=12, day=31))
             s["line"] = BAL.line(s)
             s["all"] = [{"start": d.isoformat(), "days": n, "file": f} for d, n, f in BAL.leaves_of(name)]
+            k = BAL.sick_assess(name, (row or {}).get("first_start"))
+            s["sick"] = {"line": BAL.sick_line(k), "prior5": k["prior5"], "five_full": k["five_full"], "years": k["years"],
+                         "entitled": k["entitled"], "total": k["total"],
+                         "all": [{"start": d.isoformat(), "days": n, "file": f} for d, n, f in k["items"]]}
             return self._json(s)
         if path == "/api/people":
             from core.stats import FILTER_KEYS

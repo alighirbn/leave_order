@@ -130,5 +130,68 @@ a.run_one(prefill(a, days=1))
 check("آب: سؤال العطلة الصيفية مرتين («لا» يعيد التاريخ)", sum("العطلة الصيفية" in q for q in a.asked), 2)
 check("آب: كل الكلام استُهلك", a.script, [])
 
+# ================= الإجازة المرضية (منفصلة عن الاعتيادية) =================
+JL = AS.OUTPUT / "archive.jsonl"
+def write_sick(rows, extra_leave=True):
+    with open(JL, "w", encoding="utf-8") as f:
+        for name, days, start, fn in rows:
+            f.write(json.dumps({"time": "", "file": fn, "kind": "orders", "ids": ["sick_leave"], "answers": {
+                "person": {"v": {"name": name}}, "leave_days": {"v": days}, "from_date": {"v": {"__date": start}}}},
+                ensure_ascii=False) + "\n")
+        if extra_leave:                 # إجازة اعتيادية/أمر آخر: لا يُحسب مرضية
+            f.write(json.dumps({"file": "x.docx", "ids": ["leave"], "answers": {"name": {"v": {"name": NAME}}, "days": {"v": 5}}}, ensure_ascii=False) + "\n")
+
+write_sick([(NAME, 60, "2025-01-10", "s1.docx"), (NAME, 100, "2023-03-01", "s2.docx"),
+            (NAME, 30, "2020-01-01", "s3.docx"),              # أقدم من 5 سنوات
+            ("غيره", 50, "2025-01-10", "s4.docx")])
+write_arc([])
+check("المرضية لا تدخل رصيد الاعتيادية", B.summary(NAME, None, "teacher", on=date(2026, 11, 28), path=ARC)["used"], 0)
+check("قراءة المرضية فقط", [n for _, n, _ in B.sick_leaves_of(NAME, JL)], [30, 100, 60])
+k = B.sick_assess(NAME, "2010-01-01", date(2026, 11, 28), 10, path=JL)
+check("آخر 5 سنوات", k["prior5"], 160)
+check("10 أيام: كلها براتب تام (160+10 ≤ 180)", (k["full"], k["half"], k["unpaid"]), (10, 0, 0))
+k = B.sick_assess(NAME, "2010-01-01", date(2026, 11, 28), 30, path=JL)
+check("30 يوماً: 20 تام و10 نصف (سقف الخمس سنوات)", (k["full"], k["half"], k["unpaid"]), (20, 10, 0))
+check("السبب", k["reasons"], ["سقف الخمس سنوات (180 يوماً براتب تام)"])
+check("الدفع بالكلام", B.sick_pay(k), "20 براتب تام و10 بنصف راتب")
+check("بعد 5 سنوات تسقط القديمة", B.sick_assess(NAME, "2010-01-01", date(2031, 6, 1), 30, path=JL)["prior5"], 0)
+
+# المرة الواحدة: إجازات متصلة 100 + 30 ← سقف 120
+write_sick([(NAME, 100, "2026-01-01", "a1.docx")])
+k = B.sick_assess(NAME, "2010-01-01", date(2026, 4, 11), 30, path=JL)          # 1/1 + 100 يوم = تنتهي 10/4
+check("متصلة: السلسلة", k["chain"], 100)
+check("متصلة: 20 تام و10 نصف", (k["full"], k["half"]), (20, 10))
+check("غير متصلة: لا سلسلة", B.sick_assess(NAME, "2010-01-01", date(2026, 4, 20), 30, path=JL)["chain"], 0)
+
+# تحت التجربة: 30 تام و45 نصف
+write_sick([(NAME, 25, "2026-10-01", "p1.docx")])
+k = B.sick_assess(NAME, "2026-06-01", date(2026, 11, 28), 60, path=JL)
+check("تحت التجربة", (k["probation"], k["full"], k["half"], k["unpaid"]), (True, 5, 45, 10))
+# الاستحقاق بسنوات الخدمة: سنة واحدة = 30
+k = B.sick_assess(NAME, "2025-06-01", date(2026, 11, 28), 10, path=JL)
+check("الاستحقاق بسنوات الخدمة", (k["years"], k["entitled"], k["full"], k["half"]), (1, 30, 5, 5))
+check("بلا مباشرة أولى: لا استحقاق محسوب", B.sick_assess(NAME, None, date(2026, 11, 28), 10, path=JL)["full"], 10)
+check("سطر العرض", B.sick_line(B.sick_assess(NAME, "2025-06-01", date(2026, 11, 28), path=JL)),
+      "الإجازات المرضية (آخر 5 سنوات): استُعمل 25 من 180 يوماً براتب تام، وخدمته سنة واحدة (الاستحقاق 30 يوماً).")
+
+# الحوار: أمر إجازة مرضية يتجاوز الاستحقاق ← «هل تستمر؟»؛ لا ← سؤال المدة؛ والمعاينة تذكر الراتب
+def sick_prefill(a, days):
+    row = dict(next(p for p in a.data["people"] if p["name"] == NAME), first_start="2025-06-01")
+    return {"person": Parsed("ok", row, NAME), "job_desc": Parsed("ok", "معلم", "معلم"),
+            "letter_ref": Parsed("ok", "123 في 1/11/2026", "123"), "staff": Parsed("ok", "literacy", "ملاك"),
+            "hospital": Parsed("ok", "مستشفى الحكيم", "مستشفى الحكيم"), "leave_days": Parsed("ok", days, str(days)),
+            "work_place": Parsed("ok", None, "تخطي"), "signer": Parsed("ok", None, "الافتراضي")}
+write_sick([(NAME, 25, (today.replace(day=1) if today.day > 1 else today).isoformat(), "p1.docx")])
+st = f"{today.day}/{today.month}/{today.year}"
+a = Scripted([st, "لا", "3", st, "3"])
+r = a.run_orders(["sick_leave"], sick_prefill(a, 20))
+check("مرضية: الإلغاء من المعاينة", r, None)
+check("مرضية: سُئل التأكيد (تجاوز الاستحقاق)", any("بهذه الإجازة (20 يوماً)" in q and "بنصف راتب" in q for q in a.asked), True)
+check("مرضية: أُعيد سؤال المدة", sum(q.startswith("كم يوماً مدة الإجازة") for q in a.asked), 1)
+check("مرضية: سطر الرصيد قبل المدة", any(l.startswith("📊 الإجازات المرضية (آخر 5 سنوات)") for l in a.lines), True)
+check("مرضية: المعاينة كلها براتب تام", any("الإجازة المرضية: كلها براتب تام" in l for l in a.lines), True)
+check("مرضية: كل الكلام استُهلك", a.script, [])
+
+
 print(f"\nرصيد الإجازات: {total} فحص، {bad} مشاكل")
 sys.exit(1 if bad else 0)
