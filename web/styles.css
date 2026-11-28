@@ -1247,3 +1247,16 @@ html[data-theme="dark"] .paper { background: #f6f2ea; }
 
 /* أثناء التحميل: بلا انتقالات (حتى لا تنزلق القائمة الجانبية أو الكتاب عند استرجاع حالتهما) */
 html.preload *, html.preload *::before, html.preload *::after { transition: none !important; }
+
+/* رصيد الإجازات في نموذج الموظف (manage.js showLeave) */
+.leave-box { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; background: var(--surface); }
+.leave-box[hidden] { display: none; }
+.leave-head { display: flex; justify-content: space-between; gap: 8px; font-size: .82rem; flex-wrap: wrap; }
+.leave-head span { color: var(--muted); }
+.leave-bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 8px 0 4px; }
+.leave-bar i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width .4s; }
+.leave-bar.over i { background: var(--danger); }
+.leave-nums { font-size: .8rem; font-weight: 700; }
+.leave-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.leave-item { font-size: .74rem; padding: 3px 9px; border-radius: 99px; border: 1px solid var(--line-strong); background: transparent; color: var(--text); cursor: pointer; }
+.leave-item.old { opacity: .55; }

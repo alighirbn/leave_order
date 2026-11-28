@@ -641,6 +641,9 @@ class WebAssistant(Assistant):
                  f"تبدأ: {spoken_date(kw['start'])}", f"التوقيع: {signer_for(kw['days'], date.today())[1]}"]
         if "deputy_name" in kw:
             meta.append(f"المعاون: {kw['deputy_name']}")
+        note = self.balance_note(A, kw)
+        if note:
+            meta.append(f"الرصيد: {note.replace('الرصيد ', '', 1) if note.startswith('الرصيد بعدها') else note}")
         card = self.session.card = self.person_card(A, "name")
         self.session.push("preview", title="معاينة أمر الإجازة الاعتيادية", body=body,
                           meta=meta, kind="leave", person=card)
@@ -922,6 +925,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"items": list_history()})
         qs = parse_qs(u.query)
         arg = lambda k: (qs.get(k) or [""])[0]
+        if path == "/api/leave":                      # رصيد الإجازات الاعتيادية للموظف (core.balance)
+            from core import balance as BAL
+            from core.people import person_key
+            name = arg("name")
+            row = next((p for p in load_data().get("people", []) if person_key(p["name"]) == person_key(name)), None)
+            s = BAL.summary(name, row)
+            if not s["inside"]:                           # العطلة الصيفية: العام الدراسي القادم
+                s = BAL.summary(name, row, on=date.fromisoformat(s["to"]).replace(month=12, day=31))
+            s["line"] = BAL.line(s)
+            s["all"] = [{"start": d.isoformat(), "days": n, "file": f} for d, n, f in BAL.leaves_of(name)]
+            return self._json(s)
         if path == "/api/people":
             from core.stats import FILTER_KEYS
             flt = {k: arg(k) for k in FILTER_KEYS if arg(k)}

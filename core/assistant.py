@@ -14,6 +14,7 @@ from core.parsers import (
     parse_days, parse_gender, parse_choice, loose_command, parse_yes_no, MONTHS,
 )
 from core.paths import DATA_FILE, OUTPUT
+from core import balance as BAL
 
 # «نعم» لسؤال الطباعة: اطبع، اطبعه، اطبعها، اطبعلي، طباعة…
 PRINT_YES = ("اطبع", "اطبعه", "اطبعها", "اطبعلي", "اطبعه لي", "طباعه", "اطبعو", "يطبع")
@@ -251,18 +252,70 @@ class Assistant(OrdersMixin):
                 if isinstance(c, tuple): first = c[1]
             return self.ask_place("ما اسم المدرسة أو المركز؟", first=first)
         if key == "days":
+            bal = self.leave_balance(A)
+            if bal:
+                self.emit_trace("📊 " + BAL.line(bal))
             return self.ask("كم يوماً مدة الإجازة؟", parse_days, HINT_DAYS,
                             fmt=lambda r: duration_words(r.value))
         if key == "start":
-            return self.ask("من أي تاريخ تبدأ الإجازة؟",
-                            lambda t: parse_date(t, date.today()), HINT_DATE,
-                            fmt=lambda r: spoken_date(r.value))
+            r = self.ask("من أي تاريخ تبدأ الإجازة؟",
+                         lambda t: parse_date(t, date.today()), HINT_DATE,
+                         fmt=lambda r: spoken_date(r.value))
+            return self.check_balance(A, r)
         if key == "deputy":
             kind = (A["place"].value or {}).get("kind") if "place" in A else None
             return self.ask(at_place("ما اسم معاون المدرسة الذي سيدير المدرسة خلال الإجازة؟", kind),
                             self.people.match, None)
         if key == "deputy_gender":
             return self.ask("هل المعاون ذكر أم أنثى؟", parse_gender, HINT_G)
+
+    def leave_balance(self, A, on=None):
+        """رصيد صاحب الطلب (core.balance) في فترة on، وبلا on الفترة الحالية (في آب: العام الدراسي القادم)."""
+        if not isinstance(A.get("name"), Parsed) or not isinstance(A.get("category"), Parsed):
+            return None
+        row, cat = A["name"].value, A["category"].value
+        try:
+            arc = OUTPUT / "archive.csv"                      # OUTPUT هنا (الاختبارات تحوّله لمجلد مؤقت)
+            s = BAL.summary(row["name"], row, cat, on=on, path=arc)
+            if on is None and not s["inside"]:              # العطلة الصيفية: الرصيد للعام الدراسي القادم
+                s = BAL.summary(row["name"], row, cat, on=date.fromisoformat(s["to"]).replace(month=12, day=31), path=arc)
+            return s
+        except Exception as e:                              # الرصيد معلومة مساعدة: لا يوقف الأمر
+            sys.stderr.write(f"[balance] {type(e).__name__}: {e}\n")
+            return None
+
+    def balance_note(self, A, kw):
+        """للمعاينة: «الرصيد بعدها يومان من 7 (العام الدراسي …)» أو «تتجاوز الرصيد بـ …»."""
+        bal = self.leave_balance(A, on=kw["start"])
+        if not bal:
+            return None
+        left = bal["left"] - kw["days"]
+        if left >= 0:
+            return f"الرصيد بعدها {BAL.days_word(left, True)} من {bal['quota']} ({bal['period']})"
+        return f"تتجاوز الرصيد بـ {BAL.days_word(-left)} ({bal['period']})"
+
+    def check_balance(self, A, r):
+        """بعد تاريخ البداية: إجازة الكادر التعليمي في العطلة الصيفية، أو مدة أكثر من المتبقي ← تأكيد (لا ← سؤال المدة من جديد)."""
+        if not isinstance(r, Parsed) or r.status != "ok" or not isinstance(A.get("days"), Parsed):
+            return r
+        s = self.leave_balance(A, on=r.value)
+        if not s:
+            return r
+        f = self.female_of(A["name"].value, A, "gender")
+        if s["kind"] == BAL.TEACHING and not s["inside"]:
+            c = self.confirm(f"تاريخ البداية يقع في العطلة الصيفية (خارج العام الدراسي الذي ينتهي {BAL.fmt_iso(s['to'])}). هل هو صحيح؟")
+            if c in (BACK, CANCEL): return c
+            if c != "yes": return self.step("start", A)
+            return r
+        days = A["days"].value
+        if days > s["left"]:
+            left = f"المتبقي من {'رصيدها' if f else 'رصيده'} {BAL.days_word(max(s['left'], 0), True)} من {s['quota']} ({s['period']})"
+            c = self.confirm(f"المدة ({duration_words(days)}) أكثر من الرصيد: {left}. هل تستمر؟")
+            if c in (BACK, CANCEL): return c
+            if c != "yes":                                   # يرجع لسؤال المدة (يُمسح فيُسأل حتى في «أمر مشابه»)
+                A.pop("days", None)
+                return BACK
+        return r
 
     def prefill_from(self, rec):
         """سجل الأرشيف ← (النوع، المقاطع، إجابات). الشخص والمعاون يُحدَّثان من القاعدة الحالية إن وُجدا."""
@@ -346,6 +399,10 @@ class Assistant(OrdersMixin):
             parts.append(f"في {kw['place']}")
         parts += [f"المدة {duration_words(kw['days'])}", f"ابتداءً من {spoken_date(kw['start'])}",
                   f"والتوقيع {signer_for(kw['days'], date.today())[1]}"]
+        note = self.balance_note(A, kw)
+        if note:
+            parts.append("و" + note)
+            self.emit_trace("📊 " + note)
         if "deputy_name" in kw:
             parts.append(f"والمعاون {kw['deputy_name']}")
         return self.preview_menu("المعاينة: " + "، ".join(parts) + ".", A)

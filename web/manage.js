@@ -187,8 +187,53 @@
       ? "مصحّح يدوياً (يحافظ عليه الاستيراد): " + man.map((f) => FIELD[f] || f).join("، ")
       : (p ? "من ملف المحافظة. أي تعديل هنا يبقى بعد الاستيراد القادم." : "");
     $("#deletePerson").hidden = !p;
+    showLeave(p ? p.name : "");
     peopleList.querySelectorAll(".list-row").forEach((r) => r.classList.toggle("active", r.querySelector("b").textContent === editing));
     form.name.focus();
+  }
+
+  // رصيد الإجازات الاعتيادية (core/balance.py): المستعمل في الفترة الحالية، والإجازات السابقة تفتح في Word
+  async function showLeave(name) {
+    const box = $("#personLeave");
+    box.hidden = true;
+    box.innerHTML = "";
+    if (!name) return;
+    try {
+      const res = await fetch("/api/leave?name=" + encodeURIComponent(name));
+      const s = await res.json();
+      if (editing !== name) return;                     // فُتح موظف آخر أثناء الطلب
+      const over = s.left < 0;
+      const pct = Math.min(100, Math.round((s.used / Math.max(1, s.quota)) * 100));
+      box.innerHTML = "";
+      const head = document.createElement("div");
+      head.className = "leave-head";
+      head.innerHTML = `<b>رصيد الإجازات</b><span>${s.kind_label} — ${s.period}</span>`;
+      const bar = document.createElement("div");
+      bar.className = "leave-bar" + (over ? " over" : "");
+      bar.innerHTML = `<i style="width:${pct}%"></i>`;
+      const nums = document.createElement("div");
+      nums.className = "leave-nums";
+      nums.textContent = `استُعمل ${s.used} من ${s.quota} — ` + (over ? `تجاوز بـ ${-s.left}` : `المتبقي ${s.left}`);
+      box.append(head, bar, nums);
+      if (s.all && s.all.length) {
+        const list = document.createElement("div");
+        list.className = "leave-list";
+        s.all.slice().reverse().forEach((it) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          const inPeriod = it.start >= s.from && it.start <= s.to;
+          b.className = "leave-item" + (inPeriod ? "" : " old");
+          const [y, m, d] = it.start.split("-");
+          b.textContent = `${+d}/${+m}/${y} — ${it.days} ${it.days > 10 || it.days < 3 ? "يوم" : "أيام"}`;
+          b.title = "فتح الأمر في Word";
+          b.addEventListener("click", () => fetch("/api/open", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                                   body: JSON.stringify({ name: it.file }) }));
+          list.appendChild(b);
+        });
+        box.appendChild(list);
+      }
+      box.hidden = false;
+    } catch (e) { /* معلومة مساعدة: لا تمنع التعديل */ }
   }
 
   form.place_name.addEventListener("change", () => {       // اختيار مكان موجود يضبط نوعه
