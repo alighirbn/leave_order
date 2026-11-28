@@ -430,7 +430,7 @@
         if (listening || rec || recognizer) abortListening();   // لا نسجّل صوت القراءة أبداً
         addMessage("assistant", ev.text || "", ev);
         setOptions(ev.options || []);
-        speak(ev.speech || ev.text || "", !!ev.speech);   // speech: قراءة الإدخالات (طويلة، والأرقام رقماً رقماً)
+        speak(ev.speech || ev.text || "", !!ev.speech || !!ev.hold, !!ev.hold);   // speech: قراءة الإدخالات (طويلة، والأرقام رقماً رقماً)؛ hold: الترحيب يُقرأ كاملاً قبل السؤال
         break;
       }
       case "await": {
@@ -557,7 +557,11 @@
       return;
     }
     state.started = data.started ?? state.started;
-    (data.events || []).forEach(handleEvent);
+    const evs = data.events || [];
+    evs.forEach((ev, i) => {                // تحديث الصفحة وسط الأمر: الترحيب القديم لا يُعاد قراءته
+      if (ev.hold && evs.slice(i + 1).filter((e) => e.type === "say").length > 1) ev.hold = false;
+    });
+    evs.forEach(handleEvent);
     state.cursor = data.next ?? state.cursor;
     if (data.awaiting) setAwaiting(true);
     else if (!state.busy && !state.ended) setAwaiting(false);
@@ -713,7 +717,7 @@
   }
 
   function isSpeaking() {
-    return ttsBusy || ("speechSynthesis" in window &&
+    return ttsBusy || ttsWaiting > 0 || ("speechSynthesis" in window &&
       (window.speechSynthesis.speaking || window.speechSynthesis.pending));
   }
 
@@ -751,8 +755,28 @@
 
   /* القراءة جملةً جملة: الجملة الأولى تبدأ أول ما تجهز (~ثلث ثانية) والتالية تتولّد أثناء قراءتها،
      بدل انتظار توليد السؤال كله. */
-  async function speak(text, long = false) {
+  let ttsHold = null, ttsWaiting = 0;                    // الترحيب: السؤال التالي ينتظر انتهاءه بدل أن يقطعه
+  function speak(text, long = false, hold = false) {
     if (!state.tts || !text || (text.length > 420 && !long)) return;
+    if (hold) {
+      const p = speakNow(text);
+      ttsHold = p;
+      p.finally(() => { if (ttsHold === p) ttsHold = null; });
+      return;
+    }
+    if (ttsHold) {
+      const seq = ttsSeq;
+      ttsWaiting++;
+      ttsHold.finally(() => {
+        ttsWaiting--;
+        if (seq === ttsSeq) speakNow(text);              // ما قطعه جواب المستخدم (stopSpeaking)
+      });
+      return;
+    }
+    speakNow(text);
+  }
+
+  async function speakNow(text) {
     stopSpeaking();
     const my = ++ttsSeq;
     ttsBusy = true;

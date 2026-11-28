@@ -476,9 +476,12 @@ class Assistant(OrdersMixin):
             return greeting(settings=SETTINGS)
         return "مرحباً. تستطيع أن تقول في أي وقت: رجوع، إعادة، أو إلغاء."
 
+    def say_welcome(self, text):
+        self.say(text)
+
     def run(self, similar=None):
         """similar: سجل أمر سابق من الأرشيف ← يبدأ بإجاباته (أمر مشابه)."""
-        self.say(self.welcome())
+        self.say_welcome(self.welcome())
         while True:
             self.refresh_data()               # تعديلات صفحة الموظفين تظهر من الأمر التالي
             prefill = None

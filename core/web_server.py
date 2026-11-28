@@ -528,6 +528,11 @@ class WebAssistant(Assistant):
             options = options + PH.suggestions(self.session.asking, self.session.photo)   # «📷 …» من صورة الكتاب
         self.session.push("say", text=text, options=options, details=details)
 
+    def say_welcome(self, text):
+        """الترحيب طويل (أكثر من حد القراءة 420) والسؤال بعده كان يقطعه: hold = يُقرأ كاملاً والسؤال ينتظره."""
+        options, details = self.session.take_trace()
+        self.session.push("say", text=text, options=options, details=details, hold=True)
+
     # الحقل الحالي يُعرف من خطوة الحوار، فتظهر قيم الصورة على سؤالها فقط (منطق الحوار لا يتغير)
     def step(self, key, A):
         self.session.asking = key
