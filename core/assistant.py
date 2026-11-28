@@ -111,12 +111,15 @@ class Assistant(OrdersMixin):
         """يرجع Parsed بعد التأكيد، أو BACK، أو CANCEL.
         first: جواب قيل مسبقاً (مثلاً بدل «نعم/لا» على قيمة محفوظة) يُفهم دون إعادة السؤال."""
         silent = 0
+        fed = None                            # الحقل الذي أُجيب من صورة الكتاب في هذا السؤال (لقياس دقة القراءة)
         if first is None:
             first = self.photo_first()       # قيمة من صورة الكتاب لهذا الحقل ← تُفهم كأنها قيلت (مرة واحدة)
+            if first is not None: fed = self._feed[2]
         while True:
             if first is not None:
                 text, first = first, None
             else:
+                if fed: self.photo_redo(fed)  # قيمة الصورة لم تُفهم أو رُفضت ← سُئل المستخدم
                 self.say(question)
                 text = self.listen(hint, silence=1.0 if hint is None else 0.7)
             if not text:
@@ -151,6 +154,7 @@ class Assistant(OrdersMixin):
                 if c2 == "cancel":
                     return CANCEL
                 idx = parse_choice(t2 or "", len(res.candidates))
+                if fed and idx is not None: self.photo_redo(fed)   # اختار اسماً آخر غير قراءة الصورة («لا» = قراءتها كإدخال جديد)
                 if idx is None:
                     if c2 == "no" and getattr(res, "fallback", None):
                         return res.fallback
@@ -352,6 +356,7 @@ class Assistant(OrdersMixin):
         safe = re.sub(r"[^\w]+", "_", kw["name"]).strip("_")
         path = OUTPUT / f"{datetime.now():%Y%m%d_%H%M%S}_{safe}.docx"
         render(path, issue_date=date.today(), **kw)
+        self.log_photo(path, A)
         log = OUTPUT / "archive.csv"
         new = not log.exists()
         with open(log, "a", newline="", encoding="utf-8-sig") as f:
@@ -402,6 +407,7 @@ class Assistant(OrdersMixin):
             self._feed = (["leave"], keys, None if edit else keys[i])
             try:
                 r = self.step(keys[i], A)
+                self.photo_got(keys[i], r)
             finally:
                 self._editing = False
                 self._feed = None
@@ -467,6 +473,7 @@ class Assistant(OrdersMixin):
             self.refresh_data()               # تعديلات صفحة الموظفين تظهر من الأمر التالي
             prefill = None
             self._photo_used = set()          # قيم صورة الكتاب المستعملة في هذا الأمر
+            self._photo_trace = {}            # وما حصل لكل قيمة (photo_accuracy.csv عند الحفظ)
             if similar:
                 kind, ids, prefill = self.prefill_from(similar)
                 similar = None

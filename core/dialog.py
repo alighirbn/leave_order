@@ -361,7 +361,7 @@ def guess_staff(job_desc):
     n = norm(job_desc or "")
     if "عقد" in n or "عقود" in n: return "contract"
     if "مديريت" in n or "مديريه" in n: return "general"
-    if "ملاك قسم" in n or "ملاك محو" in n or "قسمنا" in n: return "literacy"
+    if "ملاك قسم" in n or "ملاك محو" in n or "قسمنا" in n or "الجهاز التنفيذي" in n: return "literacy"
     return None
 
 
@@ -477,9 +477,48 @@ class OrdersMixin:
             return None
         if not hasattr(self, "_photo_used"): self._photo_used = set()
         self._photo_used.add((self.photo_reading().get("id"), feed[2]))
+        if not hasattr(self, "_photo_trace"): self._photo_trace = {}
+        self._photo_trace[feed[2]] = {"photo": v, "redo": False, "value": None}
         self.drop_trace()
         self.say(f"{self.PHOTO_SAID} — {FIELD_LABELS.get(feed[2], feed[2])}: {v}")
         return v
+
+    def photo_redo(self, key):
+        """قيمة الصورة لهذا الحقل لم تُعتمد كما هي (أُعيد السؤال، أو رُفض التأكيد، أو اختيار من أسماء متقاربة)."""
+        t = getattr(self, "_photo_trace", {}).get(key)
+        if t: t["redo"] = True
+
+    def photo_got(self, key, res):
+        t = getattr(self, "_photo_trace", {}).get(key)
+        if t and t["value"] is None and isinstance(res, Parsed): t["value"] = res.value
+
+    def log_photo(self, path, A):
+        """بعد الحفظ: سطر لكل حقل أُجيب من الصورة ← logs/photo_accuracy.csv: «قُبل» إذا بقيت قيمته حتى الحفظ بلا سؤال
+        ولا تصحيح، وإلا «صُحّح» مع القيمة النهائية (تعديل حقل، رفض، إعادة سؤال). لمعرفة أي حقل تخطئ قراءته."""
+        tr, r = getattr(self, "_photo_trace", None), self.photo_reading()
+        if not tr or not r:
+            return
+        from core import photos as PH
+        rows = []
+        for k, t in tr.items():
+            fin = A.get(k)
+            ok = not t["redo"] and isinstance(fin, Parsed) and t["value"] is not None and fin.value == t["value"]
+            rows.append({"field": k, "label": FIELD_LABELS.get(k, k), "photo": t["photo"], "ok": ok,
+                         "final": fin.display if isinstance(fin, Parsed) else ""})
+        PH.log_accuracy(r, path.name, rows)
+        self._photo_trace = {}
+
+    def _person_photo(self, t):
+        """الاسم من صورة الكتاب وغير موجود بالقاعدة: سؤال واحد واضح (الجنس والوصف يأتيان من الكتاب بعده)."""
+        res = self.people.match(t)
+        if res.status == "confirm" and getattr(res, "fallback", None) is None and isinstance(res.value, dict) \
+                and not res.value.get("job_desc") and not res.value.get("gender"):
+            r = self.photo_reading() or {}
+            p = next((x for x in (r.get("fields") or {}).get("people") or [] if (x.get("name") or "").strip() == t.strip()), {})
+            desc = (p.get("description") or "").strip()
+            res.message = f"📷 موظف جديد من الكتاب: «{res.display}»" + (f" — {desc}" if desc else "") + \
+                          ". أعتمده؟ (نعم / لا)"
+        return res
 
     # ---------- اختيار النوع ----------
     def _type_parser(self, text):
@@ -664,7 +703,7 @@ class OrdersMixin:
                                         fb, skip=True, skip_label="كما هو"),
                             HINT_SIGN)
         if key == "person":
-            return self.ask(QUESTIONS[key], self.people.match, None)
+            return self.ask(QUESTIONS[key], self._person_photo if self.photo_value(key) else self.people.match, None)
         if key == "basis_by":                  # الطلب المقدم / مذكرة المشرف / مذكرة مدير المكان / طلب المشرف التربوي
             opts = list(O.SPEC["basis_choice"].items())
             for i, (_, lab) in enumerate(opts, 1): self.emit_trace(f"   {i}) {lab}")
@@ -973,6 +1012,7 @@ class OrdersMixin:
             if new: w.writerow(["الوقت", "النوع", "الاسم", "الملف"])
             w.writerow([f"{datetime.now():%Y-%m-%d %H:%M}", "+".join(ids), ans["person"]["name"], path.name])
         log_answers(path, "orders", ids, A)
+        self.log_photo(path, A)
         c0 = O.SPEC["clauses"][ids[0]]
         if c0.get("attachments"):
             parts = [f"الكتاب ({c0.get('print_copies', 1)} نسخ)"] + [{"request": "طلب الموظف", "pledge": "التعهد الخطي"}[x] for x in c0["attachments"]]
@@ -1152,6 +1192,7 @@ class OrdersMixin:
             self._feed = (ids, names, None if edit else k)      # «تعديل حقل» يُسأل فعلاً (لا قيمة من الصورة)
             try:
                 r = self.step_o(k, optional, A)
+                self.photo_got(k, r)          # القيمة كما خرجت من الخطوة (رقم الكتاب بتاريخه، المكان بنوعه)
             finally:
                 self._editing = False
                 self._feed = None

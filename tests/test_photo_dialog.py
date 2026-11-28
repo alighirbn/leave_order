@@ -16,6 +16,7 @@ from core.assistant import Assistant
 
 TMP = Path(tempfile.mkdtemp(prefix="leave_order_photo_"))
 D.OUTPUT = AS.OUTPUT = TMP / "orders"
+PH.ACCURACY_LOG = TMP / "photo_accuracy.csv"     # سجل دقة القراءة (لا يمس logs/)
 FIXTURE = Path(__file__).with_name("fixture_data.json")
 problems = []
 
@@ -117,6 +118,12 @@ check("1: الوصف من الصورة", "موظف خدمة مكلف في شعب
 check("1: الانفكاك من الشعبة (بلا «جهة»)", "من شعبة محو الامية في قضاء الكوفة يوم" in t, True)
 check("1: المباشرة في المدرسة", "في مدرسة (السمو للتعليم المسرع)" in t, True)
 check("1: قيم الصورة معلنة", sum(x.startswith("📷 من الكتاب") for x in a.log), 9)
+check("1: الموظف الجديد بسؤال واحد واضح",
+      "📷 موظف جديد من الكتاب: «باسل نبيل عبد الزهرة» — موظف خدمة مكلف في شعبة محو الامية في قضاء الكوفة. أعتمده؟ (نعم / لا)" in a.log, True)
+acc = PH.accuracy(PH.ACCURACY_LOG)
+check("1: سجل الدقة: كل قيم الصورة مسجّلة", sorted(acc), sorted(["person", "gender", "job_desc", "after", "prev_ref", "from_place",
+                                                              "to_place", "rel_date", "start_date"]))
+check("1: سجل الدقة: كلها قُبلت (و«لا» للأسماء المتقاربة = قراءة الصورة كإدخال جديد)", sum(s["ok"] for s in acc.values()), 9)
 
 print("\n##### 2) الكتاب المصوَّر أمر تكليف يُستند إليه، والموظف موجود: مباشرة")
 src = reading(subject="تكليف", letter_number="19/1/1286", letter_date="12/11/2026",
@@ -127,6 +134,7 @@ t = body(p)
 check("2: رقم الكتاب المصوَّر هو الأمر السابق (بالتسلسل)", "(1286 في 12/11/2026)" in t, True)
 check("2: مضمونه موضوع الكتاب", "المتضمن تكليف" in t or "المتضمن (تكليف)" in t, True)
 check("2: التاريخ لا يُؤخذ من كتاب مستند إليه", a.asked, 6)
+check("2: موظف موجود: لا سؤال «موظف جديد»", any("موظف جديد" in x for x in a.log), False)
 
 
 print("\n##### 3) «تعديل حقل» يُسأل فعلاً، والصورة لا تتكرر بعد الحفظ")
@@ -204,6 +212,39 @@ from datetime import date
 rs = O.build_order(["release_start"], {**base, "after": "change_place", "prev_ref": "1 في 1/1/2026",
                                        "rel_date": date(2026, 11, 1), "start_date": date(2026, 11, 2)})["copies"]
 check("4: الانفكاك والمباشرة نفسه: سطر واحد للعلم (كالنماذج)", "إدارة مدرسة (النور)/ مدرسة (السمو) للعلم مع التقدير." in rs, True)
+
+print("\n##### 5) قياس الدقة: قيمة صورة لم تُفهم أو عُدّلت = «صُحّح»")
+from core.dialog import guess_staff
+check("5: «على ملاك الجهاز التنفيذي» ملاك محو الأمية", guess_staff(DESC), "literacy")
+PH.ACCURACY_LOG = TMP / "acc5.csv"
+a = Scripted(["20/11/2026"], reading(start={"date": "45/13/2026", "place": ""}))
+a._photo_used, a._photo_trace, a._ids = set(), {}, ["release_start"]
+A = {"person": Parsed("ok", {"name": "س ص", "gender": "m", "job_desc": "معلم", "place": {}}, "س ص")}
+for k in ("start_date", "rel_date"):                  # كما في run_orders: الحقل الحالي ← الخطوة ← القيمة
+    a._feed = (["release_start"], [k], k)
+    A[k] = a.step_o(k, False, A)
+    a.photo_got(k, A[k])
+a._feed = None
+A["rel_date"] = Parsed("ok", A["rel_date"].value.replace(day=11), "11/11/2026")     # «تعديل حقل» من المعاينة
+a.log_photo(TMP / "x.docx", A)
+acc = PH.accuracy(PH.ACCURACY_LOG)
+check("5: تاريخ غير مفهوم ← سُئل ← صُحّح", (acc["start_date"]["ok"], acc["start_date"]["fixes"]), (0, [("45/13/2026", A["start_date"].display)]))
+check("5: قُبل ثم عُدّل من المعاينة ← صُحّح", (acc["rel_date"]["ok"], acc["rel_date"]["fixes"][0][1]), (0, "11/11/2026"))
+check("5: الكلام مستهلك", a.script, [])
+a2 = Scripted([], reading())
+a2._photo_used, a2._photo_trace, a2._ids = set(), {}, ["release_start"]
+a2._feed = (["release_start"], ["rel_date"], "rel_date")
+B = {"person": A["person"], "rel_date": a2.step_o("rel_date", False, A)}
+a2.photo_got("rel_date", B["rel_date"]); a2._feed = None
+PH.ACCURACY_LOG = TMP / "acc6.csv"
+a2.log_photo(TMP / "y.docx", B)
+check("5: قُبل كما هو", PH.accuracy(PH.ACCURACY_LOG)["rel_date"]["ok"], 1)
+import importlib.util
+spec = importlib.util.spec_from_file_location("pa", ROOT / "tools" / "photo_accuracy.py")
+pa = importlib.util.module_from_spec(spec); spec.loader.exec_module(pa)
+rep_ = pa.report(TMP / "acc5.csv")
+check("5: الملخص يعرض الحقل والتصحيح", ("تاريخ المباشرة" in rep_ and "45/13/2026" in rep_ and "المجموع" in rep_), True)
+check("5: بلا سجل", pa.report(TMP / "none.csv").startswith("لا توجد"), True)
 
 if problems:
     print(f"\n{len(problems)} مشكلة")

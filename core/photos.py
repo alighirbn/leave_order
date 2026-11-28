@@ -19,6 +19,10 @@ MAX_IMAGES = 6
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
 DEFAULT_MODELS = ["gemini-flash-lite-latest", "gemini-3.8-flash"]   # الأخف أولاً: 4–6 ث (الأقوى كان مزدحماً: 143 ث و503)
 REF_KEYS = ("prev_ref", "letter_ref", "st_ref", "decision_ref")
+ACCURACY_LOG = ROOT / "logs" / "photo_accuracy.csv"   # لكل حقل أُجيب من الصورة: قُبل أم صُحّح (tools/photo_accuracy.py يلخّصه)
+WARN_FIELDS = {"prev_ref": ("prev_order", "prev_order.date", "prev_order.number", "letter_number", "letter_serial", "letter_date"),
+               "letter_ref": ("letter_number", "letter_serial", "letter_date"),
+               "rel_date": ("release.date",), "start_date": ("start.date",)}
 NAME_KEYS = ("person", "name", "deputy")
 LABELS = {"letter_number": "العدد", "letter_serial": "العدد", "letter_date": "تاريخ الكتاب", "subject": "الموضوع",
           "prev_order": "الأمر السابق", "prev_order.date": "تاريخ الأمر السابق", "prev_order.number": "رقم الأمر السابق",
@@ -558,6 +562,43 @@ def suggestions(key, reading, own_prefix=None):
     elif key == "from_place":
         p = place_any((f.get("release") or {}).get("from"), people[0].get("description", "") if people else "")
         add(p, p)
+    return out
+
+
+def log_accuracy(reading, order_file, rows):
+    """أسطر CSV (يُفتح بـ Excel): الوقت، الدفعة، المصدر/النموذج، الأمر، الحقل، قيمة الصورة، ⚠، النتيجة، القيمة النهائية."""
+    import csv
+    warned = {x.get("field") for x in (reading or {}).get("warnings") or []}
+    try:
+        ACCURACY_LOG.parent.mkdir(parents=True, exist_ok=True)
+        new = not ACCURACY_LOG.exists()
+        with open(ACCURACY_LOG, "a", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            if new:
+                w.writerow(["الوقت", "الدفعة", "القراءة", "الأمر", "الرمز", "الحقل", "قيمة الصورة", "تحذير", "النتيجة", "القيمة النهائية"])
+            for r in rows:
+                warn = "⚠" if warned & set(WARN_FIELDS.get(r["field"], ())) else ""
+                w.writerow([f"{datetime.now():%Y-%m-%d %H:%M}", reading.get("id", ""),
+                            " ".join(x for x in (reading.get("source"), reading.get("model")) if x), order_file,
+                            r["field"], r["label"], r["photo"], warn, "قُبل" if r["ok"] else "صُحّح",
+                            "" if r["ok"] else r["final"]])
+    except OSError:
+        pass          # السجل للقياس فقط: فشله لا يوقف الحفظ
+
+
+def accuracy(path=None):
+    """{الرمز: {"label", "n", "ok", "fixes": [(قيمة الصورة، النهائية)]}} من سجل الدقة."""
+    import csv
+    p = Path(path or ACCURACY_LOG)
+    out = {}
+    if not p.exists():
+        return out
+    with open(p, encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            s = out.setdefault(row["الرمز"], {"label": row["الحقل"], "n": 0, "ok": 0, "fixes": []})
+            s["n"] += 1
+            if row["النتيجة"] == "قُبل": s["ok"] += 1
+            else: s["fixes"].append((row["قيمة الصورة"], row["القيمة النهائية"]))
     return out
 
 
