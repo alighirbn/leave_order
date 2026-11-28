@@ -323,7 +323,7 @@ check("item fields", (i1["status"], i1["source"], i1["count"], i1["people"], i1[
       ("done", "phone", 1, ["باسل نبيل عبد الزهرة"], ["العدد بعيد"]))
 check("title", i1["title"], "انفكاك ومباشرة — 19/1/1300 في 15/11/2026")
 check("unread", lst["items"][0]["status"], "unread")
-check("search by name (ة/ه)", [i["id"] for i in P.list_batches("اليمه", root=aw)["items"]], [a1])
+check("search by name (ة/ه)", [i["id"] for i in P.list_batches("الزهره", root=aw)["items"]], [a1])
 check("search by number", [i["id"] for i in P.list_batches("1286", root=aw)["items"]], [a1])
 check("search all words", P.list_batches("احمد نقل", root=aw)["total"], 0)
 check("search by order file", P.list_batches("start", root=aw)["total"], 1)
@@ -383,7 +383,7 @@ def get_local(path):
     return out[0]
 
 
-code, res = get_local("/api/awliyat?q=" + __import__("urllib.parse").parse.quote("اليمة"))
+code, res = get_local("/api/awliyat?q=" + __import__("urllib.parse").parse.quote("الزهرة"))
 check("GET /api/awliyat through do_GET", (code, [i["id"] for i in res["items"]]), (200, [a1]))
 check("orders enriched", {k: res["items"][0]["orders"][0][k] for k in ("person", "exists")}, {"person": "باسل نبيل عبد الزهرة", "exists": False})
 W.PH.PHOTOS = tmp
