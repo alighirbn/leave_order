@@ -323,6 +323,13 @@ def moved_job_desc(job, old, new):
     return job
 
 
+def kind_by_name(name):
+    """نوع المكان الجديد من أول كلمة في اسمه (شعبة ← جهة، قسم ← قسم، ديوان/مديرية ← ديوان)، وإلا ""."""
+    w = (norm(name or "").split() or [""])[0]
+    w = w[2:] if w.startswith("ال") else w
+    return {"شعبه": "جهة", "قسم": "قسم", "ديوان": "ديوان", "مديريه": "ديوان"}.get(w, "")
+
+
 def parse_staff(text):
     n = norm(text)
     if "عقد" in n or "عقود" in n: return Parsed("ok", "contract", STAFF_LABEL["contract"])
@@ -421,6 +428,39 @@ class OrdersMixin:
         """إدخال بلوحة المفاتيح (تُستبدل في الاختبار)."""
         P("   ⌨ " + prompt)
         return input("   > ").strip()
+
+    # ---------- صورة الكتاب: إجابات تلقائية ----------
+    # الواجهة تعطي آخر قراءة (photo_reading)، و run_orders/run_one يضعان الحقل الحالي في self._feed، و ask() يأخذ
+    # قيمته (photos.answers) كأنها قيلت: المحلّل والتأكيدات («تقصد…؟»، مكان جديد) كما هي، وما لم يُفهم يُسأل عادياً.
+    PHOTO_SAID = "📷 من الكتاب"
+
+    def photo_reading(self):
+        """آخر قراءة صورة كتاب لهذا الأمر (الويب)، وإلا None."""
+        return None
+
+    def photo_done(self):
+        """بعد الحفظ: الأمر التالي بلا صورة."""
+
+    def drop_trace(self):
+        """تُهمل أسطر الخيارات المطبوعة للسؤال الذي أُجيب من الصورة (الويب: لا تصير أزراراً للسؤال التالي)."""
+
+    def photo_value(self, key):
+        r, feed = self.photo_reading(), getattr(self, "_feed", None)
+        if not r or not feed or not key or feed[2] != key or (r.get("id"), key) in getattr(self, "_photo_used", set()):
+            return None
+        from core import photos as PH
+        return PH.answers(r, feed[0], feed[1]).get(key) or None
+
+    def photo_first(self):
+        feed = getattr(self, "_feed", None)
+        v = self.photo_value(feed[2]) if feed else None
+        if not v:
+            return None
+        if not hasattr(self, "_photo_used"): self._photo_used = set()
+        self._photo_used.add((self.photo_reading().get("id"), feed[2]))
+        self.drop_trace()
+        self.say(f"{self.PHOTO_SAID} — {FIELD_LABELS.get(feed[2], feed[2])}: {v}")
+        return v
 
     # ---------- اختيار النوع ----------
     def _type_parser(self, text):
@@ -674,7 +714,7 @@ class OrdersMixin:
                 if isinstance(c, tuple): first = c[1]
         if key in SUGGEST_PLACE:
             saved = (A["person"].value.get("place") or {}) if "person" in A else {}
-            if saved.get("name"):
+            if saved.get("name") and not self.photo_value(key):      # مكان الكتاب المصوَّر يغلب المحفوظ
                 sq = (f"من مكان [دوامه/دوامها] المحفوظ: {O.place_text(saved)}؟" if key == "from_place"
                       else f"مكان [دوامه/دوامها] المحفوظ: {O.place_text(saved)}. هل هو المقصود؟")
                 c = self.confirm(gq(sq, A), free=True)
@@ -722,6 +762,8 @@ class OrdersMixin:
             parser = lambda t: Parsed("ok", None, "تخطي") if is_skip(t) else self.parse_place(t)
             self.emit_trace("    0) تخطي")
         r = self.ask(q, parser, self.hint_places, first=first)
+        if isinstance(r, Parsed) and r.value and not r.value.get("kind") and kind_by_name(r.value.get("name")):
+            r.value = {**r.value, "kind": kind_by_name(r.value["name"])}     # «شعبة/قسم/ديوان …»: النوع من الاسم
         if isinstance(r, Parsed) and r.value and not r.value.get("kind"):
             self.emit_trace("   1) مدرسة    2) مركز    3) قسم    4) ديوان/مديرية    5) أخرى    0) بدون تحديد")
             k = self.ask("هل هو مدرسة أم مركز أم جهة أخرى؟", menu_parser([("مدرسة", "مدرسة"), ("مركز", "مركز"), ("قسم", "قسم"), ("ديوان", "ديوان"), ("أخرى", "جهة")], parse_kind, skip=True, skip_label="بدون تحديد"), HINT_KIND)
@@ -1069,10 +1111,12 @@ class OrdersMixin:
             k, optional = keys[i]
             self._editing = edit
             self.draft_o(ids, A, k)
+            self._feed = (ids, names, None if edit else k)      # «تعديل حقل» يُسأل فعلاً (لا قيمة من الصورة)
             try:
                 r = self.step_o(k, optional, A)
             finally:
                 self._editing = False
+                self._feed = None
             if r == CANCEL: return None
             if r == BACK:
                 if edit or jump: edit, jump = False, True        # أثناء التعديل: رجوع = العودة للمعاينة

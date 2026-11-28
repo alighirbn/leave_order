@@ -111,6 +111,8 @@ class Assistant(OrdersMixin):
         """يرجع Parsed بعد التأكيد، أو BACK، أو CANCEL.
         first: جواب قيل مسبقاً (مثلاً بدل «نعم/لا» على قيمة محفوظة) يُفهم دون إعادة السؤال."""
         silent = 0
+        if first is None:
+            first = self.photo_first()       # قيمة من صورة الكتاب لهذا الحقل ← تُفهم كأنها قيلت (مرة واحدة)
         while True:
             if first is not None:
                 text, first = first, None
@@ -394,10 +396,12 @@ class Assistant(OrdersMixin):
                 continue
             self._editing = edit
             self.draft(A, keys[i])
+            self._feed = (["leave"], keys, None if edit else keys[i])
             try:
                 r = self.step(keys[i], A)
             finally:
                 self._editing = False
+                self._feed = None
             if r == CANCEL:
                 return None
             if r == BACK:
@@ -459,12 +463,15 @@ class Assistant(OrdersMixin):
         while True:
             self.refresh_data()               # تعديلات صفحة الموظفين تظهر من الأمر التالي
             prefill = None
+            self._photo_used = set()          # قيم صورة الكتاب المستعملة في هذا الأمر
             if similar:
                 kind, ids, prefill = self.prefill_from(similar)
                 similar = None
                 self.say("أمر مشابه: راجع المعاينة، واختر «تعديل حقل» لتغيير ما تريد.")
             else:
                 kind, ids = self.choose_type()
+                if kind and self.photo_reading():
+                    self.say("📷 من صورة الكتاب: أملأ ما قرأته منه، وأسأل فقط عن الباقي. راجع الإدخالات قبل الاعتماد.")
             if kind == "leave":
                 path = self.run_one(prefill)
             elif kind == "orders":
@@ -476,6 +483,7 @@ class Assistant(OrdersMixin):
                 continue
             if path:
                 self.after_save(path)
+                self.photo_done()             # الأمر التالي لا يأخذ قيم هذا الكتاب
             else:
                 self.say("تم الإلغاء.")
             ans = self.confirm_saved("هل تريد كتابة أمر جديد؟")

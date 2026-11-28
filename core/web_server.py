@@ -89,7 +89,7 @@ def set_pc_ui(changes, source, session=None, announce=True):
         session.push("ui", source=source, **snap)
     return snap
 MAX_PHOTO_BYTES = 8 * 1024 * 1024
-PHOTO_NO_SUGGEST = ("وجدت أكثر من اسم",)     # أسئلة فرعية لا تُفهم فيها قيمة الصورة
+PHOTO_NO_SUGGEST = ("وجدت أكثر من اسم", "📷")     # أسئلة فرعية لا تُفهم فيها قيمة الصورة، ورسائل «📷 من الكتاب»
 SERVER = {"host": "127.0.0.1", "port": 8000}
 
 
@@ -545,6 +545,24 @@ class WebAssistant(Assistant):
 
     def emit_trace(self, text=""):
         self.session.trace(text)
+
+    # ---- صورة الكتاب: إجابات تلقائية (OrdersMixin.photo_first) ----
+    def choose_type(self):
+        self.session.asking = "type"          # زر «📷 مثل الكتاب: …» على سؤال النوع
+        try:
+            return super().choose_type()
+        finally:
+            self.session.asking = ""
+
+    def photo_reading(self):
+        r = self.session.photo
+        return r if r and r.get("source") and r.get("fields") else None
+
+    def photo_done(self):
+        self.session.photo, self.session.photo_ids = None, []
+
+    def drop_trace(self):
+        self.session.take_trace()
 
     # ---- إدخال ----
     def listen(self, hint=None, silence=1.0):

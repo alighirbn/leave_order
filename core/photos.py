@@ -37,7 +37,7 @@ PROMPT = """الصور التالية لكتاب رسمي عراقي واحد (�
  "subject": "الموضوع بعد م/",
  "signer_title": "صفة الموقّع",
  "prev_order": {"number": "", "date": "DD/MM/YYYY", "content": "المضمون بين القوسين"},
- "people": [{"name": "", "description": ""}],
+ "people": [{"name": "", "description": "الوصف الوظيفي كما في الكتاب", "gender": "m أو f (من السيد/السيدة وصيغة الأفعال)"}],
  "release": {"date": "DD/MM/YYYY", "from": ""},
  "start": {"date": "DD/MM/YYYY", "place": ""},
  "handwritten_notes": "أي نص آخر بخط اليد غير التوقيع",
@@ -405,9 +405,98 @@ def ref_text(number, d, own_prefix=None):
 
 def place_text(s):
     """«مدرسة (الرحيق للتعليم المسرع)» ← «الرحيق للتعليم المسرع» (اسم المكان كما يُحفظ). غير المدرسة/المركز ← ""."""
-    s = digits(s)
+    s = digits(s or "")
     m = re.match(r"^\s*(?:مدرس[ةه]|مركز)\s*\(?([^()]+)\)?\s*$", s)
     return m.group(1).strip() if m else ""
+
+
+_OTHER_PLACE = r"(?:ال)?(?:شعب[ةه]|قسم|مديري[ةه]|ديوان)"
+
+
+def place_any(s, desc=""):
+    """مكان الانفكاك/المباشرة بأي نوع: مدرسة/مركز بالاسم، أو «شعبة محو الامية في قضاء الكوفة» كما هي.
+    المكان المبهم («الشعبة») يُؤخذ من الوصف الوظيفي («مكلف في شعبة … »). لا شيء ← ""."""
+    p = place_text(s)
+    if p:
+        return p
+    s = re.sub(r"\s+", " ", digits(s or "")).strip(" .،")
+    if re.match(_OTHER_PLACE + r"\s", s) and len(s.split()) >= 2:
+        return s
+    m = re.search(r"(?:في|من)\s+((?:مدرس[ةه]|مركز)\s*\([^()]+\)|(?:مدرس[ةه]|مركز)\s+[^،.()]+|"
+                  + _OTHER_PLACE + r"\s+[^،.()]+)", digits(desc or ""))
+    if m:
+        return place_text(m[1]) or m[1].strip(" .،")
+    return ""
+
+
+_FEM = {"السيده", "الست", "معلمه", "موظفه", "مديره", "معاونه", "مدرسه", "مرشده", "المعلمه", "الموظفه", "المديره"}
+_MASC = {"السيد", "الاستاذ", "معلم", "موظف", "مدير", "معاون", "مدرس", "مرشد", "المعلم", "الموظف", "المدير"}
+
+
+def gender_of(p):
+    """'m' | 'f' | '': من جواب النموذج، وإلا من أول كلمة في الوصف (معلمة، موظف…)."""
+    from core.parsers import norm
+    g = str(p.get("gender") or "").strip().lower()
+    if g in ("m", "f"):
+        return g
+    words = norm(p.get("description") or "").split()
+    if words and words[0] in _FEM: return "f"
+    if words and words[0] in _MASC: return "m"
+    return ""
+
+
+def same_kind(reading, ids):
+    """الكتاب المصوَّر من نوع الأمر الذي يُكتب (نموذج له) أم كتاب يُستند إليه؟ (من موضوعه عبر الموجّه)"""
+    subj = ((reading or {}).get("fields") or {}).get("subject", "")
+    if not subj or not ids:
+        return False
+    from core.router import route
+    r = route(subj)
+    if r.status != "ok":
+        return False
+    kind, got = r.value
+    if kind == "leave":
+        return list(ids) == ["leave"]
+    return bool(set(got or []) & set(ids))
+
+
+def answers(reading, ids=None, keys=(), own_prefix=None):
+    """{حقل: نص} جواب تلقائي لكل سؤال من قراءة الكتاب، بصيغة يفهمها محلّل السؤال كأنه قيل.
+    الكتاب من نوع الأمر نفسه (same_kind) ← قيمه كما هي (المستند إليه = أمره السابق، والتواريخ والأماكن)؛
+    وإلا فهو الكتاب المستند إليه ← رقمه وتاريخه ومضمونه (موضوعه) والشخص فقط."""
+    f = (reading or {}).get("fields") or {}
+    if not f:
+        return {}
+    same, out = same_kind(reading, ids), {}
+    po = f.get("prev_order") or {}
+    if same:
+        prev, content = ref_text(po.get("number"), po.get("date"), own_prefix), po.get("content", "")
+        if prev: out["prev_ref"] = prev
+    else:
+        own = ref_text(f.get("letter_number") or f.get("letter_serial"), f.get("letter_date"), own_prefix)
+        content = f.get("subject", "")
+        if own:
+            if "prev_ref" in keys or "letter_ref" not in keys: out["prev_ref"] = own
+            else: out["letter_ref"] = own
+    if content:
+        out["prev_content"] = out["after"] = content.strip()
+    people = [p for p in f.get("people") or [] if (p.get("name") or "").strip()]
+    if len(people) == 1:                     # كتاب جماعي: الاسم يُختار من الأزرار
+        p = people[0]
+        out["person"] = out["name"] = p["name"].strip()
+        g = gender_of(p)
+        if g: out["gender"] = "أنثى" if g == "f" else "ذكر"
+        if (p.get("description") or "").strip(): out["job_desc"] = p["description"].strip()
+    if same:
+        desc = people[0].get("description", "") if len(people) == 1 else ""
+        rel, st = f.get("release") or {}, f.get("start") or {}
+        if rel.get("date"): out["rel_date"] = rel["date"]
+        if st.get("date"): out["start_date"] = st["date"]
+        frm = place_any(rel.get("from"), desc)
+        if frm: out["from_place"] = frm
+        to = place_any(st.get("place"))
+        if to: out["to_place"] = out["work_place"] = to
+    return out
 
 
 def suggestions(key, reading, own_prefix=None):
@@ -421,18 +510,33 @@ def suggestions(key, reading, own_prefix=None):
     def add(label, value):
         if value and value not in [o["value"] for o in out]:
             out.append({"label": "📷 " + label, "value": value})
-    if key in REF_KEYS:
+    people = [p for p in f.get("people") or [] if (p.get("name") or "").strip()]
+    po = f.get("prev_order") or {}
+    if key == "type":                          # نوع الأمر: مثل الكتاب المصوَّر
+        subj = (f.get("subject") or "").strip()
+        if subj:
+            from core.router import route
+            if route(subj).status in ("ok", "confirm"):
+                add(f"مثل الكتاب: {subj}", subj)
+    elif key in REF_KEYS:
         own = ref_text(f.get("letter_number") or f.get("letter_serial"), f.get("letter_date"), own_prefix)
         add(f"الكتاب المصوَّر: {own}" + mark(("letter_number", "letter_serial", "letter_date")), own)
-        po = f.get("prev_order") or {}
         prev = ref_text(po.get("number"), po.get("date"), own_prefix)
         add(f"المستند إليه: {prev}" + mark(("prev_order", "prev_order.date", "prev_order.number")), prev)
     elif key in NAME_KEYS:
-        for p in f.get("people") or []:
+        for p in people:
             add(p["name"].strip(), p["name"].strip())
-    elif key == "prev_content":
+    elif key == "gender":
+        gs = {gender_of(p) for p in people} - {""}
+        if len(gs) == 1:
+            add("أنثى" if gs == {"f"} else "ذكر", "أنثى" if gs == {"f"} else "ذكر")
+    elif key == "job_desc":
+        for p in people:
+            d = (p.get("description") or "").strip()
+            add(d, d)
+    elif key in ("prev_content", "after"):
+        add(po.get("content", ""), po.get("content", ""))
         add(f.get("subject", ""), f.get("subject", ""))
-        add((f.get("prev_order") or {}).get("content", ""), (f.get("prev_order") or {}).get("content", ""))
     elif key == "rel_date":
         d = (f.get("release") or {}).get("date")
         add(f"تاريخ الانفكاك: {d}" + mark(("release.date",)), d)
@@ -440,10 +544,10 @@ def suggestions(key, reading, own_prefix=None):
         d = (f.get("start") or {}).get("date")
         add(f"تاريخ المباشرة: {d}" + mark(("start.date",)), d)
     elif key in ("to_place", "work_place"):
-        p = place_text((f.get("start") or {}).get("place"))
+        p = place_any((f.get("start") or {}).get("place"))
         add(p, p)
     elif key == "from_place":
-        p = place_text((f.get("release") or {}).get("from"))
+        p = place_any((f.get("release") or {}).get("from"), people[0].get("description", "") if people else "")
         add(p, p)
     return out
 

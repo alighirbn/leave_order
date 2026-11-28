@@ -7,6 +7,7 @@ from docxtpl import DocxTemplate
 import docx
 
 from core.leave import day_name, fmt_date
+from core.parsers import norm
 from core.paths import ORDERS_TEMPLATE, LEAVE_TEMPLATE, SPEC_FILE, SETTINGS_FILE
 
 SPEC = json.loads(SPEC_FILE.read_text(encoding="utf-8"))
@@ -62,8 +63,15 @@ def fill(text, a, draft=None):
     return _KEY.sub(lambda m: val(m[1]), text)
 
 
+_NAMED_KIND = {"شعبه", "قسم", "ديوان", "مديريه"}      # اسم يبدأ بنوعه: «شعبة محو الامية في قضاء الكوفة» يُكتب كما هو
+
+
 def place_text(p):
     if isinstance(p, dict):
+        if p.get("kind") not in ("مدرسة", "مركز"):
+            w = (norm(p["name"]).split() or [""])[0]
+            if (w[2:] if w.startswith("ال") else w) in _NAMED_KIND:
+                return p["name"]
         return f"{p['kind']} ({p['name']})" if p.get("kind") else f"({p['name']})"
     return str(p)
 

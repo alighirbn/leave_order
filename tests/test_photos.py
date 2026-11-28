@@ -31,7 +31,7 @@ check("fix_date junk", P.fix_date("ه026/11/1 2"), "")
 LINES = [
     "المديرية العامة للتربية في محافظة", "م / انفكاك ومباشرة",
     "بناع على الامر الاداري المرقم (١٢٨٦ فى ٢٠٢٦/١١/١٢) المتضمن (تغير",
-    "موظف) السيد (احمد فؤاد عبد اليمة) موظف خدمة مكلف في شعبة محو الاميه في قضاء",
+    "موظف) السيد (باسل نبيل عبد الزهرة) موظف خدمة مكلف في شعبة محو الاميه في قضاء",
     "انفكت الموما اليه أعلاه من الشعبة يوم الخميس الموافق ٢٠٢٦/١١/١٢.",
     "باشر في مدرسة (الرحيق للتعليم المسرع) يوم الخميس الموافق ١١/١٢/ ٢٠٢٦.",
 ]
@@ -40,7 +40,7 @@ check("win subject", f["subject"], "انفكاك ومباشرة")
 check("win prev number", f["prev_order"].get("number"), "1286")
 check("win prev date", f["prev_order"].get("date"), "12/11/2026")
 check("win prev content across lines", f["prev_order"].get("content"), "تغير موظف")
-check("win name keeps ة", [p["name"] for p in f["people"]], ["احمد فؤاد عبد اليمة"])
+check("win name keeps ة", [p["name"] for p in f["people"]], ["باسل نبيل عبد الزهرة"])
 check("win release", f["release"].get("date"), "12/11/2026")
 check("win start (day/month swapped back)", f["start"].get("date"), "12/11/2026")
 check("win start place", f["start"].get("place"), "مدرسة (الرحيق للتعليم المسرع)")
@@ -78,7 +78,7 @@ check("place_text other", P.place_text("الشعبة"), "")
 reading = {"fields": P.clean_fields({
     "letter_number": "19/1/1300", "letter_date": "15/11/2026", "subject": "انفكاك ومباشرة",
     "prev_order": {"number": "1286", "date": "12/11/2026", "content": "تغيير جهة تكليف موظف"},
-    "people": [{"name": "احمد فؤاد عبد اليمة"}], "release": {"date": "12/11/2026", "from": "الشعبة"},
+    "people": [{"name": "باسل نبيل عبد الزهرة"}], "release": {"date": "12/11/2026", "from": "الشعبة"},
     "start": {"date": "12/11/2026", "place": "مدرسة (الرحيق للتعليم المسرع)"}}),
     "warnings": [{"field": "letter_number", "text": "…"}]}
 refs = P.suggestions("prev_ref", reading, "19/1")
@@ -90,9 +90,9 @@ for s in refs:
 for key in ("rel_date", "start_date"):
     s = P.suggestions(key, reading)
     check(f"{key} parses", parse_date(s[0]["value"], TODAY).status, "ok")
-check("names", [s["value"] for s in P.suggestions("person", reading)], ["احمد فؤاد عبد اليمة"])
+check("names", [s["value"] for s in P.suggestions("person", reading)], ["باسل نبيل عبد الزهرة"])
 check("deputy names too", len(P.suggestions("deputy", reading)), 1)
-check("prev_content", [s["value"] for s in P.suggestions("prev_content", reading)], ["انفكاك ومباشرة", "تغيير جهة تكليف موظف"])
+check("prev_content", [s["value"] for s in P.suggestions("prev_content", reading)], ["تغيير جهة تكليف موظف", "انفكاك ومباشرة"])
 check("to_place", [s["value"] for s in P.suggestions("to_place", reading)], ["الرحيق للتعليم المسرع"])
 check("from_place not a school", P.suggestions("from_place", reading), [])
 check("unrelated key", P.suggestions("days", reading), [])
@@ -315,12 +315,12 @@ time.sleep(0.01)
 a2 = P.new_batch([JPG, JPG], source="pc", root=aw)
 P._write(aw / a1 / "reading.json", dict(reading, id=a1, source="gemini", error="",
                                          warnings=[{"field": "letter_number", "text": "العدد بعيد"}]))
-P.link_order([a1], "20261127_130000_start_احمد_فؤاد_عبد_اليمة.docx", root=aw)
+P.link_order([a1], "20261127_130000_start_باسل_نبيل_عبد_الزهرة.docx", root=aw)
 lst = P.list_batches(root=aw)
 check("newest first", [i["id"] for i in lst["items"]], [a2, a1])
 i1 = lst["items"][1]
 check("item fields", (i1["status"], i1["source"], i1["count"], i1["people"], i1["warnings"]),
-      ("done", "phone", 1, ["احمد فؤاد عبد اليمة"], ["العدد بعيد"]))
+      ("done", "phone", 1, ["باسل نبيل عبد الزهرة"], ["العدد بعيد"]))
 check("title", i1["title"], "انفكاك ومباشرة — 19/1/1300 في 15/11/2026")
 check("unread", lst["items"][0]["status"], "unread")
 check("search by name (ة/ه)", [i["id"] for i in P.list_batches("اليمه", root=aw)["items"]], [a1])
@@ -385,7 +385,7 @@ def get_local(path):
 
 code, res = get_local("/api/awliyat?q=" + __import__("urllib.parse").parse.quote("اليمة"))
 check("GET /api/awliyat through do_GET", (code, [i["id"] for i in res["items"]]), (200, [a1]))
-check("orders enriched", {k: res["items"][0]["orders"][0][k] for k in ("person", "exists")}, {"person": "احمد فؤاد عبد اليمة", "exists": False})
+check("orders enriched", {k: res["items"][0]["orders"][0][k] for k in ("person", "exists")}, {"person": "باسل نبيل عبد الزهرة", "exists": False})
 W.PH.PHOTOS = tmp
 
 # ---------- سجل الإدخال لمقارنة محرّكات التعرف ----------
@@ -394,14 +394,14 @@ vlog = Path(tempfile.mkdtemp()) / "logs" / "voice_inputs.csv"
 real_err = sys.stderr
 sys.stderr = io.StringIO()
 W.log_input("pgoogle", "prev_ref", "1286 في 12/11/2026", 2340, path=vlog)
-W.log_input("plocal", "person", "احمد فؤاد", "bad", path=vlog)
+W.log_input("plocal", "person", "باسل نبيل", "bad", path=vlog)
 W.log_input("typed", "", "__person__:احمد", None, path=vlog)
 console = sys.stderr.getvalue()
 sys.stderr = real_err
 rows = list(csv.reader(open(vlog, encoding="utf-8-sig")))
 check("log header", rows[0], ["الوقت", "المحرك", "الرمز", "الحقل", "زمن التعرف (ث)", "النص"])
 check("log google row", rows[1][1:], ["Google (الموبايل)", "pgoogle", "prev_ref", "2.3", "1286 في 12/11/2026"])
-check("log bad ms kept empty", rows[2][1:], ["whisper (مايك الموبايل)", "plocal", "person", "", "احمد فؤاد"])
+check("log bad ms kept empty", rows[2][1:], ["whisper (مايك الموبايل)", "plocal", "person", "", "باسل نبيل"])
 check("hidden signal not logged", len(rows), 3)
 check("console line", "[input:pgoogle] prev_ref 2.3s «1286 في 12/11/2026»" in console, True)
 
