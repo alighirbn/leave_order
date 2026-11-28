@@ -473,7 +473,7 @@ class Assistant(OrdersMixin):
         from core.admin_orders import SETTINGS
         if self.DAILY_GREETING and SETTINGS.get("daily_greeting", True):
             from core.greeting import greeting
-            return greeting()
+            return greeting(settings=SETTINGS)
         return "مرحباً. تستطيع أن تقول في أي وقت: رجوع، إعادة، أو إلغاء."
 
     def run(self, similar=None):

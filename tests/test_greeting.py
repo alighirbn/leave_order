@@ -4,7 +4,8 @@ import json, sys, tempfile
 from datetime import datetime
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from core.greeting import greeting, ITEMS_FILE
+from core.greeting import greeting, ITEMS_FILE, to_hijri, occasion_lines, hijri_text
+from datetime import date
 
 bad = []
 def check(cond, msg):
@@ -26,5 +27,26 @@ with tempfile.TemporaryDirectory() as d:
     check(items[0]["text"] in t4, "بعد آخر فضيلة يعود للأولى")
     t5 = greeting(datetime(2026, 11, 30, 9, 0), items_file=Path(d) / "none.json", state_file=st)
     check("صلِّ على محمد" in t5, "بلا ملف الفضائل يبقى الترحيب")
-print(f"الترحيب: {6 - len(bad)}/6 فحوص ناجحة" if not bad else f"فشل {len(bad)}")
+# التاريخ الهجري (الجدولي) على تواريخ معروفة: 1 رمضان 1447 = 18/2/2026، عيد الأضحى 1447 = 27/5/2026
+check(to_hijri(date(2026, 2, 18)) == (1447, 9, 1), "1 رمضان 1447")
+check(to_hijri(date(2026, 5, 27)) == (1447, 12, 10), "عيد الأضحى 1447")
+check(to_hijri(date(2026, 2, 18), -1) == (1447, 8, 29), "تصحيح الرؤية hijri_offset")
+check(hijri_text(date(2026, 11, 28)) == "17 جمادى الآخرة 1448 هـ", "نص التاريخ الهجري")
+occ = json.loads(ITEMS_FILE.read_text(encoding="utf-8"))["occasions"]
+l = occasion_lines(date(2026, 11, 28), occ)
+check(len(l) == 1 and "بعد 3 أيام (الثلاثاء)" in l[0] and "فاطمة الزهراء" in l[0], "مناسبة قريبة بعد 3 أيام")
+check(occasion_lines(date(2026, 11, 28), occ, ahead=2) == [], "خارج المدة لا تُذكر")
+l = occasion_lines(date(2026, 12, 1), occ)
+check(l and l[0].startswith("اليوم ذكرى مولد السيدة فاطمة") and "نبارك" in l[0], "مناسبة اليوم بعبارتها")
+with tempfile.TemporaryDirectory() as d:
+    st = Path(d) / "g.json"
+    t = greeting(datetime(2026, 11, 28, 9), state_file=st, settings={})
+    check("17 جمادى الآخرة 1448" in t and "فاطمة الزهراء" in t, "الترحيب فيه الهجري والتذكير")
+    t = greeting(datetime(2026, 12, 1, 9), state_file=st, settings={})
+    t2 = greeting(datetime(2026, 12, 1, 11), state_file=st, settings={})
+    check(t2.startswith("أهلاً بك من جديد") and "اليوم ذكرى مولد السيدة فاطمة" in t2, "الجلسة الثانية بيوم المناسبة تذكرها")
+    t = greeting(datetime(2026, 11, 20, 9), state_file=st, settings={"occasion_days": 0})
+    check("تذكير" not in t, "occasion_days=0 بلا تذكير")
+TOTAL = 16
+print(f"الترحيب: {TOTAL - len(bad)}/{TOTAL} فحوص ناجحة" if not bad else f"فشل {len(bad)}")
 sys.exit(1 if bad else 0)
