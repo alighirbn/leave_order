@@ -286,7 +286,7 @@ function init() {
     if (!box) return;
     const w = box.clientWidth || 92, h = Math.round(w * 124 / 120);
     renderer.setSize(w, h, false);
-    canvas.style.width = w + "px"; canvas.style.height = h + "px";
+    // عرض اللوحة من CSS (100% من صندوقها) فتصغر معه؛ هنا دقة الرسم فقط
   }
 
   // التفاعل: سحب يدير الشخصية، ونقر مزدوج يلوّح

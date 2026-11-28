@@ -125,7 +125,11 @@
   // الحجم: عجلة الماوس فوقه، أو سحب الزاوية، أو قرص بإصبعين (الموبايل). يُحفظ بكل جهاز
   function setSize(px, keep) {
     const def = root.classList.contains("m") ? 72 : 92;
-    pref.size = Math.round(Math.max(SIZE_MIN, Math.min(SIZE_MAX, px || def)));
+    let max = SIZE_MAX;
+    const box = root.classList.contains("m") ? null : root.parentElement;
+    if (box && box.clientWidth) max = Math.min(max, Math.floor(box.clientWidth * 0.3));     // = 30cqi في avatar.css
+    if (root.classList.contains("m")) max = Math.min(max, Math.floor(innerWidth * 0.42));
+    pref.size = Math.round(Math.max(SIZE_MIN, Math.min(max, px || def)));
     document.documentElement.style.setProperty("--av-size", pref.size + "px");
     if (!keep) save("size", String(pref.size));
   }
@@ -143,7 +147,8 @@
       const x0 = e.clientX, y0 = e.clientY, s0 = pref.size;
       const rtl = getComputedStyle(root).direction === "rtl";
       const move = (ev) => {
-        const dx = (ev.clientX - x0) * (rtl ? 1 : -1), dy = y0 - ev.clientY;
+        // الزاوية في جهة نهاية السطر (يسار الأفاتار بالعربي): السحب للخارج يكبّر
+        const dx = (ev.clientX - x0) * (rtl ? -1 : 1), dy = y0 - ev.clientY;
         setSize(s0 + Math.max(dx, dy));
       };
       const up = () => { grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); justDragged = performance.now(); };
