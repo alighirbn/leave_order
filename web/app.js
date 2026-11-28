@@ -735,6 +735,36 @@
   let ttsSeq = 0;
   let ttsBusy = false;
   let playBlocked = false;
+  /* «انتهت القراءة» كإشعار لا كفحص متكرر: المايك التلقائي ينتظر whenQuiet() فيفتح لحظة سكوت المساعد.
+     ttsHeard: آخر ما قُرئ ووقت آخر صوت فعلي (فلتر الصدى: isEcho). */
+  const ttsHeard = { texts: [], lastSound: 0 };
+  let quietWaiters = [];
+  function noteSpoken(text) {
+    const now = performance.now();
+    ttsHeard.texts = ttsHeard.texts.filter((x) => now - x.t < 300000).slice(-5);
+    ttsHeard.texts.push({ text: String(text || ""), t: now });
+    ttsHeard.lastSound = now;
+  }
+  function notifyQuiet() {
+    if (isSpeaking() || !quietWaiters.length) return;
+    const ws = quietWaiters; quietWaiters = [];
+    ws.forEach((w) => w());
+  }
+  // يتحقق عند كل نهاية قراءة؛ والفحص كل نصف ثانية احتياط فقط (صوت المتصفح أحياناً لا يرسل onend)
+  function whenQuiet(maxMs) {
+    if (!isSpeaking()) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const t0 = performance.now();
+      let done = false;
+      const finish = (ok) => { if (done) return; done = true; clearInterval(iv); quietWaiters = quietWaiters.filter((w) => w !== hook); resolve(ok); };
+      const hook = () => finish(true);
+      const iv = setInterval(() => {
+        if (!isSpeaking()) finish(true);
+        else if (performance.now() - t0 > maxMs) finish(false);
+      }, 500);
+      quietWaiters.push(hook);
+    });
+  }
   document.addEventListener("pointerdown", () => { playBlocked = false; }, { once: false });        // يجلب أو يقرأ الآن (حتى لا يشتغل المايك فوق الصوت)
 
   function stopSpeaking() {
@@ -742,6 +772,7 @@
     ttsBusy = false;
     if (ttsAudio) { try { ttsAudio.pause(); } catch {} ttsAudio = null; }
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    setTimeout(notifyQuiet, 0);
   }
 
   function isSpeaking() {
@@ -769,7 +800,8 @@
       ttsAudio = a;
       if (window.Avatar) Avatar.attachAudio(a);          // الفم يتحرك بمستوى الصوت
       const done = () => { URL.revokeObjectURL(url); if (ttsAudio === a) ttsAudio = null; resolve(); };
-      a.onended = done;
+      a.ontimeupdate = () => { ttsHeard.lastSound = performance.now(); };
+      a.onended = () => { ttsHeard.lastSound = performance.now(); done(); };
       a.onerror = done;
       a.play().catch((err) => {
         // كروم يمنع تشغيل الصوت تلقائياً قبل أي نقرة بالصفحة: ننبّه مرة بدل السكوت
@@ -799,6 +831,7 @@
       ttsHold.finally(() => {
         ttsWaiting--;
         if (seq === ttsSeq) speakNow(text);              // ما قطعه جواب المستخدم (stopSpeaking)
+        else notifyQuiet();
       });
       return;
     }
@@ -810,6 +843,7 @@
     const my = ++ttsSeq;
     ttsBusy = true;
     const parts = splitSentences(text);
+    noteSpoken(text);
     try {
       let next = parts.length ? fetchVoice(parts[0]) : null;
       for (let i = 0; i < parts.length; i++) {
@@ -823,9 +857,11 @@
       if (my !== ttsSeq) return;
       ttsBusy = false;
       browserSpeak(text);
+      notifyQuiet();
       return;
     }
     if (my === ttsSeq) ttsBusy = false;
+    notifyQuiet();
   }
 
   function browserSpeak(text) {
@@ -837,6 +873,9 @@
       u.rate = 1.02;
       const v = voices.find((x) => /^ar/i.test(x.lang)) || voices.find((x) => /ar/i.test(x.name));
       if (v) u.voice = v;
+      noteSpoken(text);
+      u.onboundary = () => { ttsHeard.lastSound = performance.now(); };
+      u.onend = u.onerror = () => { ttsHeard.lastSound = performance.now(); setTimeout(notifyQuiet, 0); };
       window.speechSynthesis.speak(u);
     } catch { /* لا صوت */ }
   }
@@ -933,31 +972,119 @@
 
   /* ------------------------ تشغيل المايك تلقائياً ------------------------ */
 
-  let autoMicTimer = null;
-  function cancelAutoMic() {
-    if (autoMicTimer) { clearTimeout(autoMicTimer); autoMicTimer = null; }
+  /* المايك التلقائي: حالة وحدة (AM.phase) بدل أعلام متفرقة وفحص متكرر.
+     idle ← wait-tts (ينتظر سكوت المساعد: whenQuiet) ← wait-mic (جلسة سابقة تنسد) ← listening ← idle.
+     كل تشغيل يحمل رمزاً (AM.token): سؤال جديد أو جواب أو إلغاء يغيّره فيتوقف التشغيل القديم بصمت.
+     جلسة بلا كلام تُعاد مرتين (AM.tries) بلا رسائل «لم أسمع»، كالموبايل. */
+  const AM = { phase: "idle", token: 0, q: 0, tries: 0, gaveUp: false };
+  const AUTO_RETRIES = 2;
+  const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+  function micBusy() { return listening || !!rec || !!recognizer; }
+  let micIdleWaiters = [];
+  function notifyMicIdle() {
+    if (micBusy()) return;
+    if (AM.phase === "listening") AM.phase = "idle";
+    if (!micIdleWaiters.length) return;
+    const ws = micIdleWaiters; micIdleWaiters = [];
+    ws.forEach((w) => w());
   }
-  function scheduleAutoMic() {
-    cancelAutoMic();
-    if (!state.autoMic || !canListen()) return;
-    const attempt = (n) => {
-      autoMicTimer = null;
-      if (!state.autoMic || !state.awaiting || state.ended) return;
-      if (document.hidden) return;
-      // جلسة الاستماع السابقة بعدها تنسد (Google يسلّم النص قبل ما تنتهي جلسته): ننتظر بدل ما نستسلم
-      if (listening || recognizer || rec) {
-        if (n < 40) autoMicTimer = setTimeout(() => attempt(n + 1), 200);
-        return;
-      }
-      if (input.value.trim()) return;               // المستخدم يكتب يدوياً
-      // انتظر انتهاء قراءة السؤال حتى لا يلتقط المايك صوت المساعد
-      // السؤال العادي: حتى 30 ث؛ الترحيب (hold) أطول بكثير فننتظره حتى 4 دقائق (كان المايك ينفتح وسطه ويسجّل صوته)
-      const speaking = state.tts && isSpeaking();
-      const limit = ttsHold || ttsWaiting > 0 ? 960 : 120;
-      if (speaking && n < limit) { autoMicTimer = setTimeout(() => attempt(n + 1), 250); return; }
-      startListening();
-    };
-    autoMicTimer = setTimeout(() => attempt(0), 600);
+  function whenMicIdle(maxMs) {
+    if (!micBusy()) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const t0 = performance.now();
+      let done = false;
+      const finish = (ok) => { if (done) return; done = true; clearInterval(iv); micIdleWaiters = micIdleWaiters.filter((w) => w !== hook); resolve(ok); };
+      const hook = () => finish(true);
+      const iv = setInterval(() => {
+        if (!micBusy()) finish(true);
+        else if (performance.now() - t0 > maxMs) finish(false);
+      }, 250);
+      micIdleWaiters.push(hook);
+    });
+  }
+
+  function cancelAutoMic() {
+    AM.token++;
+    if (!micBusy()) AM.phase = "idle";
+  }
+  // fresh: سؤال جديد (تُصفَّر المحاولات)؛ وإلا إعادة محاولة لنفس السؤال
+  function scheduleAutoMic(fresh = true, wait = 600) {
+    AM.token++;
+    if (!state.autoMic || !canListen()) { AM.phase = "idle"; return; }
+    if (fresh || AM.q !== state.qid) { AM.q = state.qid; AM.tries = 0; AM.gaveUp = false; }
+    runAutoMic(AM.token, wait);
+  }
+  async function runAutoMic(token, wait) {
+    const stale = () => token !== AM.token || !state.autoMic || !state.awaiting || state.ended || state.qid !== AM.q;
+    AM.phase = "wait-tts";
+    await delay(wait);
+    if (stale()) return;
+    // الترحيب (hold) طويل: ننتظره حتى 5 دقائق؛ السؤال العادي دقيقة. بعدها نفتح، وفلتر الصدى يحمي
+    if (state.tts && isSpeaking()) {
+      await whenQuiet(ttsHold || ttsWaiting > 0 ? 300000 : 60000);
+      await delay(250);                                          // ذيل الصوت وصداه بالغرفة
+    }
+    if (stale()) return;
+    AM.phase = "wait-mic";
+    // Google يسلّم النص قبل ما تنسد جلسته: ننتظرها (8 ث)، وإن علقت نسدها
+    if (!(await whenMicIdle(8000))) { abortListening(); await whenMicIdle(1500); }
+    if (stale()) return;
+    if (document.hidden) { AM.phase = "hidden"; return; }      // يكمل عند الرجوع للصفحة (visibilitychange)
+    if (input.value.trim()) { AM.phase = "idle"; return; }      // المستخدم يكتب يدوياً
+    AM.phase = "listening";
+    startListening(true);
+  }
+  // جلسة تلقائية انتهت بلا جواب (سكوت، لا شيء مفهوم، أو صدى القراءة): نعيد حتى مرتين
+  function autoMicMissed(myQ, why = "") {
+    if (AM.phase === "listening") AM.phase = "idle";
+    if (!state.autoMic || !state.awaiting || state.ended || state.qid !== myQ) return false;
+    if (AM.tries >= AUTO_RETRIES) {
+      if (!AM.gaveUp) { AM.gaveUp = true; toast("ما سمعت جواباً. اضغط 🎤 وتكلم، أو اكتب الجواب."); }
+      return false;
+    }
+    AM.tries++;
+    console.debug("[automic] إعادة", AM.tries, why);
+    scheduleAutoMic(false, 300);
+    return true;
+  }
+
+  /* فلتر الصدى: إذا كان المساعد يقرأ أثناء جلسة المايك والنص المسموع جزء مما قرأه ← يُهمل.
+     يُفحص فقط عند تداخل الصوت فعلاً، فقول الاسم المعروض بالسؤال بعد انتهاء القراءة لا يتأثر. */
+  function normAr(t) {
+    return String(t || "").replace(/[ً-ْٰـ]/g, "")   // التشكيل والتطويل
+      .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه")
+      .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660))
+      .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  }
+  // صوت القراءة سُمع بعد بدء الجلسة (timeupdate كل ~ربع ثانية أثناء التشغيل)
+  function ttsOverlap(t0) {
+    return isSpeaking() || ttsHeard.lastSound > t0 + 200;
+  }
+  function isEcho(text, t0) {
+    if (!ttsOverlap(t0)) return false;
+    const heard = normAr(text).split(" ").filter(Boolean);
+    if (!heard.length) return false;
+    const now = performance.now();
+    return ttsHeard.texts.some((x) => {
+      if (now - x.t > 300000) return false;
+      const spoken = normAr(x.text);
+      if ((" " + spoken + " ").includes(" " + heard.join(" ") + " ")) return true;     // مقطع متصل منه
+      const words = new Set(spoken.split(" "));
+      const hit = heard.filter((w) => words.has(w)).length;
+      return heard.length >= 2 && hit / heard.length >= 0.75;
+    });
+  }
+  // كل نتيجة مايك تمر من هنا قبل الإرسال
+  function deliver(value, via, myQ, t0) {
+    if (!state.awaiting || state.qid !== myQ || !value) return;
+    if (isEcho(value, t0)) {
+      console.debug("[automic] صدى القراءة أُهمل:", value);
+      if (input.value.trim() === value.trim()) input.value = "";
+      if (!autoMicMissed(myQ, "echo")) toast("تجاهلت ما التقطه المايك من صوت القراءة.");
+      return;
+    }
+    if (AM.phase === "listening") AM.phase = "idle";
+    send(value, via);
   }
 
   /* ----------------------------- الصوت: مايك ----------------------------- */
@@ -1005,10 +1132,12 @@
 
   function useGoogle() { return !!Recognition && navigator.onLine && !googleDown; }
 
-  function startListening() {
-    if (useGoogle()) return startRecognition();
-    if (canRecord && (local.ok || local.loading)) return startRecording();
-    if (Recognition) return startRecognition();
+  // auto: فتحه المايك التلقائي (بلا رسائل «لم أسمع»، والجلسة الفارغة تُعاد عبر autoMicMissed)
+  function startListening(auto = false) {
+    if (useGoogle()) return startRecognition(auto);
+    if (canRecord && (local.ok || local.loading)) return startRecording(auto);
+    if (Recognition) return startRecognition(auto);
+    if (auto) AM.phase = "idle";
     toast(local.error || "المتصفح لا يدعم الإدخال الصوتي.");
   }
 
@@ -1031,13 +1160,13 @@
     return "تعذر تشغيل المايك: " + ((e && e.message) || n);
   }
 
-  async function startRecording() {
+  async function startRecording(auto = false) {
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
-    } catch (e) { toast(micErrorText(e)); return; }
+    } catch (e) { if (auto) AM.phase = "idle"; toast(micErrorText(e)); notifyMicIdle(); return; }
 
     const chunks = [];
     const recorder = new MediaRecorder(stream);
@@ -1089,15 +1218,17 @@
       if (rec === me) rec = null;
       listening = false;
       micBtn.classList.remove("recording");
+      notifyMicIdle();
       if (me.discard || state.qid !== myQ) return;      // أُلغي (جاوب بغيره) أو تغيّر السؤال
       if (!heard) {
+        if (auto && peak >= 0.003 && autoMicMissed(myQ, "silence")) return;   // سكوت: نعيد بهدوء
         toast(peak < 0.003
           ? "المايك ما يوصله أي صوت. تأكد من اختيار المايك الصحيح بإعدادات كروم وويندوز."
           : "لم أسمع كلاماً، جرّب مرة أخرى وتكلم أقرب للمايك.");
         if (!state.ended) setStatus(state.awaiting ? "ينتظر ردك" : "يفكّر…", state.awaiting ? "" : "busy");
         return;
       }
-      upload(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }), myQ);
+      upload(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }), myQ, auto, t0);
     };
 
     rec = me;
@@ -1107,7 +1238,7 @@
     setStatus("أستمع… (محلي، يتوقف وحده لما تسكت)", "busy");
   }
 
-  async function upload(blob, myQ) {
+  async function upload(blob, myQ, auto = false, t0 = 0) {
     setStatus(local.ok ? "أحوّل الصوت لنص…" : "أحمّل موديل الصوت أول مرة، لحظات…", "busy");
     try {
       const res = await fetch("/api/transcribe", {
@@ -1118,9 +1249,13 @@
       local.ok = true;
       if (state.qid !== myQ) return;                    // التحويل خلص بعد ما تغيّر السؤال: نهمله
       const text = (data.text || "").trim();
-      if (!text) { toast("ما فهمت الكلام. أعد أو اكتب الجواب."); return; }
+      if (!text) {
+        if (auto && autoMicMissed(myQ, "empty")) return;
+        toast("ما فهمت الكلام. أعد أو اكتب الجواب.");
+        return;
+      }
       input.value = text;
-      if (state.awaiting) send(text, "local");
+      deliver(text, "local", myQ, t0);
     } catch {
       toast("انقطع الاتصال بالخادم أثناء إرسال الصوت.");
     } finally {
@@ -1138,11 +1273,15 @@
       toast("انتظر السؤال ثم تحدث.");
       return;
     }
+    // الضغط أثناء القراءة: نوقفها أولاً، وإلا يسجّل المايك صوت المساعد
+    stopSpeaking();
+    cancelAutoMic();
     startListening();
   }
 
-  function startRecognition() {
+  function startRecognition(auto = false) {
     const r = new Recognition();
+    const t0 = performance.now();
     recognizer = r;
     const myQ = state.qid;          // السؤال الذي فُتح له المايك
     let finished = false;           // بعد النص النهائي نتجاهل أي نتيجة متأخرة (كانت ترجع النص للخانة وتوقف المايك التلقائي)
@@ -1173,7 +1312,7 @@
         finished = true;
         const value = input.value;
         try { recognizer && recognizer.stop(); } catch {}   // نسد الجلسة فوراً حتى يگدر المايك يشتغل للسؤال الجاي
-        setTimeout(() => { if (state.awaiting && value && state.qid === myQ && !r.discard) send(value, "google"); }, 100);   // كان 350 مللي ثانية: تأخير بلا داعي
+        setTimeout(() => { if (state.awaiting && value && state.qid === myQ && !r.discard) deliver(value, "google", myQ, t0); }, 100);   // كان 350 مللي ثانية: تأخير بلا داعي
       }
     };
 
@@ -1188,8 +1327,9 @@
         if (fallbackToLocal(e.error === "network" ? "ما وصلت لـ Google" : "خدمة Google غير متاحة")) restartLocal = true;
         return;
       }
+      if (e.error === "not-allowed" || e.error === "audio-capture") r.fatal = true;   // لا إعادة تلقائية
       if (e.error === "not-allowed") toast("لم يُسمح باستخدام المايك.");
-      else if (e.error === "no-speech") toast("لم أسمع صوتاً، جرّب مرة أخرى.");
+      else if (e.error === "no-speech") { if (!auto) toast("لم أسمع صوتاً، جرّب مرة أخرى."); }
       else if (e.error === "audio-capture") toast("ما لگيت مايك يشتغل.");
       else if (e.error !== "aborted") toast("خطأ بالتعرف على الصوت: " + e.error);
     };
@@ -1202,15 +1342,18 @@
       if (!finished && heard && !r.discard && !restartLocal && state.awaiting && state.qid === myQ && input.value.trim() === heard) {
         finished = true;
         const value = heard;
-        setTimeout(() => { if (state.awaiting && state.qid === myQ && input.value.trim() === value) send(value, "google"); }, 60);
+        setTimeout(() => { if (state.awaiting && state.qid === myQ && input.value.trim() === value) deliver(value, "google", myQ, t0); }, 60);
       }
       if (restartLocal) {                       // فشل Google: نبدأ التسجيل المحلي مباشرة
         restartLocal = false;
         micBtn.classList.remove("recording");
-        if (state.awaiting && !state.ended) setTimeout(startRecording, 150);
+        if (state.awaiting && !state.ended) setTimeout(() => startRecording(auto), 150);
         return;
       }
       micBtn.classList.remove("recording");
+      notifyMicIdle();
+      // جلسة تلقائية انتهت بلا كلام (no-speech أو سكوت): نعيد بهدوء
+      if (auto && !finished && !heard && !r.discard && !r.fatal && state.qid === myQ) autoMicMissed(myQ, "no-speech");
       if (!state.ended) setStatus(state.awaiting ? "ينتظر ردك" : "يفكّر…", state.awaiting ? "" : "busy");
     };
 
@@ -1218,7 +1361,9 @@
       recognizer.start();
     } catch {
       listening = false;
+      if (recognizer === r) recognizer = null;
       micBtn.classList.remove("recording");
+      notifyMicIdle();
       toast("تعذر تشغيل المايك.");
     }
   }
@@ -1464,11 +1609,16 @@
   });
   // لـ manage.js (صفحتا الموظفين والأرشيف)
   window.App = { toast, printFile, openInWord, startNewChat, closeSidebar, refreshHistory: loadHistory, ICON,
-    sendHidden: (text) => send(text, "typed", true) };
+    sendHidden: (text) => send(text, "typed", true),
+    _mic: { AM, isEcho, normAr, ttsHeard } };
   $("#refreshHistory").addEventListener("click", loadHistory);
 
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) loadHistory();
+    if (document.hidden) return;
+    loadHistory();
+    // رجع للصفحة والسؤال ينتظر: المايك التلقائي يكمل (كان يتوقف بصمت إذا وصل السؤال والصفحة مخفية)
+    if (state.autoMic && state.awaiting && !state.ended && !micBusy() && AM.phase !== "wait-tts" && AM.phase !== "wait-mic")
+      scheduleAutoMic(AM.q !== state.qid, 300);
   });
 
   // الأفاتار (avatar.js): يقرأ الحالة كل إطار، والمهام (التجهيز/الطباعة) والنتائج تُبلَّغ عند حدوثها
