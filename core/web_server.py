@@ -528,8 +528,9 @@ class WebAssistant(Assistant):
             options = options + PH.suggestions(self.session.asking, self.session.photo)   # «📷 …» من صورة الكتاب
         self.session.push("say", text=text, options=options, details=details)
 
-    def say_welcome(self, text):
-        """الترحيب طويل (أكثر من حد القراءة 420) والسؤال بعده كان يقطعه: hold = يُقرأ كاملاً والسؤال ينتظره."""
+    def say_hold(self, text):
+        """الترحيب طويل (أكثر من حد القراءة 420) والسؤال بعده كان يقطعه، وكذلك كلمة الشكر بعد الحفظ وسؤال الطباعة:
+        hold = يُقرأ كاملاً والسؤال ينتظره."""
         options, details = self.session.take_trace()
         self.session.push("say", text=text, options=options, details=details, hold=True)
 

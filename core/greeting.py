@@ -160,3 +160,18 @@ def greeting(now=None, items_file=None, state_file=None, settings=None, fetch=No
     except OSError:
         pass
     return "\n".join(lines)
+
+
+_last_thanks = [None]
+
+
+def thanks(items_file=None, rnd=None):
+    """كلمة شكر بعد حفظ الأمر من thanks في greetings.json (عشوائية، لا تتكرر التي قبلها مباشرة)."""
+    import random
+    lst = [t for t in _load(items_file or ITEMS_FILE, {}).get("thanks", []) if t]
+    if not lst:
+        return ""
+    pool = [t for t in lst if t != _last_thanks[0]] or lst
+    t = (rnd or random).choice(pool)
+    _last_thanks[0] = t
+    return t

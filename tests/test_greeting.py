@@ -63,6 +63,13 @@ with tempfile.TemporaryDirectory() as d:
     check("19 جمادى الآخرة 1448" in t, "بلا إنترنت: آخر فرق محفوظ يغلب hijri_offset")
     t = greeting(datetime(2026, 11, 30, 9), state_file=Path(d) / "new.json", settings={"hijri_sync": False, "hijri_offset": 1}, fetch=lambda day: 5 / 0)
     check("20 جمادى الآخرة 1448" in t, "hijri_sync=false: لا اتصال ويُستعمل hijri_offset")
-TOTAL = 23
+# كلمة الشكر بعد الحفظ
+import random
+seq = [G.thanks(rnd=random.Random(i)) for i in range(30)]
+allw = json.loads(ITEMS_FILE.read_text(encoding="utf-8"))["thanks"]
+check(len(allw) >= 5 and all(w in allw for w in seq), "كلمة الشكر من القائمة")
+check(all(a != b for a, b in zip(seq, seq[1:])), "لا تتكرر الكلمة مرتين متتاليتين")
+check(G.thanks(items_file=Path(tempfile.gettempdir()) / "no_such_greetings.json") == "", "بلا قائمة: بلا كلمة")
+TOTAL = 26
 print(f"الترحيب: {TOTAL - len(bad)}/{TOTAL} فحوص ناجحة" if not bad else f"فشل {len(bad)}")
 sys.exit(1 if bad else 0)

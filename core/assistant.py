@@ -448,8 +448,11 @@ class Assistant(OrdersMixin):
         """بعد الحفظ: يعلن الملف، ثم يسأل عن الطباعة إن كانت الواجهة تطبع."""
         self.emit_trace(f"الملف: {path}")
         opened = self.open_file(path)
-        self.say("تم الحفظ، وفتحت لك ملف الورد جاهزاً للطباعة." if opened
-                 else "تم الحفظ. الملف في مجلد أوردرز.")
+        msg = ("تم الحفظ، وفتحت لك ملف الورد جاهزاً للطباعة." if opened
+               else "تم الحفظ. الملف في مجلد أوردرز.")
+        from core.greeting import thanks
+        word = thanks()
+        self.say_hold(f"{msg} {word}" if word else msg)     # كلمة الشكر تُقرأ كاملة قبل سؤال الطباعة
         if self.can_print() and self.confirm_saved(self.PRINT_Q, PRINT_YES) == "yes":
             self.say("جارٍ الطباعة…")
             ok, msg = self.print_file(path)
@@ -476,12 +479,13 @@ class Assistant(OrdersMixin):
             return greeting(settings=SETTINGS)
         return "مرحباً. تستطيع أن تقول في أي وقت: رجوع، إعادة، أو إلغاء."
 
-    def say_welcome(self, text):
+    def say_hold(self, text):
+        """رسالة تُقرأ كاملة قبل السؤال التالي (الترحيب، والحفظ مع كلمة الشكر)؛ الويب يستبدلها."""
         self.say(text)
 
     def run(self, similar=None):
         """similar: سجل أمر سابق من الأرشيف ← يبدأ بإجاباته (أمر مشابه)."""
-        self.say_welcome(self.welcome())
+        self.say_hold(self.welcome())
         while True:
             self.refresh_data()               # تعديلات صفحة الموظفين تظهر من الأمر التالي
             prefill = None
