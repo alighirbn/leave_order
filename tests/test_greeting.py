@@ -6,6 +6,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from core.greeting import greeting, ITEMS_FILE, to_hijri, occasion_lines, hijri_text
 from datetime import date
+import core.greeting as G
+G.fetch_offset = lambda *a, **k: None          # الاختبارات لا تتصل بالإنترنت
 
 bad = []
 def check(cond, msg):
@@ -47,6 +49,20 @@ with tempfile.TemporaryDirectory() as d:
     check(t2.startswith("أهلاً بك من جديد") and "اليوم ذكرى مولد السيدة فاطمة" in t2, "الجلسة الثانية بيوم المناسبة تذكرها")
     t = greeting(datetime(2026, 11, 20, 9), state_file=st, settings={"occasion_days": 0})
     check("تذكير" not in t, "occasion_days=0 بلا تذكير")
-TOTAL = 16
+# التحديث من موقع العتبة العباسية (date_main.json)
+site = {"prayer": "28/11", "langs": {"ar": {"D": "السبت", "H": "١٨ جمادى الآخرة ١٤٤٨", "M": "٢٨ تشرين الثاني ٢٠٢٦"}}}
+check(G.parse_site_date(site, date(2026, 11, 28)) == (1448, 6, 18), "فهم تاريخ الموقع (أرقام هندية)")
+check(G.parse_site_date(site, date(2026, 11, 29)) is None, "ملف الموقع القديم يُهمل")
+check(G.parse_site_date({"langs": {"ar": {"H": "3 ربيع الثاني 1448"}}}, date(2026, 9, 1)) == (1448, 4, 3), "ربيع الثاني")
+check(G.parse_site_date({"langs": {}}, date(2026, 9, 1)) is None, "جواب ناقص")
+with tempfile.TemporaryDirectory() as d:
+    st = Path(d) / "g.json"
+    t = greeting(datetime(2026, 11, 28, 9), state_file=st, settings={}, fetch=lambda day: 1)
+    check("18 جمادى الآخرة 1448" in t and "بعد يومين" in t, "فرق الموقع يغيّر التاريخ والتذكير")
+    t = greeting(datetime(2026, 11, 29, 9), state_file=st, settings={"hijri_offset": -1}, fetch=lambda day: None)
+    check("19 جمادى الآخرة 1448" in t, "بلا إنترنت: آخر فرق محفوظ يغلب hijri_offset")
+    t = greeting(datetime(2026, 11, 30, 9), state_file=Path(d) / "new.json", settings={"hijri_sync": False, "hijri_offset": 1}, fetch=lambda day: 5 / 0)
+    check("20 جمادى الآخرة 1448" in t, "hijri_sync=false: لا اتصال ويُستعمل hijri_offset")
+TOTAL = 23
 print(f"الترحيب: {TOTAL - len(bad)}/{TOTAL} فحوص ناجحة" if not bad else f"فشل {len(bad)}")
 sys.exit(1 if bad else 0)
