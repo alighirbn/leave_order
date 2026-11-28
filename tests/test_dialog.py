@@ -149,7 +149,7 @@ if __name__ == "__main__":
     pl = next(t for t in txt if t.startswith("أنا "))      # نص التعهد من المستخدم 2026-11-28
     assert "أنا الموقعة أدناه (ميناء شهيد كاظم عبدالسادة)، الموظفة على ملاك الجهاز التنفيذي / قسم محو الأمية، أتعهد" in pl, pl
     assert "دراستي الجامعية (الدراسة المسائية) في جامعة الكوفة، وحصلت على شهادة البكالوريوس،" in pl, pl
-    assert "تصديق التوقيع" in txt and "التوقيع:" in txt, txt
+    assert "تصديق التوقيع" not in txt and "التوقيع:" in txt, txt
     assert any("(198019666485)" in t and "(10/10/2017)" not in t and "(30/1/2017)" in t and "المعرفة" in t and "وإقرارها بمضمونه" in t for t in txt), txt
     assert len(d.sections) == 2 and d.sections[1].header.paragraphs[0].text == "", "الطلب والتعهد بلا ترويسة"
     from core.docx_tools import is_two_copies
