@@ -515,5 +515,5 @@ class Assistant(OrdersMixin):
                 self.say("تم الإلغاء.")
             ans = self.confirm_saved("هل تريد كتابة أمر جديد؟")
             if ans != "yes":
-                self.say("إلى اللقاء.")
+                self.say("في أمان الله.")
                 return
