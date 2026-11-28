@@ -465,6 +465,20 @@ def same_kind(reading, ids):
     return bool(set(got or []) & set(ids))
 
 
+def people_of(reading):
+    """الأشخاص المقروؤون من الكتاب (بأسماء غير فارغة)."""
+    return [p for p in ((reading or {}).get("fields") or {}).get("people") or [] if (p.get("name") or "").strip()]
+
+
+def group_ids(ids):
+    """الأمر يقبل أكثر من موظف (الانفكاك والمباشرة: group في spec)؟ — كتاب جماعي يملؤه كله."""
+    try:
+        import core.admin_orders as O
+        return bool(ids) and "leave" not in ids and O.group_ok(O._clauses(list(ids)))
+    except (KeyError, ValueError):
+        return False
+
+
 def answers(reading, ids=None, keys=(), own_prefix=None):
     """{حقل: نص} جواب تلقائي لكل سؤال من قراءة الكتاب، بصيغة يفهمها محلّل السؤال كأنه قيل.
     الكتاب من نوع الأمر نفسه (same_kind) ← قيمه كما هي (المستند إليه = أمره السابق، والتواريخ والأماكن)؛
@@ -486,8 +500,9 @@ def answers(reading, ids=None, keys=(), own_prefix=None):
     if content:
         out["prev_content"] = out["after"] = content.strip()
     people = [p for p in f.get("people") or [] if (p.get("name") or "").strip()]
-    if len(people) == 1:                     # كتاب جماعي: الاسم يُختار من الأزرار
-        p = people[0]
+    group = len(people) > 1 and group_ids(ids)
+    if len(people) == 1 or group:            # كتاب جماعي: الأول صاحب الأمر والباقون «موظفون آخرون» (dialog._others)؛
+        p = people[0]                        # لأمر فردي الاسم يُختار من الأزرار
         out["person"] = out["name"] = p["name"].strip()
         g = gender_of(p)
         if g: out["gender"] = "أنثى" if g == "f" else "ذكر"
@@ -498,7 +513,7 @@ def answers(reading, ids=None, keys=(), own_prefix=None):
             out["basis_by"] = basis
             mp = place_any(re.sub(r"^.*?مذكر[ةه]\s+(?:ال)?مدير[ةه]?\s+", "", basis)) if re.search(r"مذكر[ةه]\s+(?:ال)?مدير", basis) else ""
             if mp: out["note_place"] = mp
-        desc = people[0].get("description", "") if len(people) == 1 else ""
+        desc = people[0].get("description", "") if len(people) == 1 or group else ""
         rel, st = f.get("release") or {}, f.get("start") or {}
         if rel.get("date"): out["rel_date"] = rel["date"]
         if st.get("date"): out["start_date"] = st["date"]

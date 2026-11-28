@@ -811,9 +811,10 @@ class OrdersMixin:
         """موظفون آخرون بنفس الأمر (الانفكاك والمباشرة): اسم بعد اسم حتى «تخطي». لا يُسأل إلا إذا طُلب
         («انفكاك جماعي»، أو من «تعديل حقل»)؛ غير ذلك «لا يوجد» بلا سؤال. «رجوع» يحذف آخر اسم أُضيف."""
         cur = list(A["others"].value or []) if isinstance(A.get("others"), Parsed) else []
-        if not self._editing and not getattr(self, "_group_wanted", False) and not cur:
-            return self.auto_answer(FIELD_LABELS["others"], None, "لا يوجد")
         main = norm(A["person"].value["name"]) if "person" in A else ""
+        queue = self._photo_others(main)      # كتاب مصوَّر بأكثر من اسم: الباقون يُضافون تلقائياً
+        if not self._editing and not getattr(self, "_group_wanted", False) and not cur and not queue:
+            return self.auto_answer(FIELD_LABELS["others"], None, "لا يوجد")
         if cur:
             self.emit_trace("   بالأمر الآن: " + "، ".join(o["person"]["name"] for o in cur) + " (قل «مسح» لحذفهم)")
 
@@ -823,8 +824,13 @@ class OrdersMixin:
             return self.people.match(t)
         while True:
             q = (f"أضفت {len(cur)}. ما اسم الموظف التالي؟" if cur else "ما اسم الموظف الآخر بنفس الأمر؟") + " (أو قل: تخطي إذا انتهيت)"
-            self.emit_trace("    0) تخطي")
-            r = self.ask(q, parser, None)
+            ph = queue.pop(0) if queue else None
+            if ph:                                # من الكتاب: كأنه قيل (التأكيدات كما هي: موظف جديد، اسم متقارب)
+                self.say(f"{self.PHOTO_SAID} — موظف آخر: {ph['name'].strip()}")
+                r = self.ask(q, lambda t: self._person_photo(t) if norm(t) == norm(ph["name"]) else parser(t), None, first=ph["name"].strip())
+            else:
+                self.emit_trace("    0) تخطي")
+                r = self.ask(q, parser, None)
             if r == CANCEL: return r
             if r == BACK:
                 if not cur: return BACK
@@ -836,16 +842,34 @@ class OrdersMixin:
             row = dict(r.value)
             if norm(row["name"]) == main or any(norm(o["person"]["name"]) == norm(row["name"]) for o in cur):
                 self.say(f"«{row['name']}» مذكور في الأمر."); continue
-            o = self._other_one(row)
+            o = self._other_one(row, ph)
             if o == CANCEL: return o
             if isinstance(o, dict):
                 cur.append(o)
                 self.emit_trace(f"   + {O._named_one(o)}")
         return Parsed("ok", cur or None, "، ".join(o["person"]["name"] for o in cur) or "لا يوجد")
 
-    def _other_one(self, row):
-        """جنس الموظف الآخر (إن لم يُعرف) ووصفه (المحفوظ للتأكيد) وملاكه (المحفوظ بلا سؤال) ← عنصر others، أو BACK/CANCEL."""
+    def _photo_others(self, main):
+        """أسماء الكتاب المصوَّر بعد صاحب الأمر (مرة واحدة لكل قراءة)، إذا كان الأمر يقبل أكثر من موظف."""
+        r, feed = self.photo_reading(), getattr(self, "_feed", None)
+        if not r or not feed or (feed[2] != "others" and not self._editing) \
+                or (r.get("id"), "others") in getattr(self, "_photo_used", set()):
+            return []                         # «تعديل حقل» أيضاً: صورة وصلت بعد ما مرّ السؤال
+        from core import photos as PH
+        people = PH.people_of(r)
+        if len(people) < 2 or not PH.group_ids(feed[0]):
+            return []
+        if not hasattr(self, "_photo_used"): self._photo_used = set()
+        self._photo_used.add((r.get("id"), "others"))
+        return [p for p in people if norm(p["name"]) != main]
+
+    def _other_one(self, row, ph=None):
+        """جنس الموظف الآخر (إن لم يُعرف) ووصفه (المحفوظ للتأكيد) وملاكه (المحفوظ بلا سؤال) ← عنصر others، أو BACK/CANCEL.
+        ph: قراءته من الكتاب المصوَّر (الجنس والوصف منها كأنهما قيلا)."""
         nm = row["name"]
+        if row.get("gender") not in ("m", "f") and ph:
+            from core import photos as PH
+            if PH.gender_of(ph): row["gender"] = PH.gender_of(ph)
         if row.get("gender") not in ("m", "f"):
             self.emit_trace("   1) ذكر    2) أنثى")
             gr = self.ask(f"«{nm}»: ذكر أم أنثى؟", menu_parser([("ذكر", False), ("أنثى", True)], parse_gender), HINT_G)
@@ -862,6 +886,9 @@ class OrdersMixin:
             if c in (BACK, CANCEL): return c
             if c == "yes": job = known
             elif isinstance(c, tuple): first = c[1]
+        if job is None and first is None and ph and (ph.get("description") or "").strip():
+            first = ph["description"].strip()
+            self.say(f"{self.PHOTO_SAID} — وصف «{nm}»: {first}")
         if job is None:
             jr = self.ask(f"ما الوصف الوظيفي لـ«{nm}»؟ مثال: {'معلمة' if fem else 'معلم'} في مركز كذا.", self._free, None, first=first)
             if not isinstance(jr, Parsed): return jr

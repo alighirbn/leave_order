@@ -88,7 +88,8 @@ check("كتاب مستند إليه: لا تواريخ ولا أماكن", [k fo
 ans = PH.answers(reading(subject="طلب تكليف"), ["complete_quota"], ["person", "letter_ref"])
 check("letter_ref وحده يُسأل ← رقم الكتاب له", (ans.get("letter_ref"), "prev_ref" in ans), ("130 في 15/11/2026", False))
 two = reading(people=[{"name": "أ ب ج", "description": ""}, {"name": "د هـ و", "description": ""}])
-check("كتاب جماعي: لا اسم تلقائي", "person" in PH.answers(two, ["release_start"], []), False)
+check("كتاب جماعي لأمر فردي: لا اسم تلقائي (الأزرار)", "person" in PH.answers(two, ["assign"], []), False)
+check("كتاب جماعي لانفكاك ومباشرة: الأول صاحب الأمر", PH.answers(two, ["release_start"], []).get("person"), "أ ب ج")
 check("الجنس من النموذج يغلب", PH.gender_of({"gender": "F", "description": "موظف"}), "f")
 check("الجنس من «معلمة»", PH.gender_of({"description": "معلمة مكلفة في مدرسة (x)"}), "f")
 check("الجنس مجهول", PH.gender_of({"description": "على ملاك القسم"}), "")
@@ -245,6 +246,18 @@ pa = importlib.util.module_from_spec(spec); spec.loader.exec_module(pa)
 rep_ = pa.report(TMP / "acc5.csv")
 check("5: الملخص يعرض الحقل والتصحيح", ("تاريخ المباشرة" in rep_ and "45/13/2026" in rep_ and "المجموع" in rep_), True)
 check("5: بلا سجل", pa.report(TMP / "none.csv").startswith("لا توجد"), True)
+
+print("\n##### 6) كتاب انفكاك ومباشرة باسمين ← أمر جماعي: الأول صاحب الأمر والثاني «موظف آخر» بوصفه من الكتاب")
+two = reading(people=[{"name": "كرار إبراهيم حطاب", "description": "معلم مكلف في مدرسة (السمو للتعليم المسرع)"},
+                      {"name": "سعاد كاظم جبار", "description": "معلمة مكلفة في مدرسة (السمو للتعليم المسرع)"}])
+# النوع، تأكيد الوصف المحفوظ، الملاك، «نعم» لسعاد (جديدة)، ملاكها، لا اسم ثالث، بلا اختصاص، اعتماد
+a, p = run(["انفكاك ومباشرة", "1", "1", "نعم", "2", "تخطي", "0", "1"], two)
+t = body(p)
+check("6: الاسمان بالديباجة", "السيد (كرار إبراهيم حطاب) معلم على ملاك مدرسة اعلام الدين والسيدة (سعاد كاظم جبار) معلمة مكلفة في مدرسة (السمو للتعليم المسرع) :-" in t, True)
+check("6: المثنى", ("انفك الموما اليهما أعلاه" in t, "باشرا في" in t), (True, True))
+check("6: أسئلة المستخدم 8", a.asked, 8)
+check("6: الثاني معلن من الكتاب", "📷 من الكتاب — موظف آخر: سعاد كاظم جبار" in a.log, True)
+check("6: الملف جماعي", p.name.endswith("_وآخرين.docx"), True)
 
 if problems:
     print(f"\n{len(problems)} مشكلة")
