@@ -6,6 +6,7 @@
 <meta name="color-scheme" content="dark light">
 <title>مساعد الأوامر والإجازات</title>
 <link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/static/avatar.css">
 </head>
 <body>
 <div class="app" id="app">
@@ -148,7 +149,8 @@
     <div class="chat-pane">
     <section class="chat" id="chat" aria-live="polite"></section>
 
-    <div class="composer-shell">
+    <div class="composer-shell has-avatar">
+      <div class="assistant-avatar" id="assistantAvatar" data-state="idle"></div>
       <div class="option-bar" id="optionBar" hidden></div>
       <form class="composer" id="composer" autocomplete="off">
         <button type="button" class="back-btn" id="backBtn" title="الرجوع للسؤال السابق لتصحيح الجواب" aria-label="رجوع للسؤال السابق">
@@ -456,6 +458,7 @@
 <script src="/static/fx.js"></script>
 <script src="/static/vendor/qrcode.js"></script>
 <script src="/static/optfilter.js"></script>
+<script src="/static/avatar.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/manage.js"></script>
 </body>

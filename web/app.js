@@ -436,6 +436,12 @@
     switch (ev.type) {
       case "say": {
         hideTyping();
+        state.lastSay = ev.text || "";
+        if (window.Avatar) {
+          if (/جارٍ الطباعة|جار الطباعة/.test(state.lastSay)) Avatar.task("printing");
+          else if (/تمت الطباعة|انرسل للطابعة/.test(state.lastSay)) { Avatar.task(null); Avatar.flash("happy"); }
+          else if (/تعذر|فشل/.test(state.lastSay)) Avatar.flash("error");
+        }
         if (listening || rec || recognizer) abortListening();   // لا نسجّل صوت القراءة أبداً
         addMessage("assistant", ev.text || "", ev);
         setOptions(ev.options || []);
@@ -443,11 +449,13 @@
         break;
       }
       case "await": {
+        if (window.Avatar) Avatar.task(null);            // انتهى التجهيز/الطباعة: سؤال جديد
         setAwaiting(true, ev.hint || "");
         break;
       }
       case "preview": {
         hideTyping();
+        state.previewOpen = true;
         addPreview(ev);
         break;
       }
@@ -473,12 +481,14 @@
         hideTyping();
         addFile(ev);
         markSaved(ev.name);
+        if (window.Avatar) { Avatar.task(null); Avatar.flash("happy", 2600); }
         window.FX && FX.celebrate(chat.lastElementChild);
         loadHistory();
         break;
       }
       case "error": {
         hideTyping();
+        if (window.Avatar) { Avatar.task(null); Avatar.flash("error"); }
         addMessage("assistant", ev.text || "حدث خطأ.");
         setStatus("حدث خطأ", "offline");
         break;
@@ -510,6 +520,12 @@
     cancelAutoMic();
     if (listening || rec || recognizer) abortListening();
 
+    if (window.Avatar && !hidden) {          // الأفاتار: الاعتماد ← يجهّز الملف، و«نعم» لسؤال الطباعة ← يطبع
+      const yes = /^(1|١|نعم|اي|إي|ايه|اطبع|اطبعه|طبعا|طبعاً|اوكي|توكل|اعتماد|اعتمد|احفظ|موافق)/.test(text) && !/(^|\s)لا(\s|$)/.test(text);
+      if (state.previewOpen && yes) Avatar.task("saving");
+      else if (/طباعته؟/.test(state.lastSay || "") && yes) Avatar.task("printing");
+    }
+    state.previewOpen = false;
     if (!hidden) {                           // إشارة للحوار (بيانات الموظف حُفظت) لا رسالة من المستخدم
       addMessage("user", text);
       state.echo = (state.echo || 0) + 1;      // سيصل من الخادم كحدث «user»: لا نعرضه مرتين
@@ -553,6 +569,8 @@
     state.awaiting = false;
     state.busy = true;
     state.ended = false;
+    state.previewOpen = false;
+    if (window.Avatar) Avatar.task(null);
     setOptions([]);
     input.value = "";
     input.placeholder = "اكتب ردك هنا…";
@@ -615,6 +633,8 @@
     printing = true;
     if (btn) btn.disabled = true;
     toast("جارٍ الإرسال للطابعة…");
+    if (window.Avatar) Avatar.task("printing");
+    let okPrint = false;
     try {
       const res = await fetch("/api/print", {
         method: "POST",
@@ -624,9 +644,11 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.error || "تعذرت الطباعة");
       toast("انرسل للطابعة " + (data.printer || "") + (data.two_up ? " — نسختان على ورقة وحدة" : ""));
+      okPrint = true;
     } catch (e) {
       toast(e.message || "تعذرت الطباعة");
     } finally {
+      if (window.Avatar) { Avatar.task(null); Avatar.flash(okPrint ? "happy" : "error"); }
       printing = false;
       if (btn) btn.disabled = false;
     }
@@ -748,6 +770,7 @@
       const url = URL.createObjectURL(blob);
       const a = new Audio(url);
       ttsAudio = a;
+      if (window.Avatar) Avatar.attachAudio(a);          // الفم يتحرك بمستوى الصوت
       const done = () => { URL.revokeObjectURL(url); if (ttsAudio === a) ttsAudio = null; resolve(); };
       a.onended = done;
       a.onerror = done;
@@ -1431,6 +1454,16 @@
 
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) loadHistory();
+  });
+
+  // الأفاتار (avatar.js): يقرأ الحالة كل إطار، والمهام (التجهيز/الطباعة) والنتائج تُبلَّغ عند حدوثها
+  const AV = window.Avatar || { bind() {}, task() {}, flash() {}, attachAudio() {} };
+  AV.bind({
+    isSpeaking: () => state.tts && isSpeaking(),
+    isListening: () => listening || !!rec || micBtn.classList.contains("recording"),
+    isAwaiting: () => state.awaiting && !state.ended,
+    isBusy: () => !!state.busy || !!typingEl,
+    isEnded: () => !!state.ended,
   });
 
   /* ----------------------------- البدء ----------------------------- */
