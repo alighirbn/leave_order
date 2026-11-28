@@ -34,7 +34,7 @@ FIELD_LABELS = {
     "first_start": "المباشرة لأول مرة", "salary": "الراتب الاسمي", "salary_net": "الراتب الصافي", "salary_total": "الراتب الكلي",
     "job_title": "العنوان الوظيفي", "home_school": "المدرسة الأصلية", "year_from": "من عام", "year_to": "لغاية عام", "university": "الجامعة", "study_type": "نوع الدراسة",
     "degree": "الشهادة", "national_id": "رقم البطاقة الوطنية", "id_date": "تاريخ إصدار البطاقة",
-    "basis_by": "الاستناد", "note_place": "مكان المذكرة",
+    "basis_by": "الاستناد", "note_place": "مكان المذكرة", "others": "موظفون آخرون بنفس الأمر",
     "category": "الفئة", "place": "المدرسة", "start": "تاريخ البداية", "deputy": "المعاون", "deputy_gender": "جنس المعاون",
 }
 # عند تغيير الاسم من المعاينة: الحقول التابعة للشخص تُسأل من جديد
@@ -245,8 +245,10 @@ def needs_home(person, staff=None, job=None):
     return staff == "general" and O.is_teaching(job, (person or {}).get("position", ""))
 
 
+CLEAR = "__clear__"
+GROUP_WORDS = {"جماعي", "جماعيه", "موظفين", "لموظفين", "معلمين", "لمعلمين", "اكثر", "لاكثر"}   # «انفكاك جماعي»، «لأكثر من موظف»
 PARTIES_SHOWN = 15            # كم جهة محفوظة تُعرض مرقّمة في سؤال «إلى أي جهة؟» (الباقي يُطابق بالكلام)
-ORDER = ["person", "job_desc", "staff", "basis_by", "note_place", "leave_type", "after", "endorse_type", "referral_type", "retire_doc", "to_party", "purpose", "guaranteed", "first_start",
+ORDER = ["person", "job_desc", "staff", "others", "basis_by", "note_place", "leave_type", "after", "endorse_type", "referral_type", "retire_doc", "to_party", "purpose", "guaranteed", "first_start",
          "salary", "salary_net", "salary_total", "job_title", "grade", "stage", "decision_ref", "year_from", "year_to", "university", "study_type", "degree",
          "national_id", "id_date", "specialty", "prev_ref", "prev_content", "hospital", "letter_from", "letter_ref",
          "letter_content", "st_text", "st_ref", "free_basis", "requester", "role", "from_place", "to_place",
@@ -539,6 +541,7 @@ class OrdersMixin:
         r = route(text)
         if r.status in ("ok", "confirm") and r.value[0] == "orders":
             self._preset = O.alias_preset(text, r.value[1])      # «مباشرة مدير مدرسة» ← صيغة المدير بلا سؤال
+            self._group_wanted = bool(GROUP_WORDS & set(norm(text).split()))   # «انفكاك جماعي» ← يُسأل عن الآخرين
         return r
 
     def choose_type(self):
@@ -546,7 +549,7 @@ class OrdersMixin:
         self.show_draft(None)
         self._preset = {}
         while True:
-            self._preset = {}
+            self._preset, self._group_wanted = {}, False
             self.emit_trace("   اكتب رقماً، أو أكثر للدمج مثل 7+6 (الأول هو الأساسي)، أو قل الاسم:")
             i = 0
             for title, items in TYPE_GROUPS:
@@ -702,6 +705,8 @@ class OrdersMixin:
                             menu_parser([("مدير القسم", "dept"), ("المدير العام", "dg"), ("بالوكالة", "dg_acting")],
                                         fb, skip=True, skip_label="كما هو"),
                             HINT_SIGN)
+        if key == "others":
+            return self._others(A)
         if key == "person":
             return self.ask(QUESTIONS[key], self._person_photo if self.photo_value(key) else self.people.match, None)
         if key == "basis_by":                  # الطلب المقدم / مذكرة المشرف / مذكرة مدير المكان / طلب المشرف التربوي
@@ -801,6 +806,72 @@ class OrdersMixin:
             parser = lambda t: Parsed("ok", None, "تخطي") if is_skip(t) else base(t)
             self.emit_trace("    0) تخطي")
         return self.ask(q, parser, hint, first=first)
+
+    def _others(self, A):
+        """موظفون آخرون بنفس الأمر (الانفكاك والمباشرة): اسم بعد اسم حتى «تخطي». لا يُسأل إلا إذا طُلب
+        («انفكاك جماعي»، أو من «تعديل حقل»)؛ غير ذلك «لا يوجد» بلا سؤال. «رجوع» يحذف آخر اسم أُضيف."""
+        cur = list(A["others"].value or []) if isinstance(A.get("others"), Parsed) else []
+        if not self._editing and not getattr(self, "_group_wanted", False) and not cur:
+            return self.auto_answer(FIELD_LABELS["others"], None, "لا يوجد")
+        main = norm(A["person"].value["name"]) if "person" in A else ""
+        if cur:
+            self.emit_trace("   بالأمر الآن: " + "، ".join(o["person"]["name"] for o in cur) + " (قل «مسح» لحذفهم)")
+
+        def parser(t):
+            if is_skip(t) or norm(t) in ("انتهيت", "بس", "كفي", "لا"): return Parsed("ok", None, "تخطي")
+            if norm(t) in ("مسح", "امسح", "حذف", "احذف"): return Parsed("ok", CLEAR, "مسح")
+            return self.people.match(t)
+        while True:
+            q = (f"أضفت {len(cur)}. ما اسم الموظف التالي؟" if cur else "ما اسم الموظف الآخر بنفس الأمر؟") + " (أو قل: تخطي إذا انتهيت)"
+            self.emit_trace("    0) تخطي")
+            r = self.ask(q, parser, None)
+            if r == CANCEL: return r
+            if r == BACK:
+                if not cur: return BACK
+                self.say(f"حذفت «{cur.pop()['person']['name']}».")
+                continue
+            if r.value is None: break
+            if r.value == CLEAR:
+                cur = []; continue
+            row = dict(r.value)
+            if norm(row["name"]) == main or any(norm(o["person"]["name"]) == norm(row["name"]) for o in cur):
+                self.say(f"«{row['name']}» مذكور في الأمر."); continue
+            o = self._other_one(row)
+            if o == CANCEL: return o
+            if isinstance(o, dict):
+                cur.append(o)
+                self.emit_trace(f"   + {O._named_one(o)}")
+        return Parsed("ok", cur or None, "، ".join(o["person"]["name"] for o in cur) or "لا يوجد")
+
+    def _other_one(self, row):
+        """جنس الموظف الآخر (إن لم يُعرف) ووصفه (المحفوظ للتأكيد) وملاكه (المحفوظ بلا سؤال) ← عنصر others، أو BACK/CANCEL."""
+        nm = row["name"]
+        if row.get("gender") not in ("m", "f"):
+            self.emit_trace("   1) ذكر    2) أنثى")
+            gr = self.ask(f"«{nm}»: ذكر أم أنثى؟", menu_parser([("ذكر", False), ("أنثى", True)], parse_gender), HINT_G)
+            if not isinstance(gr, Parsed): return gr
+            row["gender"] = "f" if gr.value else "m"
+        fem = row["gender"] == "f"
+        known = row.get("job_desc", "")
+        if known and row.get("home_school") and needs_home(row):
+            known = O.set_home(known, row["home_school"])
+        known, first = (O.g(known, fem) if known else ""), None
+        job = None
+        if known:
+            c = self.confirm(f"وصف «{nm}» المحفوظ: {known}. هل هو صحيح؟", free=True)
+            if c in (BACK, CANCEL): return c
+            if c == "yes": job = known
+            elif isinstance(c, tuple): first = c[1]
+        if job is None:
+            jr = self.ask(f"ما الوصف الوظيفي لـ«{nm}»؟ مثال: {'معلمة' if fem else 'معلم'} في مركز كذا.", self._free, None, first=first)
+            if not isinstance(jr, Parsed): return jr
+            job = jr.value
+        staff = row.get("staff") if row.get("staff") in STAFF_LABEL else None
+        if not staff:
+            sr = self.ask_staff(guess_staff(job), fem)
+            if not isinstance(sr, Parsed): return sr
+            staff = sr.value
+        return {"person": row, "job_desc": job, "staff": staff}
 
     def _choice(self, key, A):
         """قائمة مرقّمة (نوع الدراسة، الشهادة): رقم، أو كلمة منها («مسائي»، «بكلوريوس»)، أو نص حر."""
@@ -907,6 +978,8 @@ class OrdersMixin:
         for k, o in sorted(rest, key=key):
             if k == "which_days" and not (isinstance(A.get("days"), Parsed) and A["days"].value):
                 continue                      # «أي الأيام؟» بلا معنى إذا ما انذكر عدد الأيام
+            if k == "home_place" and isinstance(A.get("others"), Parsed) and A["others"].value:
+                continue                      # «علماً ان دوامه بنصاب كامل…» للفرد فقط (يسقط من نص الجماعة)
             keys.append((k, o))
         if self._home_needed(A):              # المكلف من المديرية: مدرسته الأصلية بعد جهة الملاك (أو بعد الوصف)
             names = [k for k, _ in keys]
@@ -965,7 +1038,10 @@ class OrdersMixin:
         if ctx["exec"]: self.emit_trace(ctx["exec"])
         self.emit_trace(f"{ctx['signer_name']}  {ctx['signer_title']}".strip()); self.emit_trace("=" * 60)
         who = ans["person"]["name"]
-        return self.preview_menu(f"المعاينة: {ctx['subject']}، {'للمعنية' if ans['person'].get('gender') == 'f' else 'للمعني'} {who}، والتوقيع {ctx['signer_title']}.", A)
+        n = len(O.others_of(ans)) if O.group_ok(O._clauses(ids), ans) else 0
+        whom = (f"لـ{n + 1} موظفين: {who} و{'آخر' if n == 1 else 'آخرين'}" if n
+                else f"{'للمعنية' if ans['person'].get('gender') == 'f' else 'للمعني'} {who}")
+        return self.preview_menu(f"المعاينة: {ctx['subject']}، {whom}، والتوقيع {ctx['signer_title']}.", A)
 
     def preview_menu(self, intro, A=None):
         """قائمة المعاينة (الطرفية والصوت): يرجع approve | BACK | CANCEL | EDIT.
@@ -1002,7 +1078,9 @@ class OrdersMixin:
     def save_o(self, ids, A):
         ans, sg = self.build_ans(A)
         OUTPUT.mkdir(exist_ok=True)
-        safe = re.sub(r"[^\w]+", "_", ans["person"]["name"]).strip("_")
+        others = O.others_of(ans) if O.group_ok(O._clauses(ids), ans) else []
+        if not others: ans.pop("others", None)
+        safe = re.sub(r"[^\w]+", "_", ans["person"]["name"]).strip("_") + ("_وآخرين" if others else "")
         path = OUTPUT / f"{datetime.now():%Y%m%d_%H%M%S}_{'+'.join(ids)}_{safe}.docx"
         O.render(path, ids, ans, signer=sg, issue_date=date.today())
         log = OUTPUT / "archive_orders.csv"
@@ -1010,7 +1088,7 @@ class OrdersMixin:
         with open(log, "a", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
             if new: w.writerow(["الوقت", "النوع", "الاسم", "الملف"])
-            w.writerow([f"{datetime.now():%Y-%m-%d %H:%M}", "+".join(ids), ans["person"]["name"], path.name])
+            w.writerow([f"{datetime.now():%Y-%m-%d %H:%M}", "+".join(ids), "، ".join([ans["person"]["name"]] + [o["person"]["name"] for o in others]), path.name])
         log_answers(path, "orders", ids, A)
         self.log_photo(path, A)
         c0 = O.SPEC["clauses"][ids[0]]
@@ -1027,6 +1105,12 @@ class OrdersMixin:
                 fem = ans["person"].get("gender") == "f"
                 self.emit_trace(f"   ✎ تحدّث {'وصفها' if fem else 'وصفه'} المحفوظ: {O.g(job, fem)}")
         self.remember(ans)
+        for o in others:                         # كل موظف آخر يُحفظ (وينتقل مكانه ووصفه بعد التكليف) مثل صاحب الأمر
+            oa = {"person": o["person"], "job_desc": o.get("job_desc"), "staff": o.get("staff")}
+            if mv and ans.get(mv):
+                oa["work_place"] = ans[mv]
+                oa["job_desc"] = moved_job_desc(oa["job_desc"] or "", ans.get("from_place") or o["person"].get("place"), ans[mv])
+            self.remember(oa)
         return path
 
     def remember(self, ans):

@@ -191,3 +191,42 @@ if __name__ == "__main__":
     p = run(["5", "زينب عبد الحسين ابراهيم", "معلمة", "1", "0", "6", "0", "0", "0", "1"], [])
     txt = [x.text for x in docx.Document(str(p)).paragraphs if x.text.strip()]
     assert "تكليف الموما اليها اعلاه الى مدرسة (هاجر للتعليم المسرع)." in txt and not any("السمو" in t for t in txt), txt
+    print("\n##### 7) انفكاك جماعي: «انفكاك جماعي» يسأل عن الآخرين، «رجوع» يحذف آخر اسم، والثالث جديد بملاك العقود")
+    p = run(["انفكاك جماعي", "امال مكي كاظم", "معلمة في مركز الرباب", "1",
+             "كرار إبراهيم حطاب", "1", "2", "رجوع", "كرار إبراهيم حطاب", "1", "2",
+             "سعاد كاظم جبار", "1", "2", "معلمة في مدرسة السمو للتعليم المسرع", "3", "تخطي",
+             "77 في 1/10/2026", "تكليف", "0", "20/10/2026", "1"], [])     # بلا «الدوام الأصلي بنصاب كامل» (للفرد فقط)
+    assert p.name.endswith("_وآخرين.docx"), p
+    txt = [x.text for x in docx.Document(str(p)).paragraphs if x.text.strip()]
+    assert "تكليف السيدة (امال مكي كاظم) معلمة على ملاك قسم محو الامية في مركز الرباب والسيد (كرار إبراهيم حطاب) معلم على ملاك مدرسة اعلام الدين والسيدة (سعاد كاظم جبار) معلمة في مدرسة السمو للتعليم المسرع :-" in txt[2], txt[2]
+    assert txt[3] == "انفك الموما اليهم أعلاه يوم الثلاثاء الموافق (20/10/2026).", txt[3]
+    assert txt.count("قسم الموارد البشرية ... للعلم مع التقدير.") == 2 and txt.count("قسم التعليم العام والملاك / العقود .. للعلم مع التقدير.") == 2, txt
+    saved = json.loads((TMP / "data.json").read_text(encoding="utf-8"))
+    su = next(x for x in saved["people"] if x["name"] == "سعاد كاظم جبار")
+    assert su["gender"] == "f" and su["staff"] == "contract" and "السمو" in su["job_desc"], su
+    assert next(x for x in saved["people"] if x["name"] == "كرار إبراهيم حطاب").get("staff") == "general"
+    rec = D.read_answers(D.OUTPUT)[p.name]
+    assert [o["person"]["name"] for o in rec["answers"]["others"]["v"]] == ["كرار إبراهيم حطاب", "سعاد كاظم جبار"], rec["answers"]["others"]
+    print("الملف:", p)
+    print("\n##### 7ب) انفكاك عادي: بلا سؤال عن الآخرين، ويُضاف موظف من «تعديل حقل» ← «اليهما»")
+    p = run(["18", "امال مكي كاظم", "معلمة في مركز الرباب", "1", "77 في 1/10/2026", "تكليف", "0", "0", "20/10/2026",
+             "4", "4", "زهراء محسن هاشم", "معلمة في مركز الرباب", "1", "تخطي", "1"], [])
+    txt = [x.text for x in docx.Document(str(p)).paragraphs if x.text.strip()]
+    assert "والسيدة (زهراء محسن هاشم) معلمة على ملاك قسم محو الامية في مركز الرباب :-" in txt[2] and txt[3].startswith("انفكت الموما اليهما أعلاه"), txt[:4]
+    print("\n##### 7ج) المحرك: مباشرة لموظفتين «باشرتا»، والانفكاك والمباشرة بعد التكليف «باشروا»، والإجازة المرضية فردية")
+    from datetime import date as _d
+    O = D.O
+    m = {"name": "أ", "gender": "f", "job_desc": "معلمة", "staff": "literacy"}
+    oth = [{"person": {"name": "ب", "gender": "f"}, "job_desc": "معلمة", "staff": "literacy"}]
+    c = O.build_order(["start"], {"person": m, "staff": "literacy", "prev_ref": "1 في 1/1/2026", "prev_content": "تكليف",
+                                  "start_date": _d(2026, 11, 1), "others": oth}, issue_date=_d(2026, 11, 2))
+    assert c["paras"][0].startswith("باشرتا يوم"), c["paras"]
+    base = {"person": {**m, "gender": "m"}, "staff": "literacy", "prev_ref": "1 في 1/1/2026", "rel_date": _d(2026, 11, 1),
+            "start_date": _d(2026, 11, 2), "from_place": {"name": "س", "kind": "مركز"}, "to_place": {"name": "ص", "kind": "مركز"}}
+    c = O.build_order(["release_start"], {**base, "after": "assign", "others": oth * 2}, issue_date=_d(2026, 11, 2))
+    assert c["paras"] == ["انفك الموما اليهم أعلاه من مركز (س) يوم الاحد الموافق (1/11/2026).",
+                          "باشروا في مركز (ص) يوم الاثنين الموافق (2/11/2026)."], c["paras"]
+    c = O.build_order(["release_start"], {**base, "after": "sick", "others": oth}, issue_date=_d(2026, 11, 2))
+    assert c["paras"][0].startswith("انفك الموما اليه أعلاه") and "(ب)" not in c["preamble"], c
+    assert "others" not in O.needed_fields(["release_start"], ans={"after": "sick"})[1] and "others" in O.needed_fields(["release"])[1]
+    print("كل فحوص الانفكاك الجماعي ناجحة.")

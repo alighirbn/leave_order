@@ -197,6 +197,7 @@ def needed_fields(ids, basis=None, ans=None):
     if cl[0].get("basis_by"): req.add("basis_by")
     allowed_opt = {k for c in cl for k in c.get("ask_opt", [])}      # الاختياري الذي نسأل عنه فعلاً
     if "ask_opt" in vr: allowed_opt = set(vr["ask_opt"])
+    if group_ok(cl, ans): allowed_opt.add("others")                  # انفكاك/مباشرة لأكثر من موظف
     order = list(SPEC["fields"])
     key = lambda k: order.index(k) if k in order else 99
     need = ["person", "job_desc"] + sorted(req - {"person", "job_desc"}, key=key)
@@ -251,6 +252,39 @@ def _prep(ids, ans, basis, issue):
     for k, src, b in (("admin_ref", "admin_orders", "admin_order"), ("min_ref", "ministerial_orders", "ministerial")):
         if b in basis: a[k] = ref_by_date(src, issue)     # فقط إذا كان الاستناد مستعملاً
     return a, female
+
+
+# ---------- أمر لأكثر من موظف (الانفكاك والمباشرة، طلب المستخدم 2026-11-28) ----------
+def group_ok(cl, ans=None):
+    """المقطع يقبل موظفين آخرين بنفس الأمر (group في spec، والمتغيّر قد يمنعه: الإجازة المرضية بمدتها، مباشرة مدير مدرسة)."""
+    c = cl[0]
+    return bool(c.get("group")) and all(x.get("group") for x in cl) and variant(c, ans).get("group", True)
+
+
+def others_of(ans):
+    """الموظفون الآخرون بالأمر: [{"person": صف القاعدة بجنسه، "job_desc": الوصف، "staff": الملاك}…]."""
+    return [o for o in (ans or {}).get("others") or [] if isinstance(o, dict) and (o.get("person") or {}).get("name")]
+
+
+def group_text(t, n, female):
+    """نص الفرد ← نص الجماعة (n = العدد كله): «انفك الموما اليه» ← «انفك الموما اليهما/اليهم/اليهن»،
+    «باشر» ← «باشرا/باشرتا/باشروا/باشرن» (كنموذج «حملة العودة»: «انفك الموما اليهما اعلاه … باشرا»).
+    مقطع اختياري بضمير الفرد («علماً ان دوامه بنصاب كامل…») يسقط. female = كلهم إناث."""
+    dual = n == 2
+    t = re.sub(r"<<[^<>]*\[ه/ها\][^<>]*>>", "", t)
+    t = t.replace("الموما [اليه/اليها]", "الموما " + ("اليهما" if dual else "اليهن" if female else "اليهم"))
+    t = t.replace("باشر[/ت]", "باشر" + (("تا" if female else "ا") if dual else ("ن" if female else "وا")))
+    return t
+
+
+def _named_one(o):
+    """«السيدة (س) معلمة على ملاك قسم محو الامية في مركز (X)» لموظف آخر (محسوم بجنسه)."""
+    p = o["person"]
+    fem = p.get("gender") == "f"
+    job = (o.get("job_desc") or p.get("job_desc") or "").strip()
+    if (o.get("staff") or p.get("staff")) == "literacy":
+        job = staff_desc(job, "literacy")
+    return g(f"[السيد/السيدة] ({p['name']}) {job}".strip(), fem)
 
 
 def default_basis_by(cid):
@@ -472,6 +506,15 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
         if short != job:                                 # والوصف بلا مكانه في الاستناد أيضاً («الطلب المقدم من قبل…»)
             ans = {**ans, "job_desc": short}
     a, female = _prep(ids, ans, bs, issue)
+    others = others_of(ans) if group_ok(cl, ans) else []
+    if others:                                   # «السيد (أ) … والسيدة (ب) …» بالديباجة، والفعل بالمثنى/الجمع
+        rest = [_named_one(o) for o in others]
+        named, for_ = g(a["who_named"], female), g(a["who_for"], female)
+        a["who_named"] = a["who"] = " و".join([named] + rest)
+        a["who_for"] = for_ + "".join(" و" + r for r in rest)
+        a["who_prev"] = a["who_for"] if a.get("prev_for") else a["who_named"]
+        female = female and all(o["person"].get("gender") == "f" for o in others)
+    tx = (lambda t: group_text(t, len(others) + 1, female)) if others else (lambda t: t)
 
     if follow:
         preamble = fill(preamble_of(cl[0], ans), g_all(a, female), draft)
@@ -479,7 +522,7 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
         parts = [fill(SPEC["basis"][b], g_all(a, female), draft) for b in bs]
         preamble = " و".join(parts) + " تقرر: -"
     last = len(cl) - 1      # «note» عبارة ختامية تُضاف على آخر فقرة فقط
-    paras = [fill(g(t, female), g_all(a if i == last else {k: v for k, v in a.items() if k != "note"}, female), draft)
+    paras = [fill(g(tx(t), female), g_all(a if i == last else {k: v for k, v in a.items() if k != "note"}, female), draft)
              for i, c in enumerate(cl) for t in text_of(c, ans)]
     paras = [re.sub(r"\s+\.", ".", re.sub(r"\s+", " ", p)).strip() for p in paras]
     paras = [p for p in paras if p]                       # فقرة اختيارية كلها (مثل «الراتب الاسمي») سقطت
@@ -497,6 +540,8 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
         for k in (vr.get("copies") if c is cl[0] and vr.get("copies") else c["copies"]):
             if k not in keys: keys.append(k)
     places = [ans[k] for k in ("from_place", "to_place", "keep_place", "work_place", "note_place") if ans.get(k)]   # السابق ثم الجديد
+    if others and not ans.get("from_place"):     # بلا مكان مشترك: إدارة مكان كل واحد منهم
+        places = [x.get("place") for x in [ans["person"]] + [o["person"] for o in others]] + places
     copies = []
     for k in sorted(keys, key=SPEC["copies_order"].index):
         v = SPEC["copies"][k]
@@ -507,8 +552,11 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
             v = _admins(places)
             if v and vr.get("admins_start"): v = v.replace("للعلم مع التقدير.", "اعلامنا بالمباشرة ... مع التقدير.")
             if v and vr.get("admins_tail"): v = v.replace("للعلم مع التقدير.", vr["admins_tail"])   # التقاعد: «لأجراء اللازم واعلامنا بالانفكاك…»
-        elif v == "AUTO_STAFF":
-            v = {**SPEC["staff_copies"], **vr.get("staff_copies", {})}.get(ans.get("staff") or "literacy")
+        elif v == "AUTO_STAFF":                  # الجماعي: سطر لكل جهة ملاك بينهم (العقود، الموارد البشرية)
+            sc = {**SPEC["staff_copies"], **vr.get("staff_copies", {})}
+            for s in dict.fromkeys([ans.get("staff") or "literacy"] + [o.get("staff") or o["person"].get("staff") or "literacy" for o in others]):
+                if sc.get(s) and sc[s] not in copies: copies.append(sc[s])
+            continue
         if v: copies.append(v)
     heading = re.sub(r"\s+", " ", fill(g(heading_of(cl[0], ans), female), g_all(a, female), draft)).strip()
     return dict(heading=heading, subject=" و".join(g(fill((vr.get("subject") if c is cl[0] else None) or c.get("subject", c["title"]), a, draft), female) for c in cl), preamble=preamble, paras=paras,

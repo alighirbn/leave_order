@@ -656,7 +656,9 @@ class WebAssistant(Assistant):
         body = "\n\n".join(x for x in [ctx["preamble"], *ctx["paras"], ctx["exec"]] if x)
         if ctx["heading"] != "أمر إداري": body = ctx["heading"] + "\n\n" + body       # كتاب التأييد: «إلى/ الجهة»
         signer = f"{ctx['signer_name']}  {ctx['signer_title']}".strip()
-        meta = [f"النوع: {ctx['subject']}", f"المعني: {ans['person']['name']}", f"التوقيع: {signer}"]
+        grp = O.others_of(ans) if O.group_ok(O._clauses(ids), ans) else []     # انفكاك/مباشرة لأكثر من موظف
+        who = "، ".join([ans["person"]["name"]] + [o["person"]["name"] for o in grp])
+        meta = [f"النوع: {ctx['subject']}", f"{'المعنيون' if grp else 'المعني'}: {who}", f"التوقيع: {signer}"]
         if ans.get("staff") in STAFF_LABEL:              # يُعتمد المحفوظ بلا سؤال، فيظهر هنا للمراجعة
             meta.insert(2, f"الملاك: {STAFF_LABEL[ans['staff']]}")
         card = self.session.card = self.person_card(A)
