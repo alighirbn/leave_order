@@ -14,7 +14,7 @@ function init() {
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
   } catch { return; }                                   // بلا WebGL: المسطّح
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -31,8 +31,8 @@ function init() {
   key.position.set(2.5, 3, 4);
   scene.add(key, new THREE.HemisphereLight(0xdfefff, 0x223044, 0.7));
 
-  let rig = null, parts = null, root = null, shown = false;
-  const S = { yaw: 0, yawV: 0, drag: null, ex: 0, ey: 0, mouth: 0, mic: 0, blink: 1, t0: performance.now(), gestureAt: 0, gesture: "" };
+  let rig = null, parts = null, root = null, shown = false, onScreen = true;
+  const S = { last: 0, yaw: 0, yawV: 0, drag: null, ex: 0, ey: 0, mouth: 0, mic: 0, blink: 1, t0: performance.now(), gestureAt: 0, gesture: "" };
 
   /* ---------------- البناء ---------------- */
   const mat = (color, o = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.35, metalness: 0.05, clearcoat: 0.6, clearcoatRoughness: 0.25, ...o });
@@ -171,7 +171,6 @@ function init() {
 
   /* ---------------- التحريك ---------------- */
   const lerp = (a, b, k) => a + (b - a) * k;
-  const cssNum = (cs, n) => parseFloat(cs.getPropertyValue(n)) || 0;
   const SHOW = {
     rings: ["listening"], waves: ["speaking"], think: ["thinking"], zzz: ["idle"], sparks: ["happy"],
     doc: ["saving", "reading"], mag: ["reading"], printer: ["printing"],
@@ -179,18 +178,20 @@ function init() {
 
   function frame(now) {
     requestAnimationFrame(frame);
-    if (!shown || !root || !parts || document.hidden || root.classList.contains("off")) return;
-    const r = root.getBoundingClientRect();
-    if (r.bottom < 0 || r.top > innerHeight) return;
-    const t = (now - S.t0) / 1000, P = parts;
+    if (!shown || !root || !parts || !onScreen || document.hidden || root.classList.contains("off")) return;
     const st = root.dataset.state || "idle", mood = root.dataset.mood || "", ges = root.dataset.gesture || "";
+    // خفيف على الخيط الرئيسي: 30 إطاراً، و12 أثناء الاستماع (نتائج Google تُكتب في المربع بلا تأخير)، والقراءة بكل الإطارات للفم
+    const gap = st === "speaking" ? 0 : st === "listening" ? 80 : 33;
+    if (now - S.last < gap) return;
+    S.last = now;
+    const t = (now - S.t0) / 1000, P = parts;
     if (ges !== S.gesture) { S.gesture = ges; S.gestureAt = t; }
     if (st !== S.st) { S.st = st; S.stAt = t; }
     const sAge = t - (S.stAt || 0);
     const gt = t - S.gestureAt;
-    const cs = getComputedStyle(root);
-    S.ex = lerp(S.ex, cssNum(cs, "--ex"), 0.2); S.ey = lerp(S.ey, cssNum(cs, "--ey"), 0.2);
-    S.mouth = lerp(S.mouth, cssNum(cs, "--mouth"), 0.5); S.mic = lerp(S.mic, cssNum(cs, "--mic"), 0.3);
+    const L = A._live || {};                       // من avatar.js مباشرة (بلا getComputedStyle كل إطار)
+    S.ex = lerp(S.ex, L.ex || 0, 0.3); S.ey = lerp(S.ey, L.ey || 0, 0.3);
+    S.mouth = lerp(S.mouth, L.mouth || 0, 0.6); S.mic = lerp(S.mic, L.mic || 0, 0.4);
     const blinkT = root.classList.contains("blink") ? 0.08 : st === "idle" ? 0.25 : ges === "snap" ? 0.1 : 1;
     S.blink = lerp(S.blink, blinkT, 0.45);
 
@@ -317,6 +318,7 @@ function init() {
       if (canvas.parentNode !== box) box.appendChild(canvas);
       build(ch, ca, cb);
       shown = true;
+      if (!api.io) { api.io = new IntersectionObserver((es) => { onScreen = es[0].isIntersecting; }); api.io.observe(root); }
       fit();
     },
     hide() { shown = false; },

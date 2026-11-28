@@ -288,43 +288,63 @@
     return Math.min(1, Math.sqrt(s / buf.length) * 5);
   }
 
-  function lookAt(el) {
-    const r = root.getBoundingClientRect(), t = el.getBoundingClientRect();
-    return [t.left + t.width / 2 - (r.left + r.width / 2), t.top + t.height / 2 - (r.top + r.height * 0.4)];
-  }
 
+  /* حلقة خفيفة (شكوى المستخدم 2026-11-28: صار التعرف على الصوت بطيئاً ولا يكتب في المربع أثناء الكلام):
+     كانت تكتب 4 متغيّرات CSS وتقيس العنصر كل إطار، والعارض 3D يقرأها بـ getComputedStyle كل إطار ← إعادة حساب
+     التنسيق والتخطيط باستمرار على نفس الخيط الذي يستقبل نتائج Google. الآن: القيم في live (يقرأها 3D مباشرة)،
+     ومتغيّرات CSS للمسطّح فقط وعند التغيّر، والقياس كل 300 م.ث، و15 إطاراً بالثانية تكفي العينين والدوائر. */
+  const live = { ex: 0, ey: 0, mouth: 0.15, mic: 0 };
+  const last = {};
+  let rect = null, rectAt = 0, lastT = 0;
+  function setVar(k, v, unit = "") {
+    if (last[k] === v) return;
+    last[k] = v;
+    root.style.setProperty(k, v + unit);
+  }
   function loop(t) {
     requestAnimationFrame(loop);
     if (!root || root.classList.contains("off") || document.hidden) return;
     const st = state();
+    const speaking = st === "speaking";
+    if (!speaking && t - lastT < 66) return;               // ~15 إطاراً (الفم أثناء القراءة بكل الإطارات)
+    lastT = t;
     if (st !== cur) {
       cur = st;
       root.dataset.state = st;
     }
     const want = (st === "waiting" || st === "typing") && mood && MOOD_LABEL[mood] ? MOOD_LABEL[mood] : (LABEL[st] || "");
     if (cap.textContent !== want) cap.textContent = want;
-    root.classList.toggle("big", !!(hooks.isFresh && hooks.isFresh()) && st !== "idle");
+    const big = !!(hooks.isFresh && hooks.isFresh()) && st !== "idle";
+    if (root.classList.contains("big") !== big) root.classList.toggle("big", big);
     // العينان
+    if (!rect || t - rectAt > 300) { rect = root.getBoundingClientRect(); rectAt = t; }
     let d = null;
     if (st === "thinking") { eye.tx = -1.6; eye.ty = -2.4; }
     else if (st === "saving" || st === "printing" || st === "reading" || mood === "mourn") { eye.tx = 0; eye.ty = 2.6; }
     else if (st === "typing" && hooks.inputEl && hooks.inputEl()) d = lookAt(hooks.inputEl());
-    else if (px != null) { const r = root.getBoundingClientRect(); d = [px - (r.left + r.width / 2), py - (r.top + r.height * 0.4)]; }
+    else if (px != null) d = [px - (rect.left + rect.width / 2), py - (rect.top + rect.height * 0.4)];
     if (d) {
       const n = Math.hypot(d[0], d[1]) || 1, k = Math.min(1, n / 260);
       eye.tx = (d[0] / n) * 2.4 * k; eye.ty = (d[1] / n) * 2.4 * k;
     }
-    eye.x += (eye.tx - eye.x) * 0.15; eye.y += (eye.ty - eye.y) * 0.15;
-    root.style.setProperty("--ex", eye.x.toFixed(2) + "px");
-    root.style.setProperty("--ey", eye.y.toFixed(2) + "px");
+    eye.x += (eye.tx - eye.x) * 0.35; eye.y += (eye.ty - eye.y) * 0.35;
     // الفم: مستوى صوت القراءة الحقيقي (Piper)، وإلا حركة تقريبية (صوت المتصفح)
     let target = 0;
-    if (st === "speaking") target = analyser ? readLevel() : 0.35 + 0.35 * Math.abs(Math.sin(t / 95)) * Math.abs(Math.sin(t / 37));
+    if (speaking) target = analyser ? readLevel() : 0.35 + 0.35 * Math.abs(Math.sin(t / 95)) * Math.abs(Math.sin(t / 37));
     level += (target - level) * (target > level ? 0.55 : 0.25);
-    root.style.setProperty("--mouth", (0.15 + level * 1.25).toFixed(3));
-    // المايك: الدوائر تكبر مع صوتك
-    if (performance.now() - micAt > 400) mic *= 0.9;
-    root.style.setProperty("--mic", mic.toFixed(3));
+    if (performance.now() - micAt > 400) mic *= 0.8;
+    live.ex = eye.x; live.ey = eye.y; live.mouth = 0.15 + level * 1.25; live.mic = mic;
+    if (!root.classList.contains("is3d")) {                // المسطّح فقط يحتاج متغيّرات CSS
+      setVar("--ex", eye.x.toFixed(1), "px");
+      setVar("--ey", eye.y.toFixed(1), "px");
+      setVar("--mouth", live.mouth.toFixed(2));
+      setVar("--mic", mic.toFixed(2));
+    }
+  }
+
+  function lookAt(el) {
+    const t = el.getBoundingClientRect();
+    return [t.left + t.width / 2 - (rect.left + rect.width / 2), t.top + t.height / 2 - (rect.top + rect.height * 0.4)];
   }
 
   function attachAudio(audio) {
@@ -387,6 +407,7 @@
     flash, gesture, react, attachAudio,
     _svg: svgFor, _palettes: PALETTES,                 // للمعاينة والاختبار
     _root: () => root,
+    _live: live,                                      // للعارض 3D: بلا قراءة CSS
     // avatar3d.js يسجّل نفسه هنا عند نجاح WebGL ← يصير الشكل الافتراضي ثلاثي الأبعاد
     _attach3d(api) { r3d = api; if (root) { render(); buildMenu(); } },
     setSize: (px) => root && setSize(px),
