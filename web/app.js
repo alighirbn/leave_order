@@ -951,8 +951,10 @@
       }
       if (input.value.trim()) return;               // المستخدم يكتب يدوياً
       // انتظر انتهاء قراءة السؤال حتى لا يلتقط المايك صوت المساعد
+      // السؤال العادي: حتى 30 ث؛ الترحيب (hold) أطول بكثير فننتظره حتى 4 دقائق (كان المايك ينفتح وسطه ويسجّل صوته)
       const speaking = state.tts && isSpeaking();
-      if (speaking && n < 120) { autoMicTimer = setTimeout(() => attempt(n + 1), 250); return; }
+      const limit = ttsHold || ttsWaiting > 0 ? 960 : 120;
+      if (speaking && n < limit) { autoMicTimer = setTimeout(() => attempt(n + 1), 250); return; }
       startListening();
     };
     autoMicTimer = setTimeout(() => attempt(0), 600);
