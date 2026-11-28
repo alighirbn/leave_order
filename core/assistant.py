@@ -466,9 +466,19 @@ class Assistant(OrdersMixin):
             self.say(self.SAVED_BACK)
         return "no"
 
+    DAILY_GREETING = False                # يُفعَّل من main() بالويب والصوت (الاختبارات لا تكتب حالة الترحيب)
+
+    def welcome(self):
+        """أول جلسة في اليوم: الصلاة على محمد وآل محمد وفضيلة من greetings.json (core/greeting.py)."""
+        from core.admin_orders import SETTINGS
+        if self.DAILY_GREETING and SETTINGS.get("daily_greeting", True):
+            from core.greeting import greeting
+            return greeting()
+        return "مرحباً. تستطيع أن تقول في أي وقت: رجوع، إعادة، أو إلغاء."
+
     def run(self, similar=None):
         """similar: سجل أمر سابق من الأرشيف ← يبدأ بإجاباته (أمر مشابه)."""
-        self.say("مرحباً. تستطيع أن تقول في أي وقت: رجوع، إعادة، أو إلغاء.")
+        self.say(self.welcome())
         while True:
             self.refresh_data()               # تعديلات صفحة الموظفين تظهر من الأمر التالي
             prefill = None

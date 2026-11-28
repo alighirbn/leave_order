@@ -1220,6 +1220,7 @@ def main():
     ap.add_argument("--no-whisper", action="store_true", help="بدون تعرف محلي (يستعمل تعرف المتصفح)")
     ap.add_argument("--no-tts", action="store_true", help="بدون صوت Piper (يستعمل صوت المتصفح)")
     a = ap.parse_args()
+    WebAssistant.DAILY_GREETING = True
     if a.host is None:
         a.host = "0.0.0.0" if PH.settings().get("phone_link", True) else "127.0.0.1"
     SERVER.update(host=a.host, port=a.port)
