@@ -259,6 +259,23 @@ check("6: أسئلة المستخدم 8", a.asked, 8)
 check("6: الثاني معلن من الكتاب", "📷 من الكتاب — موظف آخر: سعاد كاظم جبار" in a.log, True)
 check("6: الملف جماعي", p.name.endswith("_وآخرين.docx"), True)
 
+# أمر حقيقي 2026-11-28: «للسيد (مهند) والسيدة (حوراء) الموظفين في قسمنا» قُرئ الوصف المشترك لكل واحد ← خرج «السيد (مهند) الموظفين في قسمنا»
+check("وصف الجمع ← المفرد بجنسه", (PH.singular_desc("الموظفين في قسمنا", "m"), PH.singular_desc("الموظفين في قسمنا", "f"),
+      PH.singular_desc("المعلمات المكلفات في مدرسة (س)", "f"), PH.singular_desc("معلمة في مركز (س)", "f")),
+      ("موظف في قسمنا", "موظفة في قسمنا", "معلمة مكلفة في مدرسة (س)", "معلمة في مركز (س)"))
+grp = reading(subject="انفكاك", people=[{"name": "أ ب ج", "description": "الموظفين في قسمنا", "gender": "m"},
+                                         {"name": "د هـ و", "description": "الموظفين في قسمنا", "gender": "f"}])
+check("كتاب جماعي: وصف الأول مفرداً", PH.answers(grp, ["release"], []).get("job_desc"), "موظف في قسمنا")
+from datetime import date as _date
+oth = [{"person": {"name": "د هـ و", "gender": "f"}, "job_desc": "موظفة في قسمنا", "staff": "general"}]
+pre = D.O.build_order(["release"], {"person": {"name": "أ ب ج", "gender": "m"}, "job_desc": "موظف في قسمنا", "staff": "general",
+                                    "prev_ref": "50041 في 11/11/2026", "prev_content": "ترشيح دورات الدفاع المدني",
+                                    "rel_date": _date(2026, 11, 15), "others": oth}, issue_date=_date(2026, 11, 28))["preamble"]
+check("الوصف المشترك مرة واحدة بالجمع، والمضمون بأقواس و«للسيد»",
+      "المتضمن (ترشيح دورات الدفاع المدني) للسيد (أ ب ج) والسيدة (د هـ و) الموظفين في قسمنا :-" in pre, True)
+check("وصفان مختلفان: كل واحد بوصفه", D.O.shared_desc(["موظف في قسمنا", "الموظفة على ملاك قسم محو الامية"], [False, True]), None)
+check("صفة بجنس صاحبها لا تُجمع", D.O.shared_desc(["معلم مكلف في مدرسة (س)", "معلمة مكلفة في مدرسة (س)"], [False, True]), None)
+
 if problems:
     print(f"\n{len(problems)} مشكلة")
     sys.exit(1)

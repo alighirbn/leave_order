@@ -438,6 +438,28 @@ _FEM = {"السيده", "الست", "معلمه", "موظفه", "مديره", "�
 _MASC = {"السيد", "الاستاذ", "معلم", "موظف", "مدير", "معاون", "مدرس", "مرشد", "المعلم", "الموظف", "المدير"}
 
 
+_PLURAL = {"موظفين": "موظف", "موظفون": "موظف", "موظفات": "موظف", "معلمين": "معلم", "معلمون": "معلم", "معلمات": "معلم",
+           "مدرسين": "مدرس", "مدرسات": "مدرس", "معاونين": "معاون", "معاونات": "معاون", "مرشدين": "مرشد", "مرشدات": "مرشد"}
+_PLURAL_ADJ = {"مكلفين": "مكلف", "مكلفات": "مكلف", "منسبين": "منسب", "منسبات": "منسب"}
+
+
+def singular_desc(desc, gender):
+    """وصف مشترك بالجمع من كتاب جماعي («للسيد (أ) والسيدة (ب) الموظفين في قسمنا») ← وصف كل واحد بجنسه:
+    «الموظفين في قسمنا» + f ← «موظفة في قسمنا»؛ «المعلمين المكلفين في مدرسة (X)» + m ← «معلم مكلف في مدرسة (X)». غير الجمع كما هو."""
+    from core.parsers import norm
+    words = (desc or "").split()
+    if not words:
+        return desc
+    bare = lambda w: (lambda n: n[2:] if n.startswith("ال") else n)(norm(w))
+    if bare(words[0]) not in _PLURAL:
+        return desc
+    fem = "ة" if gender == "f" else ""
+    out = [_PLURAL[bare(words[0])] + fem]
+    for w in words[1:]:
+        out.append(_PLURAL_ADJ[bare(w)] + fem if bare(w) in _PLURAL_ADJ else w)
+    return " ".join(out)
+
+
 def gender_of(p):
     """'m' | 'f' | '': من جواب النموذج، وإلا من أول كلمة في الوصف (معلمة، موظف…)."""
     from core.parsers import norm
@@ -506,7 +528,7 @@ def answers(reading, ids=None, keys=(), own_prefix=None):
         out["person"] = out["name"] = p["name"].strip()
         g = gender_of(p)
         if g: out["gender"] = "أنثى" if g == "f" else "ذكر"
-        if (p.get("description") or "").strip(): out["job_desc"] = p["description"].strip()
+        if (p.get("description") or "").strip(): out["job_desc"] = singular_desc(p["description"].strip(), g)
     if same:
         basis = re.sub(r"\s+", " ", f.get("basis") or "").strip()
         if basis:                              # «على ماذا يستند الأمر؟» (parse_basis_by يفهم العبارة)
@@ -557,7 +579,7 @@ def suggestions(key, reading, own_prefix=None):
             add("أنثى" if gs == {"f"} else "ذكر", "أنثى" if gs == {"f"} else "ذكر")
     elif key == "job_desc":
         for p in people:
-            d = (p.get("description") or "").strip()
+            d = singular_desc((p.get("description") or "").strip(), gender_of(p))
             add(d, d)
     elif key == "basis_by":
         b = re.sub(r"\s+", " ", f.get("basis") or "").strip()

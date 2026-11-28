@@ -887,7 +887,8 @@ class OrdersMixin:
             if c == "yes": job = known
             elif isinstance(c, tuple): first = c[1]
         if job is None and first is None and ph and (ph.get("description") or "").strip():
-            first = ph["description"].strip()
+            from core import photos as PH
+            first = PH.singular_desc(ph["description"].strip(), row["gender"])     # «الموظفين في قسمنا» ← «موظفة في قسمنا»
             self.say(f"{self.PHOTO_SAID} — وصف «{nm}»: {first}")
         if job is None:
             jr = self.ask(f"ما الوصف الوظيفي لـ«{nm}»؟ مثال: {'معلمة' if fem else 'معلم'} في مركز كذا.", self._free, None, first=first)

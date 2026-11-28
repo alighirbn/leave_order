@@ -277,14 +277,41 @@ def group_text(t, n, female):
     return t
 
 
-def _named_one(o):
-    """«السيدة (س) معلمة على ملاك قسم محو الامية في مركز (X)» لموظف آخر (محسوم بجنسه)."""
+def _desc_one(o):
+    """وصف موظف آخر محسوماً بجنسه (وملاك محو الأمية يُذكر كالفرد)."""
     p = o["person"]
-    fem = p.get("gender") == "f"
     job = (o.get("job_desc") or p.get("job_desc") or "").strip()
     if (o.get("staff") or p.get("staff")) == "literacy":
         job = staff_desc(job, "literacy")
-    return g(f"[السيد/السيدة] ({p['name']}) {job}".strip(), fem)
+    return g(job, p.get("gender") == "f")
+
+
+def _named_one(o):
+    """«السيدة (س) معلمة على ملاك قسم محو الامية في مركز (X)» لموظف آخر (محسوم بجنسه)."""
+    p = o["person"]
+    return g(f"[السيد/السيدة] ({p['name']}) {_desc_one(o)}".strip(), p.get("gender") == "f")
+
+
+_ROLES = {"موظف", "معلم", "مدرس", "معاون", "مرشد"}
+_GENDERED = {"مكلف", "منسب", "ومكلف", "ومنسب"}
+
+
+def shared_desc(descs, fems):
+    """كلهم بنفس الوصف («موظف في قسمنا» / «موظفة في قسمنا») ← الجمع مرة واحدة كالنماذج: «الموظفين في قسمنا»
+    («الموظفات» إذا كلهن إناث). وصف فيه صفة بجنس صاحبها («مكلفة في …») أو مختلف ← None (كل واحد بوصفه)."""
+    heads, rests = set(), set()
+    for d in descs:
+        ws = (d or "").split()
+        if not ws:
+            return None
+        h = norm(ws[0]); h = h[2:] if h.startswith("ال") else h
+        heads.add(h[:-1] if h.endswith("ه") else h)
+        rests.add(norm(" ".join(ws[1:])))
+        if any((lambda n: n[:-1] if n.endswith("ه") else n)(norm(w).strip("()[]")) in _GENDERED for w in ws[1:]):
+            return None
+    if len(heads) != 1 or len(rests) != 1 or next(iter(heads)) not in _ROLES:
+        return None
+    return " ".join(["ال" + next(iter(heads)) + ("ات" if all(fems) else "ين")] + descs[0].split()[1:])
 
 
 def default_basis_by(cid):
@@ -499,6 +526,10 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
     cl = _clauses(ids)
     follow = cl[0]["kind"] in ("followup", "letter")      # ديباجة ثابتة بدل الاستناد
     bs = [] if follow else resolve_basis(ids, basis, ans)
+    pc = str(ans.get("prev_content") or "").strip()
+    if follow and preamble_of(cl[0], ans) == SPEC["followup_preamble"] and len(pc.split()) > 1 and not pc.startswith("("):
+        ans = {**ans, "prev_content": f"({pc})", "prev_for": True}    # «المتضمن (ترشيح دورات الدفاع المدني) للسيد (…)» كالنماذج؛
+                                                                       # كلمة واحدة تبقى إضافة: «المتضمن تكليف السيد (…)»
     if isinstance(ans.get("from_place"), dict) and any("{from_place}" in t and DESC_KEYS & (lambda r, o: r | o)(*keys_of(t))
                                                        for c in cl for t in text_of(c, ans)):
         job = ans.get("job_desc") or ans["person"].get("job_desc") or ""
@@ -508,10 +539,17 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
     a, female = _prep(ids, ans, bs, issue)
     others = others_of(ans) if group_ok(cl, ans) else []
     if others:                                   # «السيد (أ) … والسيدة (ب) …» بالديباجة، والفعل بالمثنى/الجمع
-        rest = [_named_one(o) for o in others]
-        named, for_ = g(a["who_named"], female), g(a["who_for"], female)
-        a["who_named"] = a["who"] = " و".join([named] + rest)
-        a["who_for"] = for_ + "".join(" و" + r for r in rest)
+        fems = [female] + [o["person"].get("gender") == "f" for o in others]
+        common = shared_desc([g(a["job_desc"], female)] + [_desc_one(o) for o in others], fems)
+        if common:                               # «للسيد (أ) والسيدة (ب) الموظفين في قسمنا» (الوصف المشترك مرة واحدة)
+            names = [g(f"[السيد/السيدة] ({n})", f) for n, f in zip([a["person"]] + [o["person"]["name"] for o in others], fems)]
+            a["who_named"] = a["who"] = " و".join(names) + " " + common
+            a["who_for"] = g("[للسيد/للسيدة] ", female) + names[0].split(" ", 1)[1] + "".join(" و" + n for n in names[1:]) + " " + common
+        else:
+            rest = [_named_one(o) for o in others]
+            named, for_ = g(a["who_named"], female), g(a["who_for"], female)
+            a["who_named"] = a["who"] = " و".join([named] + rest)
+            a["who_for"] = for_ + "".join(" و" + r for r in rest)
         a["who_prev"] = a["who_for"] if a.get("prev_for") else a["who_named"]
         female = female and all(o["person"].get("gender") == "f" for o in others)
     tx = (lambda t: group_text(t, len(others) + 1, female)) if others else (lambda t: t)
