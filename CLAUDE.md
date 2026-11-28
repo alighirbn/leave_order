@@ -32,8 +32,6 @@
 يحتاج: Python 3.14 64-bit (Add to PATH)، Microsoft Word للطباعة والفحص، وكروم للتعرف عبر Google. ملفات .bat **بالإنجليزية فقط** (ASCII، CRLF): طرفية ويندوز تعرض العربي معكوساً. `install.bat` يكتب نتيجة الفحص سطراً واحداً
 ويحفظ التفاصيل في `install_log.txt` (UTF-8، يُفتح بالمفكرة). رسائل تشغيل الخادم بالطرفية بالإنجليزية أيضاً. اكتب ملفات .bat عبر سكربت
 (bytes) لا عبر heredoc: الشرطة المائلة قبل r في مسار run_all صارت حرف رجوع وخرّبت السطر.
-` في `tests
-un_all.py` صار حرف رجوع وخرّب السطر.
 
 **حزمة التثبيت (الطريقة المعتمدة)**: `python tools/make_package.py` ← `dist/LeaveOrder.zip` (746 MB: البرنامج + wheels + مثبّت بايثون + الموديلات + data.json وsettings.json؛
 بدون .git/samples/backups/orders). على الحاسبة الجديدة: فك الضغط ← `install.bat` (يثبّت بايثون والمكتبات بدون إنترنت، يفحص، ويصنع اختصار سطح المكتب
@@ -58,6 +56,7 @@ un_all.py` صار حرف رجوع وخرّب السطر.
 | `python tests/test_person_card.py` | المدرسة الأصلية (الصياغة، المحفوظة لا تُسأل، غير المحفوظة تُسأل وتُحفظ بحقلها، المدير لا يُسأل، الإجازة الاعتيادية)، المباشرة لأول مرة المحفوظة بالتأييد، ونافذة «بيانات الموظف» (28 فحصاً) |
 | `python tests/test_photos.py` | صور الأوليات: استخراج الحقول من نص ويندوز، الفحص بالقواعد (أخطاء Gemini بالتجربة)، الاقتراحات تُفهم بـ `parse_ref`/`parse_date`، التخزين والربط بالأمر، `start_photos` يدفع الأزرار، وحماية الخادم من الشبكة («أمر جديد» مسموح للموبايل و«أمر مشابه» لا)، وزرّا الحاسبة من الموبايل (`set_pc_ui`)، وسجل الإدخال (`log_input`)، وصفحة الأوليات (بحث، حذف، «استعمل في الأمر الحالي» عبر do_GET/do_POST)، و«بيانات الموظف» من الموبايل (الموظف المعروض فقط)، وشهادة https وخادمها (128 فحصاً، مجلد مؤقت) |
 | `python tests/test_photo_dialog.py` | أمر من الصورة: `PH.answers` (نموذج للأمر نفسه أم كتاب مستند إليه، الجنس، المكان المبهم من الوصف، كتاب جماعي)، الأزرار الجديدة، وحواران كاملان (انفكاك ومباشرة لشخص جديد بـ 6 أجوبة، ومباشرة مستندة لكتاب تكليف)، و«تعديل حقل» بلا قيمة صورة، ولا تكرار بعد الحفظ، وأمر «تغيير جهة تكليف» الحقيقي (الاستناد من الكتاب، المكان مرة واحدة)، والاستنادات الأربعة، و`drop_place`، وأمر مشابه قديم، و«نسخة منه» بالمكانين بسطرين «لأجراء اللازم»، والموظف الجديد بسؤال واحد، وسجل الدقة (قُبل/صُحّح) وملخصه (71 فحصاً) |
+| `python tests/test_backup.py` | النسخة الخارجية: zip البيانات، مرآة orders المتزايدة (الجديد فقط، المحذوف يبقى، بلا ملفات Word المؤقتة)، التنظيف، والفشل بلا Drive (مجلدات مؤقتة) |
 | `python tests/test_dialog.py` | حوار مكتوب (سيناريوهات، ومنها المباشرة الموحّدة: بالاسم، مضمون حر، واختيار 1) على بيانات ثابتة `tests/fixture_data.json`، ويكتب في مجلد مؤقت (لا يمس `orders/` ولا `data.json`) |
 
 في الطرفية على ويندوز: استعمل `PYTHONIOENCODING=utf-8` عند تشغيل سكربتات تطبع عربي، وإلا تظهر رموز مشوّهة.
@@ -96,6 +95,7 @@ core/
   web_server.py      WebAssistant(Assistant) + Session (خيط لكل محادثة) + HTTP Handler
   print_word.ps1     الطباعة عبر Word COM (يستدعيه web_server)
   tls.py             شهادة https محلية لصفحة الموبايل (مايك المتصفح يحتاج https)
+  backup.py          نسخة خارجية إلى مجلد Google Drive المتزامن (zip البيانات + مرآة orders)
   photos.py          صور الأوليات: التخزين (orders/awliyat)، القراءة (Gemini ← ocr_windows.ps1)، الفحص، والاقتراحات لكل سؤال
 web/                 index.html, app.js, styles.css (واجهة دردشة RTL، تعرّف كلام ونطق)، manage.js (لوحتا الموظفين والأرشيف)
 templates/           base.docx (ملف ورد الأصلي), template_leave.docx, template_orders.docx (قوالب docxtpl)
@@ -103,7 +103,7 @@ models/              ar_JO-kareem-medium.onnx (صوت Piper عربي)
 orders/              الملفات الناتجة + archive.csv (إجازات) + archive_orders.csv (أوامر) + archive.jsonl (إجابات كل أمر لـ «أمر مشابه»)
 backups/             نسخ مؤرخة من data.json قبل كل تعديل
 samples/             نماذج ورد حقيقية مرجعية (إجازات، انفكاك ومباشرة، تقاعد...) — ليست جزءاً من الكود
-tests/               run_all.py, test_photo_dialog.py, test_stats.py, test_reconcile.py, test_places_refs.py, test_draft.py, test_parsers.py, test_place_order.py, test_people.py, test_edit_similar.py, test_archive.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
+tests/               run_all.py, test_backup.py, test_photo_dialog.py, test_stats.py, test_reconcile.py, test_places_refs.py, test_draft.py, test_parsers.py, test_place_order.py, test_people.py, test_edit_similar.py, test_archive.py, test_all_clauses.py, test_question_order.py, test_dialog.py, fixture_data.json
 tools/               import_staff.py (استيراد xlsx بدون openpyxl — openpyxl غير مثبت)
 ```
 
@@ -584,6 +584,12 @@ regular (استناد الأمر الوزاري، مدير القسم)، sick (�
 - **زرّا الحاسبة من الموبايل** (طلب المستخدم 2026-11-27): «🎤 المايك التلقائي» و«🔊 قراءة النصوص» حالتهما في متصفح الحاسبة (localStorage). الخادم يحفظ آخر حالة (`PC_UI`، None = صفحة الحاسبة لم تبلّغ)؛
   `POST /api/ui {tts?, automic?}` (`set_pc_ui`: مفاتيح معروفة وقيم bool فقط) يدفع حدث `ui` (بمصدره pc|phone) تطبّقه الحاسبة (`applyUi` ← `setTts`/`setAutoMic`: ما يختلف فقط، وتنبيه «(من الموبايل)»)، وضغط الزر بالحاسبة يبلّغ أيضاً.
   الحاسبة تبلّغ حالتها بعد 1.5 ث من فتح الصفحة (`report: true` بلا حدث، بعد إعادة أحداث `ui` القديمة)، والموبايل يقرأ `GET /api/ui` عند فتحه وبعد كل محادثة جديدة.
+
+## النسخة الاحتياطية الخارجية إلى Google Drive (`core/backup.py`، طلب المستخدم 2026-11-28)
+بلا اتصال مباشر بـ Google: برنامج «Google Drive للكمبيوتر» يرفع ما يُكتب في مجلده المتزامن (`find_drive`: `X:\My Drive`/«ملفاتي» بأي حرف، أو `~/Google Drive`)، أو `settings.json` `backup_dir` لمجلد آخر (فلاشة، OneDrive).
+يُكتب في `<المجلد>/LeaveOrder_backup/`: `data/<وقت>.zip` (data.json + settings.json + logs؛ يبقى آخر 30 وواحد لكل شهر قبلها) و`orders/` **مرآة متزايدة** (الكتب والأرشيف والأوليات؛ الجديد/المتغيّر فقط، ولا يُحذف منها شيء؛ ملف مفتوح في Word يُنسخ في المرة القادمة). الأسرار لا تُنسخ.
+متى: عند تشغيل الخادم/الصوت إذا لم تنجح نسخة اليوم (`startup`)، وبعد حفظ كل أمر بمهلة 20 ث (`schedule` من `after_save`؛ أوامر متتالية = نسخة واحدة)، وزر «نسخة احتياطية» في القائمة الجانبية (`POST /api/backup/run`، الحاسبة فقط؛ `GET /api/backup` الحالة، والزر بلون التنبيه إذا لا يوجد Drive أو فشلت آخر نسخة). `ENABLED` يُفعَّل من `main()` فقط. الحالة في `logs/backup.json`. `"backup": false` يطفئ التلقائي.
+جُرّب على البيانات الحقيقية (مجلد مؤقت): 79 MB في 0.1 ث، والثانية بلا تغيير 0 ملف. **على هذه الحاسبة Google Drive غير مثبّت بعد** (2026-11-28).
 
 ## ترحيب أول جلسة في اليوم (`core/greeting.py`، طلب المستخدم 2026-11-28)
 أول جلسة باليوم (ويب أو صوت؛ `Assistant.welcome`، يُفعَّل `DAILY_GREETING` من `main()` فقط فلا تكتب الاختبارات حالة): البسملة و«اللهم صلِّ على محمد وآل محمد الطيبين الطاهرين»،

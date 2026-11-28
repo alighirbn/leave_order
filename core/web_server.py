@@ -943,6 +943,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/stats":                      # صفحة الإحصائية
             from core import stats
             return self._json(stats.compute())
+        if path == "/api/backup":                     # حالة النسخة الاحتياطية (Google Drive)
+            from core import backup
+            return self._json(backup.status())
         if path == "/api/refs":                       # صفحة المراجع والموقّعين
             from core import refs
             return self._json({"sections": refs.get_all()})
@@ -977,6 +980,10 @@ class Handler(BaseHTTPRequestHandler):
             source = "phone" if self._remote() else "pc"
             snap = set_pc_ui(data, source, MANAGER.current(), announce=not (data.get("report") and source == "pc"))
             return self._json({"ok": True, **snap})
+        if path == "/api/backup/run":                # «نسخ الآن» (الحاسبة فقط)
+            from core import backup
+            st = backup.run()
+            return self._json({**st, "ok": st["ok"]}, 200 if st["ok"] else 409)
         if path in ("/api/awliyat/delete", "/api/awliyat/reread", "/api/awliyat/use"):
             bid = str(data.get("id") or "")
             try:
@@ -1229,6 +1236,9 @@ def main():
     ap.add_argument("--no-tts", action="store_true", help="بدون صوت Piper (يستعمل صوت المتصفح)")
     a = ap.parse_args()
     WebAssistant.DAILY_GREETING = True
+    from core import backup
+    backup.ENABLED = True
+    backup.startup()
     if a.host is None:
         a.host = "0.0.0.0" if PH.settings().get("phone_link", True) else "127.0.0.1"
     SERVER.update(host=a.host, port=a.port)

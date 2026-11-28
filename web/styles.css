@@ -777,6 +777,7 @@ html[data-theme="light"] .icon-moon { display: none; }
   transition: border-color .16s ease, background .16s ease, transform .16s ease;
 }
 .nav-btn svg { width: 17px; height: 17px; color: var(--accent); }
+.nav-btn.warn svg { color: var(--warn); }
 .nav-btn:hover { border-color: var(--line-strong); background: var(--surface-2); transform: translateY(-1px); }
 
 .btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }

@@ -1084,6 +1084,31 @@
   });
   $("#openStats").addEventListener("click", () => { openPanel(statsPanel); loadStats(); });
 
+  /* ------------------- النسخة الاحتياطية (Google Drive) ------------------- */
+  const backupBtn = $("#openBackup");
+  const fmtTime = (iso) => iso ? iso.replace("T", " ").slice(0, 16) : "";
+  async function backupTitle() {
+    try {
+      const s = await api("/api/backup");
+      backupBtn.title = s.target_error ? s.target_error
+        : (s.time ? `آخر نسخة: ${fmtTime(s.time)}${s.ok ? "" : " (فشلت)"}
+` : "") + "إلى: " + s.target;
+      backupBtn.classList.toggle("warn", !!s.target_error || s.ok === false);
+    } catch (e) { /* الخادم قديم */ }
+  }
+  backupBtn.addEventListener("click", async () => {
+    App.closeSidebar && App.closeSidebar();
+    toast("جارٍ النسخ إلى Google Drive…");
+    backupBtn.disabled = true;
+    try {
+      const s = await api("/api/backup/run", {});
+      toast(`تم النسخ: ${s.files} ملف جديد في Google Drive`);
+    } catch (e) { toast(e.message); }
+    backupBtn.disabled = false;
+    backupTitle();
+  });
+  backupTitle();
+
   /* ------------------------- مطابقة الملاك مع قائمة رسمية -------------------------
      طريقتان: لصق الأسماء (POST /api/reconcile يطابقها مع كل الموظفين ويطلع الفرق)،
      أو تأشير الأسماء من القائمة الورقية على قائمة النظام (التأشير محفوظ بالمتصفح). بالطريقتين تُصحَّح جهة الملاك من نفس السطر. */

@@ -447,6 +447,8 @@ class Assistant(OrdersMixin):
     def after_save(self, path):
         """بعد الحفظ: يعلن الملف، ثم يسأل عن الطباعة إن كانت الواجهة تطبع."""
         self.emit_trace(f"الملف: {path}")
+        from core import backup
+        backup.schedule()                  # نسخة إلى Google Drive بالخلفية (يُفعَّل من main فقط)
         opened = self.open_file(path)
         msg = ("تم الحفظ، وفتحت لك ملف الورد جاهزاً للطباعة." if opened
                else "تم الحفظ. الملف في مجلد أوردرز.")

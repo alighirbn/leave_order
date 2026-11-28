@@ -376,6 +376,9 @@ def main():
         sp.speak(t)
         return
     VoiceAssistant.DAILY_GREETING = True
+    from core import backup
+    backup.ENABLED = True
+    backup.startup()
     va = VoiceAssistant(load_data(), a.model, a.device, a.speak and not a.no_tts, a.push, a.thr, a.piper)
     va.ECHO = a.echo
     va.run()
