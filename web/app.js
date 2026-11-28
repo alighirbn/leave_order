@@ -1377,6 +1377,30 @@
     else if (input.value.trim()) toast("انتظر رد المساعد…");
   });
 
+  // الكتابة باليد تسد المايك: كان المايك التلقائي (فُتح قبل أول حرف) يكتب ما يسمعه فوق النص ويقفز المؤشر للآخر
+  input.addEventListener("input", (e) => {
+    if (!e.isTrusted) return;
+    cancelAutoMic();
+    if (listening || rec || recognizer) abortListening();
+  });
+
+  // المؤشر لا يضيع أثناء الكتابة: إذا خرج التركيز من الخانة إلى «لا شيء» (عنصر اختفى، زر تعطّل…)
+  // بلا ضغطة من المستخدم ← يرجع لها. الضغط على مكان آخر أو تحديد نص أو نافذة ثانية لا يُمس.
+  let lastPointer = 0;
+  document.addEventListener("pointerdown", () => { lastPointer = performance.now(); }, true);
+  input.addEventListener("blur", (e) => {
+    if (e.relatedTarget || !state.awaiting || state.ended) return;
+    setTimeout(() => {
+      if (!document.hasFocus() || performance.now() - lastPointer < 400) return;
+      const a = document.activeElement;
+      if (a && a !== document.body && a !== document.documentElement) return;   // تركيز مقصود على عنصر آخر
+      if (String(window.getSelection && window.getSelection()).trim()) return;   // يحدد نصاً
+      if (document.querySelector(".panel:not([hidden])")) return;                // لوحة مفتوحة
+      console.debug("[focus] رجع التركيز لخانة الكتابة");
+      try { input.focus({ preventScroll: true }); } catch { input.focus(); }
+    }, 0);
+  });
+
   micBtn.addEventListener("click", toggleMic);
   newChatBtn.addEventListener("click", () => startNewChat());
   backBtn.addEventListener("click", () => send("رجوع"));     // نفس قول «رجوع»: الحوار يرجع للسؤال السابق
