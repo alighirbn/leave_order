@@ -50,7 +50,7 @@ _NAME_RE = re.compile(r"^(\d{8})_(\d{6})_(.+)$")
 # فلا يصل أحد على الواي فاي لصفحة الموظفين أو حذف الأرشيف.
 PHONE_TOKEN_FILE = ROOT / "phone_token.txt"
 LOCAL_IPS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
-PHONE_GET = {"/m", "/api/events", "/api/voice", "/api/ui", "/static/m.js", "/static/fx.js", "/static/optfilter.js", "/static/eagle.jpg", "/api/m/person"}
+PHONE_GET = {"/m", "/api/events", "/api/voice", "/api/ui", "/static/m.js", "/static/fx.js", "/static/optfilter.js", "/static/avatar.js", "/static/avatar.css", "/static/eagle.jpg", "/api/m/person"}
 PHONE_GET_PREFIX = ("/api/photo/",)
 PHONE_POST = {"/api/input", "/api/photos", "/api/transcribe", "/api/session",   # session: «أمر جديد» فقط (بلا أمر مشابه)
               "/api/ui", "/api/m/person"}      # m/person: الموظف المعروض في المعاينة الحالية فقط

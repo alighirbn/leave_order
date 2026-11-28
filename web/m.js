@@ -95,6 +95,14 @@
     if (window.OptFilter) OptFilter.apply($("#opts"), $("#input").value, ".opt:not(.person-btn)", ".opt-group");
   }
   $("#input").addEventListener("input", filterOpts);
+  $("#input").addEventListener("input", () => { if (window.Avatar) Avatar.typing(); });
+  if (window.Avatar) Avatar.bind({                   // الأفاتار: نفس حالات الحاسبة (بلا قراءة صوتية هنا)
+    isListening: () => $("#micBtn").classList.contains("rec"),
+    isAwaiting: () => state.awaiting && !state.ended,
+    isBusy: () => !state.awaiting && !state.ended && !!state.answered,
+    isEnded: () => !!state.ended,
+    inputEl: () => $("#input"),
+  });
 
   function showAnswer(text) {
     const a = $("#lastAnswer");
@@ -455,7 +463,10 @@
   $("#camBtn").addEventListener("click", () => $("#camInput").click());
   $("#addPhotoBtn").addEventListener("click", () => $("#camInput").click());
   $("#galleryBtn").addEventListener("click", () => $("#galleryInput").click());
-  $("#camInput").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
+  $("#camInput").addEventListener("change", (e) => {
+    if (e.target.files.length && window.Avatar) Avatar.gesture("snap", 600);    // فلاش الكاميرا
+    addFiles([...e.target.files]); e.target.value = "";
+  });
   $("#galleryInput").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
   $("#clearBtn").addEventListener("click", () => { state.pending = []; drawPending(); });
 
@@ -572,9 +583,10 @@
   /* ---------------- الأحداث ---------------- */
   function handle(ev) {
     switch (ev.type) {
-      case "say": micAbort(); showQuestion(ev.text, ev.options); break;
+      case "say": micAbort(); showQuestion(ev.text, ev.options); if (window.Avatar) Avatar.react(ev.text); break;
       case "await": setAwaiting(true); break;
       case "user":
+        if (window.Avatar && !String(ev.text || "").startsWith("__")) Avatar.answered();
         state.answered = true;
         state.inPreview = false;
         if (!String(ev.text || "").startsWith("__")) closePerson();
@@ -582,10 +594,19 @@
         setAwaiting(false);
         break;
       case "preview": state.inPreview = true; showQuestion("المعاينة معروضة على شاشة الحاسبة: " + (ev.title || ""), []); break;
-      case "photo": photoCard(ev); break;
+      case "photo":
+        photoCard(ev);
+        if (window.Avatar) {                       // قراءة صورة الكتاب بالحاسبة: عدسة، ثم فرح أو حزن
+          Avatar.bg(ev.status === "reading" ? "reading" : null);
+          if (ev.status === "done") Avatar.flash("happy", 1400);
+          else if (ev.status === "error") Avatar.flash("error", 1800);
+        }
+        break;
       case "ui": applyPcUi(ev); break;
       case "file": state.inPreview = false; showQuestion("✓ تم حفظ الكتاب: " + (ev.person || ev.name || ""), []);
-        window.FX && FX.celebrate($("#question")); break;
+        window.FX && FX.celebrate($("#question"));
+        if (window.Avatar) Avatar.flash("happy", 2600);
+        break;
       case "end": {
         state.ended = true;
         showQuestion("انتهت المحادثة.", []);

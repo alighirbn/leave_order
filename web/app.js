@@ -437,11 +437,7 @@
       case "say": {
         hideTyping();
         state.lastSay = ev.text || "";
-        if (window.Avatar) {
-          if (/جارٍ الطباعة|جار الطباعة/.test(state.lastSay)) Avatar.task("printing");
-          else if (/تمت الطباعة|انرسل للطابعة/.test(state.lastSay)) { Avatar.task(null); Avatar.flash("happy"); }
-          else if (/تعذر|فشل/.test(state.lastSay)) Avatar.flash("error");
-        }
+        if (window.Avatar) Avatar.react(state.lastSay);     // إيماءة ومزاج من نص الرسالة (avatar.js)
         if (listening || rec || recognizer) abortListening();   // لا نسجّل صوت القراءة أبداً
         addMessage("assistant", ev.text || "", ev);
         setOptions(ev.options || []);
@@ -526,6 +522,7 @@
       else if (/طباعته؟/.test(state.lastSay || "") && yes) Avatar.task("printing");
     }
     state.previewOpen = false;
+    if (window.Avatar && !hidden) Avatar.answered();     // الرد التالي: يومئ إذا فُهم، ويحتار إذا أُعيد السؤال
     if (!hidden) {                           // إشارة للحوار (بيانات الموظف حُفظت) لا رسالة من المستخدم
       addMessage("user", text);
       state.echo = (state.echo || 0) + 1;      // سيصل من الخادم كحدث «user»: لا نعرضه مرتين
@@ -1069,6 +1066,7 @@
         for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
         const rms = Math.sqrt(sum / buf.length);
         peak = Math.max(peak, rms);
+        if (window.Avatar) Avatar.micLevel(rms * 14);       // دوائر الاستماع تكبر مع صوتك
         if (now - t0 < 300) { noise += rms; nNoise++; }
         const thr = Math.max(0.012, (nNoise ? noise / nNoise : 0) * 3);
         if (now - t0 >= 300 && rms > thr) { heard = true; lastLoud = now; }
@@ -1285,6 +1283,11 @@
     const bubble = $(".bubble", wrap);
     bubble.innerHTML = "";
     const src = ev.source === "phone" ? " من الموبايل" : "";
+    if (window.Avatar) {                       // قراءة صورة الكتاب: عدسة على الورقة، ثم فرح أو حزن
+      Avatar.bg(ev.status === "reading" ? "reading" : null);
+      if (ev.status === "done") Avatar.flash("happy", 1400);
+      else if (ev.status === "error") Avatar.flash("error", 1800);
+    }
     if (ev.status === "reading") {
       const t = el("div", "bubble-text");
       t.append(el("span", "photo-spin"), document.createTextNode(`جارٍ قراءة ${ev.count > 1 ? ev.count + " صور" : "صورة"} الكتاب${src}…`));
@@ -1412,6 +1415,7 @@
 
   // الكتابة باليد تسد المايك: كان المايك التلقائي (فُتح قبل أول حرف) يكتب ما يسمعه فوق النص ويقفز المؤشر للآخر
   input.addEventListener("input", filterOptions);
+  input.addEventListener("input", () => { if (window.Avatar) Avatar.typing(); });     // ينظر لما تكتب
   input.addEventListener("keydown", (e) => {        // الأسهم بين الأماكن المطابقة
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && optionBar.classList.contains("filtering")
         && OptFilter.move(optionBar, e.key === "ArrowDown" ? 1 : -1)) e.preventDefault();
@@ -1464,6 +1468,8 @@
     isAwaiting: () => state.awaiting && !state.ended,
     isBusy: () => !!state.busy || !!typingEl,
     isEnded: () => !!state.ended,
+    isFresh: () => !chat.querySelector(".msg.user") && !state.ended,      // قبل أول جواب: أكبر
+    inputEl: () => input,
   });
 
   /* ----------------------------- البدء ----------------------------- */
