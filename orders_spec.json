@@ -329,12 +329,12 @@
       "defaults": {
         "to_prep": "الى"
       },
-      "text": "تكليف {who}<< {to_prep} {to_place}>><< بواقع {days_text} في الأسبوع>><< ({which_days})>><< مع بقاء نصاب[ه/ها] في {keep_place}>><< {note}>> .",
+      "text": "تكليف {who}<< من {from_place}>><< {to_prep} {to_place}>><< بواقع {days_text} في الأسبوع>><< ({which_days})>><< مع بقاء نصاب[ه/ها] في {keep_place}>><< {note}>> .",
       "ask": [
         "to_place"
       ],
       "ask_opt": [
-        "days",
+        "from_place", "days",
         "which_days",
         "keep_place",
         "note"

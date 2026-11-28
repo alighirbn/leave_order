@@ -183,3 +183,11 @@ if __name__ == "__main__":
     assert [o["value"] for o in opts] == [str(i) for i in range(1, len(ids) + 1)], opts
     assert opts[0]["group"] == "الإجازات والإحالات" and opts[-1]["group"] == "الكتب", opts
     print("المجموعات:", [t for t, _ in D.TYPE_GROUPS])
+    print("\n##### 6) التكليف: «من» اختياري (كنماذج «من مدرسة (…) الى مدرسة (…)»)، وتخطيه يبقي «الى» وحدها")
+    p = run(["5", "زينب عبد الحسين ابراهيم", "معلمة", "1", "2", "6", "0", "0", "0", "1"], [])
+    txt = [x.text for x in docx.Document(str(p)).paragraphs if x.text.strip()]
+    assert "تكليف الموما اليها اعلاه من مدرسة (السمو للتعليم المسرع) الى مدرسة (هاجر للتعليم المسرع)." in txt, txt
+    assert "إدارة مدرسة (السمو للتعليم المسرع) لأجراء اللازم مع التقدير." in txt, txt
+    p = run(["5", "زينب عبد الحسين ابراهيم", "معلمة", "1", "0", "6", "0", "0", "0", "1"], [])
+    txt = [x.text for x in docx.Document(str(p)).paragraphs if x.text.strip()]
+    assert "تكليف الموما اليها اعلاه الى مدرسة (هاجر للتعليم المسرع)." in txt and not any("السمو" in t for t in txt), txt
