@@ -287,7 +287,7 @@
     const r = new Recognition();
     const myQ = state.qid;
     const t0 = performance.now();
-    let done = false, toLocal = false, silent = false;
+    let done = false, toLocal = false, silent = false, heard = "";
     r.lang = lang;
     r.interimResults = true;
     r.continuous = false;
@@ -302,6 +302,7 @@
         if (e.results[i].isFinal) final = true;
       }
       $("#input").value = text.trim();
+      heard = text.trim();
       if (text.trim()) $("#micState").textContent = "«" + text.trim() + "»";
       if (final) {
         done = true;
@@ -323,6 +324,11 @@
       if (toLocal && state.awaiting && state.qid === myQ && canRecord) {
         micNote("ما وصلت لـ Google: أكمل بالتعرف في الحاسبة. تكلم مرة ثانية.");
         return record();
+      }
+      // انتهت الجلسة بالنص المؤقت بلا نتيجة نهائية (الكلمات القصيرة): يُرسل إذا لم يُعدَّل ولم يتغيّر السؤال
+      if (!done && heard && state.awaiting && state.qid === myQ && $("#input").value.trim() === heard) {
+        done = true;
+        return send(heard, "pgoogle", Math.round(performance.now() - t0));
       }
       if (silent || (!done && !$("#input").value.trim())) autoRetry(myQ);
     };

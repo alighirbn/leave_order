@@ -1144,6 +1144,7 @@
     recognizer = r;
     const myQ = state.qid;          // السؤال الذي فُتح له المايك
     let finished = false;           // بعد النص النهائي نتجاهل أي نتيجة متأخرة (كانت ترجع النص للخانة وتوقف المايك التلقائي)
+    let heard = "";                 // آخر نص مؤقت: يُرسل إذا انتهت الجلسة بلا نتيجة نهائية
     recognizer.lang = micLang;
     recognizer.interimResults = true;
     recognizer.continuous = false;
@@ -1165,6 +1166,7 @@
         if (e.results[i].isFinal) final = true;
       }
       input.value = text.trim();
+      heard = input.value;
       if (final) {
         finished = true;
         const value = input.value;
@@ -1193,6 +1195,13 @@
     recognizer.onend = () => {
       if (recognizer === r) recognizer = null;
       listening = false;
+      // شكوى المستخدم 2026-11-28: «كتب نعم ووقف ما داس انتر» — Google أنهى الجلسة بالنص المؤقت بلا isFinal
+      // (يحدث مع الكلمات القصيرة)، فبقي النص في الخانة بلا إرسال. نرسله إذا لم يُعدَّل باليد ولم يتغيّر السؤال.
+      if (!finished && heard && !r.discard && !restartLocal && state.awaiting && state.qid === myQ && input.value.trim() === heard) {
+        finished = true;
+        const value = heard;
+        setTimeout(() => { if (state.awaiting && state.qid === myQ && input.value.trim() === value) send(value, "google"); }, 60);
+      }
       if (restartLocal) {                       // فشل Google: نبدأ التسجيل المحلي مباشرة
         restartLocal = false;
         micBtn.classList.remove("recording");
