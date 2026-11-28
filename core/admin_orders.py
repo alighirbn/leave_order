@@ -423,12 +423,19 @@ def leave_days_text(n):
 def _admins(places):
     """سطر الإدارة باسم المكان صراحة (طلب المستخدم 2026-11-26، كنماذج «إدارة مدرسة (الانجم الزاهرة…)»):
     «إدارة مدرسة (X) للعلم مع التقدير.»، ومكانان «إدارة مركز (X)/ مدرسة (Y) …» (كنموذج الحيرة/ضياء العلم).
-    None إذا لا مدرسة ولا مركز (موظف في القسم): لا نسخة لإدارة."""
+    المكان السابق ثم الجديد، ومكان باسم نوعه يُذكر أيضاً (طلب المستخدم 2026-11-28: «إدارة شعبة محو الامية في قضاء الكوفة/ مدرسة (الرحيق…)»)،
+    إلا القسم نفسه (له سطره). None إذا لا مكان (موظف في القسم): لا نسخة لإدارة."""
     seen = []
     for p in places:
-        if isinstance(p, dict) and p.get("kind") in ("مدرسة", "مركز") and p.get("name"):
+        if not isinstance(p, dict) or not p.get("name"):
+            continue
+        if p.get("kind") in ("مدرسة", "مركز"):
             t = f"{p['kind']} ({p['name']})"
-            if t not in seen: seen.append(t)
+        elif place_text(p) == p["name"] and not norm(p["name"]).startswith(("قسم محو", "محو الاميه")):
+            t = p["name"]                       # شعبة/قسم/ديوان … (kind_by_name / _NAMED_KIND)
+        else:
+            continue
+        if t not in seen: seen.append(t)
     if not seen: return None
     return "إدارة " + "/ ".join(seen) + " للعلم مع التقدير."
 
@@ -480,7 +487,7 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
     for c in cl:
         for k in (vr.get("copies") if c is cl[0] and vr.get("copies") else c["copies"]):
             if k not in keys: keys.append(k)
-    places = [ans[k] for k in ("to_place", "from_place", "keep_place", "work_place") if ans.get(k)]
+    places = [ans[k] for k in ("from_place", "to_place", "keep_place", "work_place", "note_place") if ans.get(k)]   # السابق ثم الجديد
     copies = []
     for k in sorted(keys, key=SPEC["copies_order"].index):
         v = SPEC["copies"][k]
