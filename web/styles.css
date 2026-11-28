@@ -576,7 +576,7 @@ html[data-theme="light"] .icon-moon { display: none; }
   padding-bottom: 2px;
   border-bottom: 1px solid var(--line);
 }
-.option-group:first-child { margin-top: 0; }
+.option-group:first-child, .opt-count + .option-group { margin-top: 0; }
 
 .option {
   display: inline-flex;
@@ -607,6 +607,20 @@ html[data-theme="light"] .icon-moon { display: none; }
   background: var(--accent-soft);
   border: 1px solid rgba(45, 212, 167, .22);
 }
+/* الفلترة بالكتابة (optfilter.js) */
+.option[hidden], .option-group[hidden], .opt-count[hidden] { display: none; }
+.opt-count {
+  flex-basis: 100%;
+  font-size: .74rem;
+  color: var(--muted);
+  padding: 0 4px 2px;
+}
+.option.pick {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft), 0 10px 22px -16px var(--accent);
+}
+.option-bar.filtering .option { animation: none; }
 .option.danger { color: var(--danger); border-color: rgba(251, 113, 133, .25); }
 .option.danger:hover { background: var(--danger-soft); border-color: rgba(251, 113, 133, .45); }
 

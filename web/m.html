@@ -141,6 +141,9 @@
   .sheet-bar .wrap { display: flex; gap: 10px; }
   .sheet-bar button { flex: 1; font-weight: 600; }
   .sheet-bar .primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+  #opts .opt[hidden], #opts .opt-group[hidden], #opts .opt-count[hidden] { display: none; }
+  #opts .opt-count { grid-column: 1 / -1; font-size: .8rem; color: var(--muted); }
+  #opts .opt.pick { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
   #opts .opt-group { grid-column: 1 / -1; font-size: .85rem; font-weight: 700; color: var(--muted); margin-top: 6px; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
   #opts .opt-group:first-child { margin-top: 0; }
   #opts .person-btn { grid-column: 1 / -1; border-color: var(--brand); color: var(--brand); font-weight: 600; }
@@ -270,6 +273,7 @@
 <input id="camInput" type="file" accept="image/*" capture="environment" hidden>
 <input id="galleryInput" type="file" accept="image/*" multiple hidden>
 <script src="/static/fx.js"></script>
+<script src="/static/optfilter.js"></script>
 <script src="/static/m.js"></script>
 </body>
 </html>

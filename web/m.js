@@ -76,6 +76,7 @@
       if (/^(إلغاء|الغاء)$/.test(label)) b.classList.add("danger");
       if (/^\d+$/.test(String(o.value)) && String(o.value) !== label) b.appendChild(el("span", "n", String(o.value)));
       b.appendChild(el("span", null, label));
+      if (window.OptFilter) OptFilter.tag(b, label, o.value);
       b.addEventListener("click", () => { buzz(15); send(String(o.value)); });
       box.appendChild(b);
     });
@@ -85,8 +86,15 @@
       b.addEventListener("click", () => { buzz(15); openPerson(); });
       box.appendChild(b);
     }
+    filterOpts();
     refresh();
   }
+
+  // الكتابة في الخانة تفلتر القوائم الطويلة (الأماكن، الأنواع): optfilter.js
+  function filterOpts() {
+    if (window.OptFilter) OptFilter.apply($("#opts"), $("#input").value, ".opt:not(.person-btn)", ".opt-group");
+  }
+  $("#input").addEventListener("input", filterOpts);
 
   function showAnswer(text) {
     const a = $("#lastAnswer");
@@ -134,7 +142,11 @@
     }
   }
 
-  $("#form").addEventListener("submit", (e) => { e.preventDefault(); send($("#input").value); });
+  $("#form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const pick = window.OptFilter ? OptFilter.picked($("#opts")) : null;   // مطابق واحد من القائمة المفلترة: رقمه
+    send(pick || $("#input").value);
+  });
 
   /* ---------------- المايك (يحتاج https) ----------------
      مثل الحاسبة: بوجود الإنترنت تعرّف Google عبر كروم (ar-IQ)، وبدونه أو عند فشله تسجيل يُرسل لـ whisper

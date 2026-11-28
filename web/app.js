@@ -151,10 +151,19 @@
       if (/^(إلغاء|الغاء)$/.test(String(opt.label || "").trim())) btn.classList.add("danger");
       if (String(opt.label || "").startsWith("📷")) btn.classList.add("photo");   // قيمة من صورة الكتاب
       btn.disabled = !state.awaiting;
+      if (window.OptFilter) OptFilter.tag(btn, opt.label || String(opt.value), opt.value);
       btn.addEventListener("click", () => send(String(opt.value)));
       optionBar.appendChild(btn);
     });
     optionBar.hidden = false;
+    filterOptions();
+  }
+
+  // الكتابة في خانة الجواب تفلتر القوائم الطويلة (الأماكن، الأنواع): optfilter.js
+  function filterOptions() {
+    if (!window.OptFilter || optionBar.hidden) return;
+    const r = OptFilter.apply(optionBar, input.value, "button.option", ".option-group");
+    optionBar.classList.toggle("filtering", r.on);
   }
 
   function refreshEnabled() {
@@ -1373,11 +1382,17 @@
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (state.awaiting) send(input.value);
+    const pick = window.OptFilter && optionBar.classList.contains("filtering") ? OptFilter.picked(optionBar) : null;
+    if (state.awaiting) send(pick || input.value);   // مطابق واحد (أو المحدد بالأسهم) من القائمة المفلترة: رقمه
     else if (input.value.trim()) toast("انتظر رد المساعد…");
   });
 
   // الكتابة باليد تسد المايك: كان المايك التلقائي (فُتح قبل أول حرف) يكتب ما يسمعه فوق النص ويقفز المؤشر للآخر
+  input.addEventListener("input", filterOptions);
+  input.addEventListener("keydown", (e) => {        // الأسهم بين الأماكن المطابقة
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && optionBar.classList.contains("filtering")
+        && OptFilter.move(optionBar, e.key === "ArrowDown" ? 1 : -1)) e.preventDefault();
+  });
   input.addEventListener("input", (e) => {
     if (!e.isTrusted) return;
     cancelAutoMic();
