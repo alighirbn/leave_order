@@ -425,6 +425,16 @@ def _admins(places):
     «إدارة مدرسة (X) للعلم مع التقدير.»، ومكانان «إدارة مركز (X)/ مدرسة (Y) …» (كنموذج الحيرة/ضياء العلم).
     المكان السابق ثم الجديد، ومكان باسم نوعه يُذكر أيضاً (طلب المستخدم 2026-11-28: «إدارة شعبة محو الامية في قضاء الكوفة/ مدرسة (الرحيق…)»)،
     إلا القسم نفسه (له سطره). None إذا لا مكان (موظف في القسم): لا نسخة لإدارة."""
+    seen = admin_places(places)
+    if not seen: return None
+    return "إدارة " + "/ ".join(seen) + " للعلم مع التقدير."
+
+
+RELEASE_ADMIN = "إدارة {} لأجراء اللازم مع التقدير."   # أمر يُنفذ بالانفكاك والمباشرة: سطر لكل مكان (طلب المستخدم 2026-11-28، صيغة النماذج)
+
+
+def admin_places(places):
+    """«مدرسة (X)» / «شعبة …» لكل مكان يُرسل له سطر الإدارة، بالترتيب وبلا تكرار."""
     seen = []
     for p in places:
         if not isinstance(p, dict) or not p.get("name"):
@@ -436,8 +446,7 @@ def _admins(places):
         else:
             continue
         if t not in seen: seen.append(t)
-    if not seen: return None
-    return "إدارة " + "/ ".join(seen) + " للعلم مع التقدير."
+    return seen
 
 
 def default_signer(ids, ans):
@@ -491,6 +500,9 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
     copies = []
     for k in sorted(keys, key=SPEC["copies_order"].index):
         v = SPEC["copies"][k]
+        if v == "AUTO_ADMINS" and ex == "from_release" and not (vr.get("admins_start") or vr.get("admins_tail")):
+            copies += [RELEASE_ADMIN.format(t) for t in admin_places(places)]   # كل إدارة تنفّذ انفكاكه أو مباشرته
+            continue
         if v == "AUTO_ADMINS":
             v = _admins(places)
             if v and vr.get("admins_start"): v = v.replace("للعلم مع التقدير.", "اعلامنا بالمباشرة ... مع التقدير.")
