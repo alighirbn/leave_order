@@ -92,13 +92,17 @@
   let ctx = null, analyser = null, buf = null, level = 0;
   const eye = { x: 0, y: 0, tx: 0, ty: 0 };
   let px = null, py = null;
-  const pref = { char: "robot", color: "auto", off: false };
+  const pref = { char: "robot", color: "auto", off: false, mode: "3d", size: 0 };
+  let r3d = null;                                   // عارض ثلاثي الأبعاد (avatar3d.js) إذا اشتغل WebGL
+  const SIZE_MIN = 56, SIZE_MAX = 280;
 
   function load() {
     try {
       pref.char = CHARS[localStorage.getItem("avatar.char")] ? localStorage.getItem("avatar.char") : "robot";
       pref.color = PALETTES[localStorage.getItem("avatar.color")] ? localStorage.getItem("avatar.color") : "auto";
       pref.off = localStorage.getItem("avatar.off") === "1";
+      pref.mode = localStorage.getItem("avatar.mode") === "2d" ? "2d" : "3d";
+      pref.size = +localStorage.getItem("avatar.size") || 0;
     } catch {}
   }
   function save(k, v) { try { localStorage.setItem("avatar." + k, v); } catch {} }
@@ -110,23 +114,81 @@
     root.style.setProperty("--av-a", a);
     root.style.setProperty("--av-b", b);
     cur = "";
+    const on3d = !!r3d && pref.mode === "3d";
+    root.classList.toggle("is3d", on3d);
+    if (on3d) {                                    // الألوان الفعلية (var() محسوبة) للمواد ثلاثية الأبعاد
+      const cs = getComputedStyle(root);
+      r3d.build(pref.char, cs.getPropertyValue("--av-a").trim() || "#2dd4a7", cs.getPropertyValue("--av-b").trim() || "#38bdf8");
+    } else if (r3d) r3d.hide();
   }
+
+  // الحجم: عجلة الماوس فوقه، أو سحب الزاوية، أو قرص بإصبعين (الموبايل). يُحفظ بكل جهاز
+  function setSize(px, keep) {
+    const def = root.classList.contains("m") ? 72 : 92;
+    pref.size = Math.round(Math.max(SIZE_MIN, Math.min(SIZE_MAX, px || def)));
+    document.documentElement.style.setProperty("--av-size", pref.size + "px");
+    if (!keep) save("size", String(pref.size));
+  }
+
+  function sizing() {
+    root.addEventListener("wheel", (e) => {
+      if (root.classList.contains("off")) return;
+      e.preventDefault();
+      setSize(pref.size * (1 - Math.max(-0.25, Math.min(0.25, e.deltaY * 0.0012))));
+    }, { passive: false });
+    const grip = root.querySelector(".av-grip");
+    grip.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      grip.setPointerCapture(e.pointerId);
+      const x0 = e.clientX, y0 = e.clientY, s0 = pref.size;
+      const rtl = getComputedStyle(root).direction === "rtl";
+      const move = (ev) => {
+        const dx = (ev.clientX - x0) * (rtl ? 1 : -1), dy = y0 - ev.clientY;
+        setSize(s0 + Math.max(dx, dy));
+      };
+      const up = () => { grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); justDragged = performance.now(); };
+      grip.addEventListener("pointermove", move);
+      grip.addEventListener("pointerup", up);
+    });
+    grip.addEventListener("click", (e) => e.stopPropagation());
+    const pts = new Map();
+    let d0 = 0, s0 = 0;
+    root.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch") pts.set(e.pointerId, e); });
+    root.addEventListener("pointermove", (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, e);
+      if (pts.size !== 2) return;
+      const [a, b] = [...pts.values()];
+      const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      if (!d0) { d0 = d; s0 = pref.size; return; }
+      setSize(s0 * d / d0);
+      justDragged = performance.now();
+    });
+    const end = (e) => { pts.delete(e.pointerId); if (pts.size < 2) d0 = 0; };
+    root.addEventListener("pointerup", end);
+    root.addEventListener("pointercancel", end);
+  }
+  let justDragged = 0;
 
   function mount() {
     root = document.getElementById("assistantAvatar");
     if (!root) return;
     load();
-    root.innerHTML = '<div class="av-stage"></div><div class="av-cap" aria-live="polite"></div>' +
+    root.innerHTML = '<div class="av-stage"><div class="av-flat"></div><div class="av-3d"></div></div><div class="av-cap" aria-live="polite"></div>' +
+      '<span class="av-grip" title="اسحب لتكبير الأفاتار أو تصغيره (أو عجلة الماوس فوقه)">⤡</span>' +
       '<button type="button" class="av-btn av-hide" title="إخفاء الأفاتار" aria-label="إخفاء الأفاتار">×</button>' +
       '<button type="button" class="av-btn av-gear" title="الشخصية واللون" aria-label="الشخصية واللون">🎨</button>' +
       '<div class="av-menu" hidden></div>';
-    svgBox = root.querySelector(".av-stage");
+    svgBox = root.querySelector(".av-flat");
+    setSize(pref.size, true);
+    sizing();
     cap = root.querySelector(".av-cap");
     render();
     buildMenu();
     root.querySelector(".av-hide").addEventListener("click", (e) => { e.stopPropagation(); setOff(true); });
     root.querySelector(".av-gear").addEventListener("click", (e) => { e.stopPropagation(); toggleMenu(); });
     root.addEventListener("click", () => {
+      if (performance.now() - justDragged < 350) return;      // نهاية سحب/قرص، لا نقرة
       if (root.classList.contains("off")) setOff(false);
       else gesture("wave", 1600);
     });
@@ -140,7 +202,22 @@
 
   function buildMenu() {
     const m = root.querySelector(".av-menu");
-    m.innerHTML = '<div class="av-menu-h">الشخصية</div><div class="av-chars"></div><div class="av-menu-h">اللون</div><div class="av-pals"></div>';
+    m.innerHTML = '<div class="av-menu-h">الشخصية</div><div class="av-chars"></div><div class="av-menu-h">اللون</div><div class="av-pals"></div>' +
+      '<div class="av-menu-h">الشكل</div><div class="av-modes"></div>' +
+      '<div class="av-menu-h">الحجم</div><div class="av-sizes"><button type="button" data-d="-1">－ أصغر</button><button type="button" data-d="0">الافتراضي</button><button type="button" data-d="1">＋ أكبر</button></div>';
+    [["3d", "ثلاثي الأبعاد"], ["2d", "مسطّح"]].forEach(([id, name]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "av-mode" + (id === pref.mode ? " on" : "");
+      b.textContent = name + (id === "3d" && !r3d ? " (غير متاح)" : "");
+      b.disabled = id === "3d" && !r3d;
+      b.addEventListener("click", () => { pref.mode = id; save("mode", id); render(); buildMenu(); toggleMenu(true); });
+      m.querySelector(".av-modes").appendChild(b);
+    });
+    m.querySelectorAll(".av-sizes button").forEach((b) => b.addEventListener("click", () => {
+      const d = +b.dataset.d;
+      setSize(d ? pref.size * (d > 0 ? 1.2 : 1 / 1.2) : 0);
+    }));
     m.addEventListener("click", (e) => e.stopPropagation());
     Object.entries(CHARS).forEach(([id, name]) => {
       const b = document.createElement("button");
@@ -304,6 +381,10 @@
     bg(s) { bg = s || null; },
     flash, gesture, react, attachAudio,
     _svg: svgFor, _palettes: PALETTES,                 // للمعاينة والاختبار
+    _root: () => root,
+    // avatar3d.js يسجّل نفسه هنا عند نجاح WebGL ← يصير الشكل الافتراضي ثلاثي الأبعاد
+    _attach3d(api) { r3d = api; if (root) { render(); buildMenu(); } },
+    setSize: (px) => root && setSize(px),
     mood: setMood,
     answered() { pendingNod = true; setMood(null); },
     typing() { typingAt = performance.now(); },

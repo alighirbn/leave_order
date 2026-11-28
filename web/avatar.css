@@ -8,12 +8,12 @@
   --av-muted: var(--muted, #8a9ab3); --av-danger: var(--danger, #e11d48);
   --ex: 0px; --ey: 0px; --mouth: .15; --mic: 0;
   grid-column: 2; grid-row: 1 / span 3; align-self: end;
-  position: relative; width: 92px; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  position: relative; width: var(--av-size, 92px); display: flex; flex-direction: column; align-items: center; gap: 2px;
   padding-bottom: 4px; cursor: pointer; user-select: none; transition: width .45s cubic-bezier(.2, .9, .3, 1.2);
 }
 .av-stage { width: 100%; line-height: 0; }
 .assistant-avatar .av-svg { width: 100%; height: auto; aspect-ratio: 120 / 124; overflow: visible; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, .25)); }
-.assistant-avatar.big { width: 140px; }
+.assistant-avatar.big { width: min(280px, calc(var(--av-size, 92px) * 1.5)); }
 .av-cap { font-size: .7rem; font-weight: 700; color: var(--av-muted); min-height: 1.1em; text-align: center; white-space: nowrap; transition: color .3s; }
 .av-btn {
   position: absolute; top: -4px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
@@ -27,6 +27,23 @@
 .assistant-avatar.off .av-svg { filter: none; opacity: .55; }
 .assistant-avatar.off .av-cap, .assistant-avatar.off .av-btn, .assistant-avatar.off .av-menu { display: none; }
 .assistant-avatar.off * { animation: none !important; }
+
+/* ثلاثي الأبعاد (avatar3d.js) أو مسطّح */
+.av-3d { display: none; line-height: 0; }
+.av-canvas { display: block; touch-action: none; cursor: grab; filter: drop-shadow(0 12px 18px rgba(0, 0, 0, .28)); }
+.av-canvas:active { cursor: grabbing; }
+.assistant-avatar.is3d .av-flat { display: none; }
+.assistant-avatar.is3d .av-3d { display: block; }
+.assistant-avatar.off.is3d .av-3d { opacity: .55; }
+/* التكبير والتصغير: الزاوية تُسحب (وعجلة الماوس فوقه، وقرص إصبعين بالموبايل) */
+.av-grip {
+  position: absolute; bottom: 18px; inset-inline-end: -6px; width: 18px; height: 18px; display: grid; place-items: center;
+  font-size: 12px; color: var(--av-muted); background: var(--av-surface); border: 1px solid var(--av-line); border-radius: 6px;
+  cursor: nwse-resize; opacity: 0; transition: opacity .2s; touch-action: none; z-index: 2;
+}
+[dir="rtl"] .av-grip, :root[dir="rtl"] .av-grip { cursor: nesw-resize; }
+.assistant-avatar:hover .av-grip { opacity: 1; }
+.assistant-avatar.off .av-grip { display: none; }
 
 /* قائمة الشخصية واللون */
 .av-menu {
@@ -45,6 +62,12 @@
 .av-pals { display: flex; gap: 8px; flex-wrap: wrap; }
 .av-pal { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--av-surface); box-shadow: 0 0 0 1px var(--av-line); cursor: pointer; padding: 0; }
 .av-pal.on { box-shadow: 0 0 0 2px var(--av-a); }
+.av-modes, .av-sizes { display: flex; gap: 6px; margin-bottom: 8px; }
+.av-mode, .av-sizes button { flex: 1; padding: 5px 4px; border-radius: 9px; border: 1px solid var(--av-line); background: transparent;
+  color: inherit; font: inherit; font-size: .7rem; cursor: pointer; min-height: 0; }
+.av-mode.on { border-color: var(--av-a); box-shadow: 0 0 0 2px var(--av-a) inset; }
+.av-mode:disabled { opacity: .45; cursor: default; }
+.av-pals { margin-bottom: 8px; }
 
 /* الأجزاء */
 .av-skull { fill: var(--skull); }
@@ -228,8 +251,8 @@
 @keyframes avFlash { 0% { opacity: .95; } 100% { opacity: 0; } }
 
 @media (max-width: 640px) {
-  .assistant-avatar { width: 56px; }
-  .assistant-avatar.big { width: 76px; }
+  .assistant-avatar:not(.m) { width: min(var(--av-size, 92px), 120px); }
+  .assistant-avatar.big:not(.m) { width: min(140px, calc(var(--av-size, 92px) * 1.3)); }
   .av-cap { font-size: .62rem; }
   .av-menu { inset-inline-end: -8px; }
 }
