@@ -86,17 +86,56 @@ def leaves_of(name, path=None):
     return sorted(out)
 
 
+def prior_of(row):
+    """الرصيد السابق المُدخل يدوياً (قبل النظام) من صف الموظف: {regular|carry|sick: (التاريخ، الأيام)}.
+    regular: اعتيادية مستعملة في الفترة التي أُدخل فيها؛ carry: المدوَّر للإداري من السنوات السابقة (لسنة إدخاله، ثم يُدوَّر)؛
+    sick: مرضية مستعملة في الخمس سنوات قبل تاريخ إدخاله."""
+    out = {}
+    for k, v in ((row or {}).get("leave_prior") or {}).items():
+        try:
+            if int(v["days"]) > 0:
+                out[k] = (date.fromisoformat(v["date"]), int(v["days"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def admin_max():
+    return int(_settings().get("leave_admin_max", 180))
+
+
+def _used_in(name, start, end, path, exclude, prior):
+    items = [(d, n, f) for d, n, f in leaves_of(name, path) if start <= d <= end and f != exclude]
+    if "regular" in prior and start <= prior["regular"][0] <= end:
+        items.append((prior["regular"][0], prior["regular"][1], PRIOR))
+    return sorted(items)
+
+
+PRIOR = "__prior__"            # «ملف» الرصيد السابق المُدخل يدوياً (لا يُفتح)
+
+
 def summary(name, row=None, category=None, on=None, path=None, exclude=None):
     """الرصيد في الفترة التي يقع فيها on (اليوم افتراضياً).
-    exclude: ملف لا يُحسب (الأمر نفسه عند إعادة حسابه)."""
+    exclude: ملف لا يُحسب (الأمر نفسه عند إعادة حسابه). الإداري: المدوَّر المُدخل يُضاف ويُدوَّر سنة بسنة (حتى leave_admin_max)."""
     on = on or date.today()
     kind = kind_of(row, category)
     start, end, label, inside = period(kind, on)
-    items = [(d, n, f) for d, n, f in leaves_of(name, path) if start <= d <= end and f != exclude]
-    used, q = sum(n for _, n, _ in items), quota(kind)
-    return {"kind": kind, "kind_label": KIND_LABEL[kind], "quota": q, "used": used, "left": q - used,
+    prior = prior_of(row)
+    items = _used_in(name, start, end, path, exclude, prior)
+    base = quota(kind)
+    carry = 0
+    if kind == ADMIN and "carry" in prior and prior["carry"][0].year <= on.year:
+        cap = admin_max()
+        carry = prior["carry"][1]
+        for y in range(prior["carry"][0].year, on.year):       # يُدوَّر: المتبقي من كل سنة إلى التي بعدها
+            used_y = sum(n for _, n, _ in _used_in(name, date(y, 1, 1), date(y, 12, 31), path, exclude, prior))
+            carry = max(0, min(carry + base, cap) - used_y)
+        carry = min(carry, max(cap - base, 0))
+    used, q = sum(n for _, n, _ in items), base + carry
+    return {"kind": kind, "kind_label": KIND_LABEL[kind], "quota": q, "base": base, "carry": carry,
+            "used": used, "left": q - used, "prior": prior.get("regular", (None, 0))[1] if any(f == PRIOR for *_, f in items) else 0,
             "period": label, "from": start.isoformat(), "to": end.isoformat(), "inside": inside,
-            "items": [{"start": d.isoformat(), "days": n, "file": f} for d, n, f in items]}
+            "items": [{"start": d.isoformat(), "days": n, "file": f} for d, n, f in items if f != PRIOR]}
 
 
 def days_word(n, nom=False):
@@ -110,7 +149,9 @@ def line(s):
     """سطر واحد للحوار: «رصيد الإجازات (كادر تعليمي، العام الدراسي 2026-2027): استُعمل يومان من 7، المتبقي خمسة أيام.»"""
     left = s["left"]
     tail = f"المتبقي {days_word(left, True)}" if left >= 0 else f"تجاوز الرصيد بـ {days_word(-left)}"
-    return (f"رصيد الإجازات ({s['kind_label']}، {s['period']}): استُعمل {s['used']} من {s['quota']}، {tail}.")
+    of = f"{s['quota']}" + (f" ({s['base']} للسنة و{s['carry']} مدوَّر)" if s.get("carry") else "")
+    pre = f" (منها {s['prior']} قبل النظام)" if s.get("prior") else ""
+    return (f"رصيد الإجازات ({s['kind_label']}، {s['period']}): استُعمل {s['used']}{pre} من {of}، {tail}.")
 
 
 def fmt_iso(s):
@@ -181,26 +222,30 @@ def service_years(first_start, on):
     return max(y, 0)
 
 
-def sick_assess(name, first_start=None, start=None, days=0, path=None, exclude=None):
+def sick_assess(name, first_start=None, start=None, days=0, path=None, exclude=None, row=None):
     """تقييم إجازة مرضية جديدة (start، days) على المحفوظ: كم براتب تام، وكم بنصف راتب، وكم تتجاوز، ولماذا.
     بلا days: الوضع الحالي فقط (للعرض)."""
     from datetime import timedelta
     R = sick_rules()
     start = start or date.today()
     items = [(d, n, f) for d, n, f in sick_leaves_of(name, path) if f != exclude]
+    pr = prior_of(row).get("sick")
+    if pr:                                   # مرضية قبل النظام: مجموعها بتاريخ إدخالها (تبقى في نافذة الخمس سنوات 5 سنوات منه)
+        items.append((pr[0], pr[1], PRIOR))
     end = _end(start, days) if days else start
     w0 = _years_back(end, 5) + timedelta(days=1)
-    prior5 = sum(n for d, n, _ in items if w0 <= d <= end and d < start)
+    prior5 = sum(n for d, n, f in items if w0 <= d <= end and (d < start or f == PRIOR))
     years = service_years(first_start, start)
     probation = years == 0
     # المرة الواحدة: الإجازات المتصلة قبلها (تنتهي في اليوم السابق أو تتداخل)
     chain, cur = 0, start
-    for d, n, _ in sorted(items, reverse=True):
-        if d < cur and _end(d, n) >= cur - timedelta(days=1):
+    for d, n, f in sorted(items, reverse=True):
+        if f != PRIOR and d < cur and _end(d, n) >= cur - timedelta(days=1):
             chain += n; cur = d
-    total = sum(n for d, n, _ in items if d < start)
+    total = sum(n for d, n, f in items if d < start or f == PRIOR)
     out = {"prior5": prior5, "five_full": R["five_full"], "five_half": R["five_half"], "chain": chain,
-           "years": years, "probation": probation, "total": total, "items": items,
+           "years": years, "probation": probation, "total": total, "items": [x for x in items if x[2] != PRIOR],
+           "prior": pr[1] if pr else 0,
            "entitled": None if years is None else R["year_full"] * years}
     if not days:
         return out
@@ -230,7 +275,7 @@ def years_word(n):
 
 def sick_line(s):
     """قبل سؤال المدة: «الإجازات المرضية (آخر 5 سنوات): استُعمل 20 من 180 يوماً براتب تام.»"""
-    t = f"الإجازات المرضية (آخر 5 سنوات): استُعمل {s['prior5']} من {s['five_full']} يوماً براتب تام"
+    t = f"الإجازات المرضية (آخر 5 سنوات): استُعمل {s['prior5']}" + (f" (منها {s['prior']} قبل النظام)" if s.get("prior") else "") + f" من {s['five_full']} يوماً براتب تام"
     if s["prior5"] > s["five_full"]:
         t += f"، و{s['prior5'] - s['five_full']} من {s['five_half']} بنصف راتب"
     if s["probation"]:

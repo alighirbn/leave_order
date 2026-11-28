@@ -259,6 +259,15 @@
           <label>الدرجة<input name="grade" placeholder="مثل: الخامسة"></label>
           <label>المرحلة<input name="stage" placeholder="مثل: الثالثة"></label>
         </div>
+        <fieldset class="prior-box">
+          <legend>الرصيد السابق (قبل استعمال النظام)</legend>
+          <div class="row3">
+            <label>اعتيادية مستعملة هذه الفترة<input name="prior_regular" inputmode="numeric" placeholder="أيام"></label>
+            <label>المدوَّر من السنوات السابقة<input name="prior_carry" inputmode="numeric" placeholder="للإداري فقط"></label>
+            <label>مرضية في آخر 5 سنوات<input name="prior_sick" inputmode="numeric" placeholder="أيام"></label>
+          </div>
+          <p class="form-note" id="priorNote"></p>
+        </fieldset>
         <p class="form-note" id="personManual"></p>
         <div class="form-actions">
           <button class="btn primary" type="submit">حفظ</button>

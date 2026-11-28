@@ -1065,13 +1065,20 @@ class OrdersMixin:
         sg = A["signer"].value if "signer" in A else None
         return ans, sg
 
+    def leave_prior_of(self, name):
+        """الرصيد السابق المحفوظ للموظف (فهرس الأسماء لا يحمله): من البيانات المحمّلة، بلا فرق الإملاء."""
+        k = norm(name or "").replace(" ", "")
+        row = next((p for p in self.data.get("people", []) if norm(p["name"]).replace(" ", "") == k), None)
+        return (row or {}).get("leave_prior") or {}
+
     def sick_status(self, A, start=None, days=0):
         """رصيد/تقييم الإجازة المرضية لصاحب الأمر (core.balance.sick_assess)، أو None."""
         if not isinstance(A.get("person"), Parsed):
             return None
         row = A["person"].value
         try:
-            return BAL.sick_assess(row["name"], row.get("first_start"), start, days, path=OUTPUT / ANSWERS_LOG)
+            return BAL.sick_assess(row["name"], row.get("first_start"), start, days, path=OUTPUT / ANSWERS_LOG,
+                                   row={"leave_prior": self.leave_prior_of(row["name"])})
         except Exception as e:                    # معلومة مساعدة: لا توقف الأمر
             sys.stderr.write(f"[sick balance] {type(e).__name__}: {e}\n")
             return None
@@ -1269,6 +1276,7 @@ class OrdersMixin:
         for f in ("job_title", "grade", "stage", "first_start"):
             v = val(f) or p.get(f, "")
             out[f] = v.isoformat() if isinstance(v, date) else (v or "")
+        out["leave_prior"] = self.leave_prior_of(out["name"])      # الرصيد السابق: يظهر في النموذج ولا يُمسح بالحفظ
         try:
             out["indb"] = any(x["name"] == out["name"] for x in load_data(self.data_path).get("people", []))
         except Exception:

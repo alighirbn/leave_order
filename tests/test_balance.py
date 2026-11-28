@@ -193,5 +193,75 @@ check("مرضية: المعاينة كلها براتب تام", any("الإجا
 check("مرضية: كل الكلام استُهلك", a.script, [])
 
 
+# ================= الرصيد السابق (قبل النظام) =================
+from datetime import timedelta
+LP = lambda **kw: {"leave_prior": {k: {"days": d, "date": dt} for k, (d, dt) in kw.items()}}
+write_arc([(NAME, 2, "2026-10-05", "a.docx")])
+s = B.summary(NAME, LP(regular=(3, "2026-11-20")), "teacher", on=date(2026, 11, 28), path=ARC)
+check("سابق: اعتيادية في نفس الفترة", (s["used"], s["prior"], s["left"]), (5, 3, 2))
+check("سابق: لا يظهر كإجازة بالقائمة", [i["file"] for i in s["items"]], ["a.docx"])
+check("سابق: السطر", B.line(s), "رصيد الإجازات (كادر تعليمي، العام الدراسي 2026-2027): استُعمل 5 (منها 3 قبل النظام) من 7، المتبقي يومان.")
+s = B.summary(NAME, LP(regular=(3, "2026-11-20")), "teacher", on=date(2027, 10, 1), path=ARC)
+check("سابق: الفترة التالية لا تحسبه", (s["used"], s["prior"]), (0, 0))
+
+# المدوَّر للإداري: 40 بسنة 2025، استعمل 50 في 2025 ← 26 تُدوَّر لـ 2026 (40+36−50)
+write_arc([(NAME, 50, "2025-03-01", "y1.docx"), (NAME, 6, "2026-02-01", "y2.docx")])
+s = B.summary(NAME, LP(carry=(40, "2025-01-15")), "employee", on=date(2025, 6, 1), path=ARC)
+check("مدوَّر: سنة الإدخال", (s["base"], s["carry"], s["quota"], s["left"]), (36, 40, 76, 26))
+check("مدوَّر: السطر", B.line(s).startswith("رصيد الإجازات (موظف إداري، سنة 2025): استُعمل 50 من 76 (36 للسنة و40 مدوَّر)"), True)
+s = B.summary(NAME, LP(carry=(40, "2025-01-15")), "employee", on=date(2026, 6, 1), path=ARC)
+check("مدوَّر: السنة التالية", (s["carry"], s["quota"], s["left"]), (26, 62, 56))
+s = B.summary(NAME, LP(carry=(170, "2026-01-01")), "employee", on=date(2026, 6, 1), path=ARC)
+check("مدوَّر: السقف 180", s["quota"], 180)
+check("مدوَّر: لا يُطبق على التعليمي", B.summary(NAME, LP(carry=(40, "2026-01-01")), "teacher", on=date(2026, 11, 28), path=ARC)["carry"], 0)
+check("مدوَّر: قبل سنة إدخاله لا يُحسب", B.summary(NAME, LP(carry=(40, "2026-01-01")), "employee", on=date(2025, 6, 1), path=ARC)["carry"], 0)
+check("سابق: صفر أو تالف يُهمل", B.prior_of({"leave_prior": {"regular": {"days": 0, "date": "2026-01-01"}, "sick": {"days": "x"}}}), {})
+
+# المرضية السابقة: تدخل نافذة الخمس سنوات من تاريخ إدخالها
+write_sick([(NAME, 20, "2026-01-10", "s1.docx")])
+k = B.sick_assess(NAME, "2010-01-01", date(2026, 11, 28), 10, path=JL, row=LP(sick=(170, "2026-11-01")))
+check("مرضية سابقة: الخمس سنوات", (k["prior5"], k["prior"], k["full"], k["half"]), (190, 170, 0, 10))
+check("مرضية سابقة: لا تدخل سلسلة المرة الواحدة", B.sick_assess(NAME, "2010-01-01", date(2026, 11, 2), 5, path=JL, row=LP(sick=(170, "2026-11-01")))["chain"], 0)
+check("مرضية سابقة: تسقط بعد 5 سنوات", B.sick_assess(NAME, "2010-01-01", date(2031, 12, 1), 5, path=JL, row=LP(sick=(170, "2026-11-01")))["prior5"], 0)
+check("مرضية سابقة: السطر", "(منها 170 قبل النظام)" in B.sick_line(B.sick_assess(NAME, "2010-01-01", date(2026, 11, 28), path=JL, row=LP(sick=(170, "2026-11-01")))), True)
+
+# الحفظ من صفحة الموظفين (نسخة مؤقتة من البيانات)
+import shutil
+from core import people as PEOPLE
+DP = TMP / "people.json"
+shutil.copy(FIXTURE, DP)
+row0 = next(p for p in json.loads(DP.read_text(encoding="utf-8"))["people"] if p["name"] == NAME)
+base = {"name": NAME, "gender": row0.get("gender", ""), "staff": row0.get("staff", ""), "job_desc": row0.get("job_desc", ""),
+        "place": {"name": "", "kind": ""}, "specialty": "", "position": ""}
+ok, msg, pub = PEOPLE.save_person(NAME, {**base, "leave_prior": {"regular": "٣", "carry": "", "sick": "40"}}, path=DP)
+check("حفظ السابق", (ok, pub["leave_prior"]["regular"]["days"], pub["leave_prior"]["sick"]["days"], "carry" in pub["leave_prior"]), (True, 3, 40, False))
+check("حفظ السابق: تاريخ اليوم", pub["leave_prior"]["regular"]["date"], date.today().isoformat())
+saved = json.loads(DP.read_text(encoding="utf-8"))
+r_ = next(p for p in saved["people"] if p["name"] == NAME)
+check("حفظ السابق: يدوي (يبقى بعد الاستيراد)", "leave_prior" in r_.get("manual", []), True)
+r_["leave_prior"]["regular"]["date"] = "2026-09-05"                 # إدخال قديم: نفس الأيام لا تغيّر تاريخه
+DP.write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
+ok, _, pub = PEOPLE.save_person(NAME, {**base, "leave_prior": {"regular": "3", "sick": "45"}}, path=DP)
+check("نفس الأيام: التاريخ القديم يبقى", pub["leave_prior"]["regular"]["date"], "2026-09-05")
+check("أيام جديدة: تاريخ اليوم", pub["leave_prior"]["sick"], {"days": 45, "date": date.today().isoformat()})
+ok, _, pub = PEOPLE.save_person(NAME, base, path=DP)
+check("بلا الحقل (الموبايل/القائمة السريعة): لا يُمسح", pub["leave_prior"]["sick"]["days"], 45)
+ok, _, pub = PEOPLE.save_person(NAME, {**base, "leave_prior": {"regular": "0", "sick": ""}}, path=DP)
+check("صفر/فارغ يمسح", (ok, pub["leave_prior"]), (True, {}))
+ok, msg, _ = PEOPLE.save_person(NAME, {**base, "leave_prior": {"regular": "50"}}, path=DP)
+check("أكثر من الحد يُرفض", (ok, "من 0 إلى 36" in msg), (False, True))
+ok, msg, _ = PEOPLE.save_person(NAME, {**base, "leave_prior": {"sick": "abc"}}, path=DP)
+check("ليس رقماً يُرفض", ok, False)
+
+# الحوار: الرصيد السابق المحفوظ يدخل سطر الرصيد قبل المدة
+if today.month not in (7, 8):
+    write_arc([])
+    a = Scripted(["2", st, "3"])
+    for p_ in a.data["people"]:
+        if p_["name"] == NAME: p_["leave_prior"] = {"regular": {"days": 4, "date": today.isoformat()}}
+    r = a.run_one(prefill(a))
+    check("الحوار: السابق في سطر الرصيد", any("استُعمل 4 (منها 4 قبل النظام) من 7" in l for l in a.lines), True)
+
+
 print(f"\nرصيد الإجازات: {total} فحص، {bad} مشاكل")
 sys.exit(1 if bad else 0)

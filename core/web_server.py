@@ -938,8 +938,8 @@ class Handler(BaseHTTPRequestHandler):
                 s = BAL.summary(name, row, on=date.fromisoformat(s["to"]).replace(month=12, day=31))
             s["line"] = BAL.line(s)
             s["all"] = [{"start": d.isoformat(), "days": n, "file": f} for d, n, f in BAL.leaves_of(name)]
-            k = BAL.sick_assess(name, (row or {}).get("first_start"))
-            s["sick"] = {"line": BAL.sick_line(k), "prior5": k["prior5"], "five_full": k["five_full"], "years": k["years"],
+            k = BAL.sick_assess(name, (row or {}).get("first_start"), row=row)
+            s["sick"] = {"line": BAL.sick_line(k), "prior5": k["prior5"], "prior": k["prior"], "five_full": k["five_full"], "years": k["years"],
                          "entitled": k["entitled"], "total": k["total"],
                          "all": [{"start": d.isoformat(), "days": n, "file": f} for d, n, f in k["items"]]}
             return self._json(s)

@@ -274,6 +274,7 @@ class Assistant(OrdersMixin):
         if not isinstance(A.get("name"), Parsed) or not isinstance(A.get("category"), Parsed):
             return None
         row, cat = A["name"].value, A["category"].value
+        row = {**row, "leave_prior": self.leave_prior_of(row["name"])}     # الرصيد السابق (صفحة الموظفين)
         try:
             arc = OUTPUT / "archive.csv"                      # OUTPUT هنا (الاختبارات تحوّله لمجلد مؤقت)
             s = BAL.summary(row["name"], row, cat, on=on, path=arc)

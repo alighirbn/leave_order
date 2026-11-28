@@ -1263,3 +1263,9 @@ html.preload *, html.preload *::before, html.preload *::after { transition: none
 .leave-head.sick { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .leave-bar.sick i { background: var(--accent-2, var(--accent)); }
 .leave-bar.sick.over i { background: var(--danger); }
+
+/* الرصيد السابق في نموذج الموظف */
+.prior-box { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px 10px; margin: 0; display: grid; gap: 6px; }
+.prior-box legend { font-size: .8rem; font-weight: 700; color: var(--muted); padding: 0 6px; }
+.row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+@media (max-width: 640px) { .row3 { grid-template-columns: 1fr; } }

@@ -5,6 +5,7 @@
 فيتعايش مع حوار يحفظ أمراً في نفس الوقت. الحقل المعدّل يُسجَّل في person["manual"]
 فيحافظ عليه الاستيراد التالي من ملف المحافظة (merge_import)."""
 import re
+from datetime import date
 
 from core.data import load_data, update_data, mark_manual, place_rows, add_place, ADDED, MANUAL_FIELDS
 from core.parsers import norm
@@ -28,7 +29,7 @@ def public(p):
             "specialty": p.get("specialty", ""), "position": p.get("position", ""),
             "home_school": p.get("home_school", ""), "first_start": p.get("first_start", ""),
             "job_title": p.get("job_title", ""), "grade": p.get("grade", ""), "stage": p.get("stage", ""),
-            "manual": p.get("manual", [])}
+            "leave_prior": p.get("leave_prior") or {}, "manual": p.get("manual", [])}
 
 
 def search(q="", limit=100, path=None, filters=None):
@@ -72,6 +73,9 @@ def _clean(s):
 
 
 EXTRA_FIELDS = ("home_school", "first_start", "job_title", "grade", "stage")
+# الرصيد السابق (قبل النظام): الحد الأعلى لكل خانة، وأسماؤها في رسائل الخطأ
+PRIOR_LIMITS = {"regular": 36, "carry": 180, "sick": 360}
+PRIOR_LABELS = {"regular": "الاعتيادية المستعملة قبل النظام", "carry": "المدوَّر من السنوات السابقة", "sick": "المرضية في آخر 5 سنوات"}
 
 
 def save_person(original, fields, path=None):
@@ -117,11 +121,22 @@ def save_person(original, fields, path=None):
                 new[f] = v
         if new.get("first_start") and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", new["first_start"]):
             return False, "تاريخ المباشرة لأول مرة غير صالح.", None
+        if "leave_prior" in fields:                # الرصيد السابق (core.balance.prior_of): الأيام، وتاريخ الإدخال يُسجَّل عند تغيّرها
+            lp, old_lp = {}, row.get("leave_prior") or {}
+            for k, top in PRIOR_LIMITS.items():
+                raw = str((fields.get("leave_prior") or {}).get(k, "") or "").strip().translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
+                if not raw or raw == "0": continue
+                if not raw.isdigit() or int(raw) > top:
+                    return False, f"{PRIOR_LABELS[k]}: اكتب عدد أيام من 0 إلى {top}.", None
+                n = int(raw)
+                o = old_lp.get(k) or {}
+                lp[k] = o if o.get("days") == n else {"days": n, "date": date.today().isoformat()}
+            new["leave_prior"] = lp
         if new.get("home_school"):                 # المدرسة الأصلية: قائمة محفوظة (يقترحها الحوار ونموذج الموظف)
             hs = d.setdefault("home_schools", [])
             if new["home_school"] not in hs: hs.insert(0, new["home_school"])
         for f, v in new.items():
-            old = row.get(f) or ({} if f == "place" else "")
+            old = row.get(f) or ({} if f in ("place", "leave_prior") else "")
             if v != old:
                 if v in ("", {}): row.pop(f, None)
                 else: row[f] = v

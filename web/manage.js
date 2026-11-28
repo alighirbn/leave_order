@@ -182,6 +182,7 @@
     form.specialty.value = p ? p.specialty : "";
     form.position.value = p ? p.position : "";
     EXTRA.forEach((f) => { form[f].value = (p && p[f]) || ""; });
+    fillPrior(p);
     const man = (p && p.manual) || [];
     $("#personManual").textContent = man.length
       ? "مصحّح يدوياً (يحافظ عليه الاستيراد): " + man.map((f) => FIELD[f] || f).join("، ")
@@ -190,6 +191,23 @@
     showLeave(p ? p.name : "");
     peopleList.querySelectorAll(".list-row").forEach((r) => r.classList.toggle("active", r.querySelector("b").textContent === editing));
     form.name.focus();
+  }
+
+  // الرصيد السابق (قبل النظام، core/balance.prior_of): الأيام تُحفظ مع تاريخ إدخالها
+  const PRIOR = ["regular", "carry", "sick"];
+  function fillPrior(p) {
+    form.dataset.prior = p && p.leave_prior ? "1" : "";      // لم يُحمَّل (نموذج قديم/جديد) ← لا يُرسل فلا يمسح المحفوظ
+    const lp = (p && p.leave_prior) || {};
+    const dates = [];
+    PRIOR.forEach((k) => {
+      const v = lp[k] || {};
+      form["prior_" + k].value = v.days || "";
+      if (v.days && v.date) { const [y, m, d] = v.date.split("-"); dates.push(`${+d}/${+m}/${y}`); }
+    });
+    const uniq = [...new Set(dates)];
+    $("#priorNote").textContent = uniq.length
+      ? "أُدخل بتاريخ " + uniq.join(" و") + ". الاعتيادية تُحسب في فترتها فقط، والمرضية تبقى 5 سنوات من تاريخ إدخالها."
+      : "ما استعمله قبل أن تُسجَّل إجازاته بالنظام. يُحفظ مع تاريخ اليوم.";
   }
 
   // رصيد الإجازات الاعتيادية (core/balance.py): المستعمل في الفترة الحالية، والإجازات السابقة تفتح في Word
@@ -279,6 +297,7 @@
       specialty: form.specialty.value, position: form.position.value,
     };
     EXTRA.forEach((f) => { person[f] = form[f].value; });
+    if (form.dataset.prior || !editing) person.leave_prior = Object.fromEntries(PRIOR.map((k) => [k, form["prior_" + k].value.trim()]));
     try {
       const data = await api("/api/people/save", { original: editing, person });
       toast(data.message || "تم الحفظ");
