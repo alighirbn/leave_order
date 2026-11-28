@@ -17,8 +17,8 @@ _GEN = re.compile(r"\[([^/\]]*)/([^\]]+)\]")
 _OPT = re.compile(r"<<(.*?)>>", re.S)
 _KEY = re.compile(r"\{(\w+)\}")
 # مفاتيح يحسبها المحرك بنفسه (لا تُسأل من المستخدم)
-DERIVED = {"who", "who_named", "who_nisab", "who_prev", "who_for", "who_staff", "who_perm", "who_name", "who_ret", "who_ret_for", "summer_line", "staff_title", "days_text", "leave_days_text", "variant_title", "variant_phrase", "person", "admin_ref", "min_ref"}
-PLACES = ("to_place", "from_place", "keep_place", "home_place", "work_place")
+DERIVED = {"who", "who_named", "who_nisab", "who_prev", "who_for", "who_staff", "who_perm", "who_name", "who_ret", "who_ret_for", "note_mgr", "summer_line", "staff_title", "days_text", "leave_days_text", "variant_title", "variant_phrase", "person", "admin_ref", "min_ref"}
+PLACES = ("to_place", "from_place", "keep_place", "home_place", "work_place", "note_place")
 
 
 def g(text, female):
@@ -138,6 +138,9 @@ def resolve_basis(ids, override=None, ans=None):
     else:
         c = _clauses(ids)[0]
         want = list(variant(c, ans).get("basis") or c.get("basis", []))   # استناد المقطع الأول (الأساسي)
+        by = (ans or {}).get("basis_by")
+        if c.get("basis_by") and by in SPEC["basis_choice"]:   # «على ماذا يستند الأمر؟» يستبدل الطلب/المذكرة الافتراضية
+            want = [b for b in want if b not in SPEC["basis_choice"]] + [by]
     return sorted(want, key=SPEC["basis_order"].index)
 
 
@@ -191,6 +194,7 @@ def needed_fields(ids, basis=None, ans=None):
     req = {k for k in req if not k.endswith("_day")}
     ask = {k for c in cl for k in (vr["ask"] if c is cl[0] and "ask" in vr else c.get("ask", []))}   # المتغيّر قد يغيّر الأسئلة
     req = (req - DERIVED - defaults) | {"person", "job_desc"} | ask
+    if cl[0].get("basis_by"): req.add("basis_by")
     allowed_opt = {k for c in cl for k in c.get("ask_opt", [])}      # الاختياري الذي نسأل عنه فعلاً
     if "ask_opt" in vr: allowed_opt = set(vr["ask_opt"])
     order = list(SPEC["fields"])
@@ -229,6 +233,7 @@ def _prep(ids, ans, basis, issue):
     if vr: a["variant_title"], a["variant_phrase"] = vr.get("title", ""), vr.get("phrase", "")
     a["who_named"] = f"[السيد/السيدة] ({a['person']}) {a['job_desc']}".strip()
     a["who_name"] = f"[السيد/السيدة] ({a['person']})"        # بلا وصف (مباشرة مدير مدرسة: الأمر الأصلي جماعي)
+    a["note_mgr"] = ans.get("note_mgr") or "مدير"               # مذكرة مدير/مديرة المكان (يحسمه الحوار من القاعدة)
     in_pre = "request" in basis
     a["who"] = "الموما [اليه/اليها] اعلاه" if in_pre else a["who_named"]
     a["who_nisab"] = "نصاب[ه/ها]" if in_pre else "نصاب " + a["who_named"]
@@ -246,6 +251,34 @@ def _prep(ids, ans, basis, issue):
     for k, src, b in (("admin_ref", "admin_orders", "admin_order"), ("min_ref", "ministerial_orders", "ministerial")):
         if b in basis: a[k] = ref_by_date(src, issue)     # فقط إذا كان الاستناد مستعملاً
     return a, female
+
+
+def default_basis_by(cid):
+    """استناد المقطع الافتراضي من basis_choice (لسجلات الأرشيف قبل سؤال «على ماذا يستند الأمر؟»)، وإلا None."""
+    c = SPEC["clauses"].get(cid) or {}
+    if not c.get("basis_by"):
+        return None
+    return next((b for b in c.get("basis", []) if b in SPEC["basis_choice"]), "supervisor_note")
+
+
+def drop_place(desc, place):
+    """الوصف بلا مكانه حين يُذكر المكان بعده بالنص («تغيير جهة تكليف … من {from_place}»، طلب المستخدم 2026-11-28):
+    «موظف خدمة … / قسم محو الامية / شعبة محو الامية في قضاء الكوفة» ← «موظف خدمة … / قسم محو الامية»،
+    «معلم على ملاك مدرسة (أ) ومكلف في مدرسة (ب)» ← «معلم على ملاك مدرسة (أ)». لم يوجد أو لم يبق شيء ← كما هو."""
+    name = place.get("name") if isinstance(place, dict) else str(place or "")
+    if not name or not desc:
+        return desc
+    kind = place.get("kind") if isinstance(place, dict) else ""
+    nm = r"\s*".join(map(re.escape, name.split()))
+    kinds = "مدرس[ةه]|مركز" + ("|" + re.escape(kind) if kind else "")
+    role = r"(?:\[(?:و?مكلف|و?منسب)[^\]]*\]|و?(?:ال)?(?:مكلف|منسب)[ةه]?)"
+    pat = (r"\s*(?:[/،]\s*)?(?:" + role + r"\s+)?(?:في\s+)?(?:(?:" + kinds + r")\s*)?\(?\s*" + nm + r"\s*\)?")
+    m = next((m for m in re.finditer(pat, desc) if not desc[:m.start()].rstrip().endswith("ملاك")), None)
+    if not m:                                  # «على ملاك مدرسة (X)» مكان ملاكه لا مكان تكليفه: لا يُحذف
+        return desc
+    out = desc[:m.start()] + desc[m.end():]
+    out = re.sub(r"(?:\s+(?:في|و|" + role + r"))+\s*$", "", out).strip(" /،")
+    return out if out and out != desc.strip() else desc
 
 
 _PLACE_RE = re.compile(r"(?:مدرسة|مدرسه|مركز)\s*\([^)]*\)")
@@ -416,6 +449,12 @@ def build_order(ids, ans, *, basis=None, signer=None, exec_=None, issue_date=Non
     cl = _clauses(ids)
     follow = cl[0]["kind"] in ("followup", "letter")      # ديباجة ثابتة بدل الاستناد
     bs = [] if follow else resolve_basis(ids, basis, ans)
+    if isinstance(ans.get("from_place"), dict) and any("{from_place}" in t and DESC_KEYS & (lambda r, o: r | o)(*keys_of(t))
+                                                       for c in cl for t in text_of(c, ans)):
+        job = ans.get("job_desc") or ans["person"].get("job_desc") or ""
+        short = drop_place(job, ans["from_place"])     # «… شعبة X من شعبة X»: المكان مرة واحدة بعد «من» (كالنماذج)،
+        if short != job:                                 # والوصف بلا مكانه في الاستناد أيضاً («الطلب المقدم من قبل…»)
+            ans = {**ans, "job_desc": short}
     a, female = _prep(ids, ans, bs, issue)
 
     if follow:

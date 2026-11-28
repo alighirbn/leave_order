@@ -73,7 +73,7 @@ for t, e in [("1", "approve"), ("اعتماد", "approve"), ("2", BACK), ("رج�
 
 # ---- 1) أمر: تعديل عدد الأيام من المعاينة ----
 # اكمال نصاب: الاسم (جديد)، تأكيد، الجنس، الوصف، الاختصاص، المكان، الأيام، أي الأيام ← معاينة (التوقيع الافتراضي بلا سؤال)
-a = Scripted(["10", "عبد الله غافل محمد", "1", "1", "معلم", "التربية الاسلامية", "7", "ثلاثة", "0",
+a = Scripted(["10", "عبد الله غافل محمد", "1", "1", "معلم", "2", "التربية الاسلامية", "7", "ثلاثة", "0",
               "4", pick("عدد الأيام"), "اثنين", "1"])
 kind, ids = a.choose_type()
 p1 = a.run_orders(ids)
@@ -163,7 +163,8 @@ old = {"name": "كرار إبراهيم حطاب", "gender": "m", "job_desc": "�
 pl = lambda r_: Parsed("ok", {"name": r_["name"], "kind": r_["kind"]}, r_["name"])
 A = {"person": Parsed("ok", old, old["name"]), "job_desc": Parsed("ok", "معلم", "معلم"),
      "from_place": pl(rows[0]), "to_place": pl(rows[1]),
-     "days": Parsed("ok", None, "تخطي"), "note": Parsed("ok", None, "تخطي")}
+     "days": Parsed("ok", None, "تخطي"), "note": Parsed("ok", None, "تخطي"),
+     "basis_by": Parsed("ok", "supervisor_note", "مذكرة المشرف المتابع")}
 t.script = ["4", pick("الاسم"), "زيد محمد عدنان", "معلم", "3", "1"]
 t.run_orders(["change_place"], A)
 check("تغيير الاسم: كل الكلام مستهلك", t.script, [])

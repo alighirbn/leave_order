@@ -8,7 +8,7 @@ from core.choices import pick_num, menu_parser
 from core.constants import BACK, CANCEL, HINT_CAT, HINT_DAYS, HINT_DATE, HINT_G, HINT_YN
 from core.dialog import OrdersMixin, EDIT, PERSON_DEPENDENTS, STAFF_LABEL, log_answers
 from core.leave import CATEGORIES, STAFF_DEFAULT, cat_label, render, build_body, duration_words, day_name, signer_for, at_place
-from core.admin_orders import place_text, upgrade_ids
+from core.admin_orders import SPEC, default_basis_by, place_text, upgrade_ids
 from core.parsers import (
     NameIndex, Parsed, norm, parse_category, parse_command, parse_date,
     parse_days, parse_gender, parse_choice, loose_command, parse_yes_no, MONTHS,
@@ -267,6 +267,9 @@ class Assistant(OrdersMixin):
         ids, extra = upgrade_ids(rec.get("ids") or [])        # مقطع قديم وُحّد (مباشرة مدير مدرسة ← مباشرة)
         for k, v in extra.items():
             if k not in A: A[k] = Parsed("ok", v, v)
+        by = default_basis_by(ids[0]) if ids else None
+        if by and "basis_by" not in A:                        # أمر محفوظ قبل سؤال الاستناد: استناده كما كان
+            A["basis_by"] = Parsed("ok", by, SPEC["basis_choice"][by])
         for k in ("person", "name", "deputy"):
             if k in A and isinstance(A[k].value, dict):
                 r = self.people.match(A[k].value.get("name", ""))

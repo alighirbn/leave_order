@@ -19,6 +19,8 @@
     "request": "بناءً على الطلب المقدم من قبل {who_named}",
     "request_other": "بناءً على الطلب المقدم من قبل {requester}",
     "supervisor_note": "بناءً على مذكرة المشرف المتابع",
+    "manager_note": "بناءً على مذكرة {note_mgr} {note_place}",
+    "supervisor_request": "بناءً على الطلب المقدم من قبل المشرف التربوي",
     "request_margin": "هامش المشرف المتابع ومدير قسم محو الامية على اصل الطلب",
     "health": "بناءً على ما جاء بكتاب دائرة صحة النجف الأشرف ({hospital}) المرقم ({letter_ref})",
     "moe_letter": "كتاب وزارة التربية/ المديرية العامة للتعليم العام المرقم (ث/11324 في 22/9/2013)",
@@ -39,8 +41,16 @@
     "request",
     "request_other",
     "supervisor_note",
+    "manager_note",
+    "supervisor_request",
     "request_margin"
   ],
+  "basis_choice": {
+    "request": "طلب الموظف نفسه",
+    "supervisor_note": "مذكرة المشرف المتابع",
+    "manager_note": "مذكرة مدير المدرسة أو المركز",
+    "supervisor_request": "طلب المشرف التربوي"
+  },
   "followup_preamble": "بناءً على الأمر الإداري المرقم ({prev_ref}) المتضمن {prev_content} {who_prev} :-",
   "exec": {
     "from_start": "ينفذ الأمر من تاريخ المباشرة.",
@@ -296,6 +306,7 @@
   },
   "clauses": {
     "assign": {
+      "basis_by": true,
       "title": "تكليف",
       "kind": "order",
       "aliases": [
@@ -386,6 +397,7 @@
       ]
     },
     "complete_quota": {
+      "basis_by": true,
       "title": "اكمال نصاب",
       "kind": "order",
       "aliases": [
@@ -414,6 +426,7 @@
       ]
     },
     "change_place": {
+      "basis_by": true,
       "title": "تغيير جهة تكليف",
       "kind": "order",
       "aliases": [
@@ -443,6 +456,7 @@
       ]
     },
     "relieve_acting": {
+      "basis_by": true,
       "title": "اعفاء",
       "kind": "order",
       "aliases": [
@@ -469,6 +483,7 @@
       ]
     },
     "transfer": {
+      "basis_by": true,
       "title": "نقل",
       "kind": "order",
       "aliases": [
@@ -758,6 +773,7 @@
       ]
     },
     "extend_assign": {
+      "basis_by": true,
       "aliases": [
         "تمديد"
       ],

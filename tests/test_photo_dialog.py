@@ -140,6 +140,59 @@ a.photo_done()
 a._photo_used = set()
 check("3: بعد الحفظ بلا صورة", a.photo_first(), None)
 
+# ---- 4) أخطاء الأمر الحقيقي 2026-11-28 (تغيير جهة تكليف من صورة): الاستناد ثابت، والمكان مكرر بالوصف ----
+import core.admin_orders as O
+from core.dialog import parse_basis_by
+from core.parsers import Parsed
+print("\n##### 4) الاستناد يُختار، والمكان لا يتكرر بالوصف")
+DESC = "موظف خدمة أقدم على ملاك الجهاز التنفيذي لمحو الامية / قسم محو الامية / شعبة محو الامية في قضاء الكوفة"
+real = reading(subject="تغيير جهة تكليف موظف", letter_number="19/1/1286", letter_date="14/11/2026",
+               prev_order={"number": "32917", "date": "18/9/2026", "content": ""}, release={}, start={},
+               basis="بناءً على مذكرة مدير مدرسة (السمو للتعليم المسرع)",
+               people=[{"name": "باسل نبيل عبد الزهرة", "description": DESC, "gender": "m"}])
+# النوع، «نعم» للإدخال الجديد، «لا» لقائمة الأماكن المتقاربة (من مكان: من الوصف)، إلى مكان رقم 2، بلا أيام، بلا عبارة، اعتماد
+a, p = run(["تغيير جهة تكليف موظف", "نعم", "لا", "2", "0", "0", "1"], real)
+t = body(p)
+check("4: الاستناد من الكتاب (مذكرة مدير المدرسة)", "وبناءً على مذكرة مدير مدرسة (السمو للتعليم المسرع) تقرر" in t, True)
+check("4: لا «مذكرة المشرف» الثابتة", "مذكرة المشرف" in t, False)
+check("4: المكان مرة واحدة (بكل نسخة)", t.count("شعبة محو الامية في قضاء الكوفة"), t.count("أمر إداري"))
+check("4: الوصف بلا المكان ثم «من …»",
+      "موظف خدمة أقدم على ملاك الجهاز التنفيذي لمحو الامية / قسم محو الامية من شعبة محو الامية في قضاء الكوفة الى" in t, True)
+
+per = {"name": "زينب علي", "gender": "f", "job_desc": "معلمة على ملاك مدرسة (الامل) ومكلفة في مدرسة (النور)"}
+base = {"person": per, "job_desc": per["job_desc"], "from_place": {"name": "النور", "kind": "مدرسة"},
+        "to_place": {"name": "السمو", "kind": "مدرسة"}}
+want = {"request": "وبناءً على الطلب المقدم من قبل السيدة (زينب علي) معلمة على ملاك مدرسة (الامل) تقرر",
+        "supervisor_note": "وبناءً على مذكرة المشرف المتابع تقرر",
+        "manager_note": "وبناءً على مذكرة مديرة مركز (الحيرة) تقرر",
+        "supervisor_request": "وبناءً على الطلب المقدم من قبل المشرف التربوي تقرر"}
+for by, w in want.items():
+    ans = {**base, "basis_by": by, "note_place": {"name": "الحيرة", "kind": "مركز"}, "note_mgr": "مديرة"}
+    ctx = O.build_order(["change_place"], ans)
+    txt = ctx["preamble"] + " " + " ".join(ctx["paras"]) if "paras" in ctx else str(ctx)
+    check(f"4: الاستناد {by}", w in txt, True)
+ctx = O.build_order(["change_place"], {**base, "basis_by": "request"})
+txt = str(ctx)
+check("4: بالطلب «الموما اليها اعلاه» ثم من/الى", "تغيير جهة تكليف الموما اليها اعلاه من مدرسة (النور) الى مدرسة (السمو)" in txt, True)
+ctx = O.build_order(["change_place"], {**base, "basis_by": "supervisor_note"})
+check("4: مكان التكليف يُشال وملاكه يبقى", "السيدة (زينب علي) معلمة على ملاك مدرسة (الامل) من مدرسة (النور) الى" in str(ctx), True)
+check("4: «على ملاك مدرسة X» لا يُشال",
+      O.drop_place("معلم على ملاك مدرسة اعلام الدين", {"name": "اعلام الدين", "kind": "مدرسة"}), "معلم على ملاك مدرسة اعلام الدين")
+check("4: سؤال الاستناد في المقاطع المختارة فقط",
+      ["basis_by" in O.needed_fields([c])[0] for c in ("change_place", "assign", "appoint", "sick_leave")], [True, True, False, False])
+check("4: مذكرة المدير تسأل مكانها",
+      "note_place" in O.needed_fields(["change_place"], ans={"basis_by": "manager_note"})[0], True)
+for said, by in (("مذكرة المشرف", "supervisor_note"), ("طلبها", "request"), ("مذكرة مديرة المركز", "manager_note"),
+                 ("طلب المشرف التربوي", "supervisor_request"), ("الطلب المقدم من قبل السيدة (س)", "request")):
+    check(f"4: يُفهم «{said}»", parse_basis_by(said).value, by)
+old = {"file": "x.docx", "kind": "orders", "ids": ["change_place"], "answers": {}}
+s = Scripted([], None)
+check("4: أمر مشابه قديم: استناده كما كان", s.prefill_from(old)[2]["basis_by"].value, "supervisor_note")
+s.data["people"].append({"name": "س ص", "gender": "f", "position": "مديرة", "place": {"name": "الحيرة لمحو الامية", "kind": "مركز"}})
+ans = {"note_place": {"name": "الحيرة لمحو الامية", "kind": "مركز"}}
+s.note_mgr(ans)
+check("4: جنس مدير المكان من القاعدة", ans.get("note_mgr"), "مديرة")
+
 if problems:
     print(f"\n{len(problems)} مشكلة")
     sys.exit(1)

@@ -34,11 +34,12 @@ FIELD_LABELS = {
     "first_start": "المباشرة لأول مرة", "salary": "الراتب الاسمي", "salary_net": "الراتب الصافي", "salary_total": "الراتب الكلي",
     "job_title": "العنوان الوظيفي", "home_school": "المدرسة الأصلية", "year_from": "من عام", "year_to": "لغاية عام", "university": "الجامعة", "study_type": "نوع الدراسة",
     "degree": "الشهادة", "national_id": "رقم البطاقة الوطنية", "id_date": "تاريخ إصدار البطاقة",
+    "basis_by": "الاستناد", "note_place": "مكان المذكرة",
     "category": "الفئة", "place": "المدرسة", "start": "تاريخ البداية", "deputy": "المعاون", "deputy_gender": "جنس المعاون",
 }
 # عند تغيير الاسم من المعاينة: الحقول التابعة للشخص تُسأل من جديد
 # (from_place/work_place يُقترح فيهما مكان الشخص المحفوظ، فلا يبقى مكان الشخص السابق)
-PERSON_DEPENDENTS = {"person": ("gender", "job_desc", "staff", "specialty", "from_place", "work_place", "job_title", "grade", "stage", "national_id", "id_date", "home_school", "first_start"),
+PERSON_DEPENDENTS = {"person": ("gender", "job_desc", "staff", "specialty", "from_place", "work_place", "note_place", "job_title", "grade", "stage", "national_id", "id_date", "home_school", "first_start"),
                      "name": ("gender", "category", "staff", "place", "home_school"),
                      "deputy": ("deputy_gender",)}
 
@@ -194,6 +195,8 @@ QUESTIONS = {
     "degree": "ما الشهادة التي [حصل/حصلت] عليها؟",
     "national_id": "ما رقم البطاقة الوطنية الموحدة؟ (للتعهد الخطي)",
     "id_date": "ما تاريخ إصدار البطاقة الوطنية؟",
+    "basis_by": "على ماذا يستند الأمر؟",
+    "note_place": "مذكرة مدير أي مدرسة أو مركز؟",
     "home_school": "ما المدرسة الأصلية التي [كُلّف/كُلّفت] منها؟ (تُذكر بالوصف ولسجلاتها ورصيد الإجازات)",
 }
 TYPED_Q = {  # أرقام الكتب: سؤالان قصيران (العدد ثم «وما تاريخه؟») بالصوت أو الكتابة؛ «44113 في 20/10/2026» دفعة واحدة مقبولة
@@ -243,15 +246,15 @@ def needs_home(person, staff=None, job=None):
 
 
 PARTIES_SHOWN = 15            # كم جهة محفوظة تُعرض مرقّمة في سؤال «إلى أي جهة؟» (الباقي يُطابق بالكلام)
-ORDER = ["person", "job_desc", "staff", "leave_type", "after", "endorse_type", "referral_type", "retire_doc", "to_party", "purpose", "guaranteed", "first_start",
+ORDER = ["person", "job_desc", "staff", "basis_by", "note_place", "leave_type", "after", "endorse_type", "referral_type", "retire_doc", "to_party", "purpose", "guaranteed", "first_start",
          "salary", "salary_net", "salary_total", "job_title", "grade", "stage", "decision_ref", "year_from", "year_to", "university", "study_type", "degree",
          "national_id", "id_date", "specialty", "prev_ref", "prev_content", "hospital", "letter_from", "letter_ref",
          "letter_content", "st_text", "st_ref", "free_basis", "requester", "role", "from_place", "to_place",
          "home_place", "days", "which_days", "keep_place", "leave_days", "from_date", "rel_date", "reward_days", "summer_pay", "start_date",
          "work_place", "note"]
 # keep_place بعد الأيام (كنص الأمر: «بواقع يومين (…) مع بقاء نصابه في …»)، و work_place بعد التواريخ (لسطر نسخة الإدارة فقط)
-PLACE_KEYS = {"to_place", "from_place", "keep_place", "home_place", "work_place"}
-SUGGEST_PLACE = {"work_place", "from_place"}     # يُقترح فيها مكان الدوام المحفوظ مع الشخص
+PLACE_KEYS = {"to_place", "from_place", "keep_place", "home_place", "work_place", "note_place"}
+SUGGEST_PLACE = {"work_place", "from_place", "note_place"}     # يُقترح فيها مكان الدوام المحفوظ مع الشخص
 DATE_KEYS = {"rel_date", "start_date", "from_date", "first_start", "id_date"}
 OLD_DATE_KEYS = {"first_start", "id_date"}       # تاريخ قديم طبيعي (مباشرة 2013): لا يُسأل «بعيد عن اليوم؟»
 STAFF = [("ملاك قسم محو الامية", "literacy"), ("ملاك المديرية العامة (مكلف في القسم أو المدارس أو المراكز)", "general"),
@@ -321,6 +324,21 @@ def moved_job_desc(job, old, new):
         m = found[-1]
         return job[:m.start()] + new_t + job[m.end():]
     return job
+
+
+def parse_basis_by(text):
+    """«على ماذا يستند الأمر؟» ← request | supervisor_note | manager_note | supervisor_request (عبارات النماذج)."""
+    n = norm(text or "")
+    w = set(n.split())
+    mgr = any(x.startswith(("مدير", "المدير")) for x in w)
+    sup = any("مشرف" in x for x in w)
+    ask = any(x.startswith(("طلب", "الطلب")) for x in w)
+    if mgr and not sup: return Parsed("ok", "manager_note", O.SPEC["basis_choice"]["manager_note"])
+    if sup and ask and "مذكره" not in w: return Parsed("ok", "supervisor_request", O.SPEC["basis_choice"]["supervisor_request"])
+    if sup: return Parsed("ok", "supervisor_note", O.SPEC["basis_choice"]["supervisor_note"])
+    if ask or w & {"الموظف", "الموظفه", "نفسه", "نفسها", "المعلم", "المعلمه"}:
+        return Parsed("ok", "request", O.SPEC["basis_choice"]["request"])
+    return retry("اختر رقماً: " + "، ".join(f"{i} {lab}" for i, lab in enumerate(O.SPEC["basis_choice"].values(), 1)) + ".")
 
 
 def kind_by_name(name):
@@ -395,6 +413,7 @@ class OrdersMixin:
                 ans["job_desc"] = O.g(known, female) if known else ph_mark("job_desc")
             if "prev_content" in ans and norm(ans["prev_content"]).startswith("اجازه"):
                 ans["prev_for"] = True
+            self.note_mgr(ans)
             if ans.get("home_school") and "⟦" not in str(ans["job_desc"]):
                 ans["job_desc"] = O.set_home(ans["job_desc"], ans["home_school"])
             sg = A["signer"].value if "signer" in A else None
@@ -646,6 +665,10 @@ class OrdersMixin:
                             HINT_SIGN)
         if key == "person":
             return self.ask(QUESTIONS[key], self.people.match, None)
+        if key == "basis_by":                  # الطلب المقدم / مذكرة المشرف / مذكرة مدير المكان / طلب المشرف التربوي
+            opts = list(O.SPEC["basis_choice"].items())
+            for i, (_, lab) in enumerate(opts, 1): self.emit_trace(f"   {i}) {lab}")
+            return self.ask(QUESTIONS[key], menu_parser([(lab, k) for k, lab in opts], parse_basis_by), None)
         if key == "job_desc":
             return self._job_desc(A)
         if key == "staff":
@@ -716,6 +739,7 @@ class OrdersMixin:
             saved = (A["person"].value.get("place") or {}) if "person" in A else {}
             if saved.get("name") and not self.photo_value(key):      # مكان الكتاب المصوَّر يغلب المحفوظ
                 sq = (f"من مكان [دوامه/دوامها] المحفوظ: {O.place_text(saved)}؟" if key == "from_place"
+                      else f"مذكرة مدير مكان [دوامه/دوامها] المحفوظ: {O.place_text(saved)}؟" if key == "note_place"
                       else f"مكان [دوامه/دوامها] المحفوظ: {O.place_text(saved)}. هل هو المقصود؟")
                 c = self.confirm(gq(sq, A), free=True)
                 if c == "yes":
@@ -862,6 +886,19 @@ class OrdersMixin:
         job = A["job_desc"].value or ""
         return needs_home(p, staff, job) and not O.split_home(job)[1]
 
+    def note_mgr(self, ans):
+        """«مذكرة مديرة مركز (X)»: جنس مدير المكان من القاعدة (المنصب مدير)، وإلا «مدير»."""
+        pl = ans.get("note_place")
+        if not isinstance(pl, dict) or not pl.get("name"):
+            return
+        key = norm(pl["name"]).replace(" ", "")
+        for r in self.data.get("people", []):
+            rp = r.get("place") or {}
+            if (r.get("position") or "").startswith("مدير") and isinstance(rp, dict) \
+                    and norm(rp.get("name") or "").replace(" ", "") == key:
+                ans["note_mgr"] = "مديرة" if r.get("gender") == "f" else "مدير"
+                return
+
     def build_ans(self, A):
         p = dict(A["person"].value)
         if not p.get("gender"): p["gender"] = "f" if A["gender"].value else "m"
@@ -873,6 +910,7 @@ class OrdersMixin:
             ans["prev_for"] = True            # «إجازة … للسيد» وليس «تغيير طبيعة عمل السيد»
         if ans.get("home_school") and ans.get("job_desc"):     # «معلمة على ملاك مدرسة (X) ومكلفة في مدرسة (Y)»
             ans["job_desc"] = O.set_home(ans["job_desc"], ans["home_school"])
+        self.note_mgr(ans)
         sg = A["signer"].value if "signer" in A else None
         return ans, sg
 
@@ -1082,7 +1120,7 @@ class OrdersMixin:
         edit = False               # يُسأل حقل واحد اختير من «تعديل حقل»
         back = False               # آخر حركة رجوع ← الجواب التلقائي يُتخطى للسؤال الذي قبله
         while True:
-            if O.SPEC["clauses"][ids[0]].get("variant_field"):     # الأسئلة تتغير حسب المتغيّر المختار
+            if O.SPEC["clauses"][ids[0]].get("variant_field") or O.SPEC["clauses"][ids[0]].get("basis_by"):   # الأسئلة تتغير حسب المتغيّر/الاستناد
                 need, opt = O.needed_fields(ids, ans={k: r.value for k, r in A.items() if isinstance(r, Parsed)})
                 need, opt = sorted(need, key=key), sorted(opt, key=key)
             old = names if "names" in locals() else None

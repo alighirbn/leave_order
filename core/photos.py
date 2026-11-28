@@ -36,6 +36,7 @@ PROMPT = """الصور التالية لكتاب رسمي عراقي واحد (�
  "signature_date": "DD/MM/YYYY التاريخ تحت التوقيع",
  "subject": "الموضوع بعد م/",
  "signer_title": "صفة الموقّع",
+ "basis": "عبارة الاستناد «بناءً على …» كما هي (الطلب المقدم من قبل… / مذكرة المشرف المتابع / مذكرة مدير مدرسة أو مركز …) بلا الصلاحيات والأمر الإداري",
  "prev_order": {"number": "", "date": "DD/MM/YYYY", "content": "المضمون بين القوسين"},
  "people": [{"name": "", "description": "الوصف الوظيفي كما في الكتاب", "gender": "m أو f (من السيد/السيدة وصيغة الأفعال)"}],
  "release": {"date": "DD/MM/YYYY", "from": ""},
@@ -422,10 +423,10 @@ def place_any(s, desc=""):
     s = re.sub(r"\s+", " ", digits(s or "")).strip(" .،")
     if re.match(_OTHER_PLACE + r"\s", s) and len(s.split()) >= 2:
         return s
-    m = re.search(r"(?:في|من)\s+((?:مدرس[ةه]|مركز)\s*\([^()]+\)|(?:مدرس[ةه]|مركز)\s+[^،.()]+|"
-                  + _OTHER_PLACE + r"\s+[^،.()]+)", digits(desc or ""))
-    if m:
-        return place_text(m[1]) or m[1].strip(" .،")
+    ms = list(re.finditer(r"(?:(?<=\s)في|(?<=\s)من|/)\s*((?:مدرس[ةه]|مركز)\s*\([^()]+\)|(?:مدرس[ةه]|مركز)\s+[^،.()/]+|"
+                          + _OTHER_PLACE + r"\s+[^،.()/]+)", digits(desc or "")))
+    if ms:                                     # آخر مكان بالوصف (مكان التكليف، لا الملاك): «… / قسم محو الامية / شعبة X»
+        return place_text(ms[-1][1]) or ms[-1][1].strip(" .،")
     return ""
 
 
@@ -488,6 +489,11 @@ def answers(reading, ids=None, keys=(), own_prefix=None):
         if g: out["gender"] = "أنثى" if g == "f" else "ذكر"
         if (p.get("description") or "").strip(): out["job_desc"] = p["description"].strip()
     if same:
+        basis = re.sub(r"\s+", " ", f.get("basis") or "").strip()
+        if basis:                              # «على ماذا يستند الأمر؟» (parse_basis_by يفهم العبارة)
+            out["basis_by"] = basis
+            mp = place_any(re.sub(r"^.*?مذكر[ةه]\s+(?:ال)?مدير[ةه]?\s+", "", basis)) if re.search(r"مذكر[ةه]\s+(?:ال)?مدير", basis) else ""
+            if mp: out["note_place"] = mp
         desc = people[0].get("description", "") if len(people) == 1 else ""
         rel, st = f.get("release") or {}, f.get("start") or {}
         if rel.get("date"): out["rel_date"] = rel["date"]
@@ -534,6 +540,9 @@ def suggestions(key, reading, own_prefix=None):
         for p in people:
             d = (p.get("description") or "").strip()
             add(d, d)
+    elif key == "basis_by":
+        b = re.sub(r"\s+", " ", f.get("basis") or "").strip()
+        add(b, b)
     elif key in ("prev_content", "after"):
         add(po.get("content", ""), po.get("content", ""))
         add(f.get("subject", ""), f.get("subject", ""))
